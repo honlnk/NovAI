@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 
+import { writeClipboard } from '../../utils/clipboard'
+
 /**
  * Markdown 代码围栏块（借鉴 dsh CodeBlock）：暗色代码块顶部一条栏，左语言名、右「复制」。
  * 复制的是围栏内原文（不含围栏行与结尾换行）；代码本体仍渲染 markdown-it 产出的 html，
@@ -24,15 +26,10 @@ let restoreTimer: ReturnType<typeof setTimeout> | undefined
 async function copy() {
   // 「已复制」窗口内的连点忽略，不重置计时
   if (copied.value) return
-  // 没有剪贴板 API（非安全上下文等）：不装作复制成功，用户仍可手动选择代码复制
-  if (!navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(props.code.replace(/\n$/, ''))
-    copied.value = true
-    restoreTimer = setTimeout(() => (copied.value = false), COPIED_FEEDBACK_MS)
-  } catch {
-    // 剪贴板不可用（权限拒绝等）：静默
-  }
+  // 剪贴板接口缺失或写入被拒时工具函数会退到旧的复制命令；两条路都不通才不提示成功
+  if (!(await writeClipboard(props.code.replace(/\n$/, '')))) return
+  copied.value = true
+  restoreTimer = setTimeout(() => (copied.value = false), COPIED_FEEDBACK_MS)
 }
 
 onBeforeUnmount(() => clearTimeout(restoreTimer))

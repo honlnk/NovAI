@@ -92,6 +92,8 @@ const blocks = computed(() =>
 .markdown-body a {
   color: #2563eb;
   text-decoration: none;
+  /* 长网址允许在任意位置断行，不再撑破消息列 */
+  overflow-wrap: anywhere;
 }
 
 .markdown-body a:hover {
@@ -113,6 +115,13 @@ const blocks = computed(() =>
   background-color: #f3f4f6;
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* 行内代码（代码块外的 code）：允许在任意位置断行；折到下一行时两段各自带内边距与圆角 */
+.markdown-body :not(pre) > code {
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .markdown-body pre {
@@ -179,6 +188,19 @@ const blocks = computed(() =>
   background-color: #f9fafb;
 }
 
+/* 表格外层的横向滚动容器（解析器包上，见 utils/markdown.ts）：表格仍撑满消息列，
+   列多放不下时按内容撑开、在容器内横向滑动；滑动到头不带动页面 */
+.markdown-body .md-table-scroll {
+  max-width: 100%;
+  margin-bottom: 1em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.markdown-body .md-table-scroll > table {
+  margin-bottom: 0;
+}
+
 .markdown-body img {
   max-width: 100%;
   height: auto;
@@ -186,5 +208,18 @@ const blocks = computed(() =>
 
 .markdown-body del {
   color: #9ca3af;
+}
+
+/* 窄屏（移动端 UI 适配计划 §2.5、§3.2）：正文 16px、行高不小于 1.6；代码自动折行，
+   不用在代码块里横向拖动。桌面保持 14px 与横向滚动。 */
+@media (width < 40rem) {
+  .markdown-body {
+    font-size: 16px;
+  }
+
+  .markdown-body pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 </style>

@@ -83,18 +83,18 @@ function formatDate(value?: string) {
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
     @click.self="emit('close')"
   >
-    <!-- 模态框主体 -->
+    <!-- 模态框主体。窄屏内边距 24px 收到 16px（移动端 UI 适配计划 §2.4） -->
     <div class="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
       <!-- 顶栏 -->
-      <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-6 py-4">
-        <div>
+      <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-6 py-4 max-sm:px-4">
+        <div class="min-w-0">
           <h2 class="text-lg font-semibold text-gray-900">向量索引</h2>
           <p class="mt-0.5 text-xs text-gray-500">
             对项目情节（plots）文件做向量化，供写作前语义召回
           </p>
         </div>
         <button
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
           title="关闭"
           @click="emit('close')"
         >
@@ -103,11 +103,11 @@ function formatDate(value?: string) {
       </header>
 
       <!-- 内容区 -->
-      <div class="flex-1 overflow-y-auto px-6 py-4">
-        <!-- 状态与操作 -->
+      <div class="flex-1 overflow-y-auto px-6 py-4 max-sm:px-4">
+        <!-- 状态与操作：宽屏左右并排；窄屏下标题、徽标、说明占满一行，「刷新」「构建索引」落到下一行靠右 -->
         <div class="rounded-lg border border-gray-200 bg-white p-4">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
+          <div class="flex items-start justify-between gap-3 max-sm:flex-wrap">
+            <div class="min-w-0 max-sm:basis-full">
               <div class="flex items-center gap-2">
                 <h3 class="text-sm font-semibold text-gray-800">当前状态</h3>
                 <span
@@ -118,7 +118,7 @@ function formatDate(value?: string) {
               </div>
               <p class="mt-1 text-xs text-gray-500">{{ statusMessage }}</p>
             </div>
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex shrink-0 items-center gap-2 max-sm:ml-auto">
               <button
                 class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-40"
                 :disabled="isBusy"
@@ -128,7 +128,7 @@ function formatDate(value?: string) {
                 刷新
               </button>
               <button
-                class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white transition-colors hover:bg-gray-700 disabled:opacity-40"
+                class="whitespace-nowrap rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white transition-colors hover:bg-gray-700 disabled:opacity-40"
                 :disabled="isBusy"
                 :title="status === null ? '开始首次构建（全量）' : '清空后全量重建，会重新调用 Embedding'"
                 @click="handleBuild"

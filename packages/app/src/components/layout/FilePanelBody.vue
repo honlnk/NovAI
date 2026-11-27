@@ -936,13 +936,14 @@ function handlePreviewDblClick(event: MouseEvent) {
                 </template>
               </div>
             </template>
-            <!-- 纯文本：高亮激活时按当前处切分渲染（绿=新内容行，红=被替换原文） -->
-            <pre v-else-if="textSegments" class="whitespace-pre-wrap text-sm text-gray-800"><span
+            <!-- 纯文本：高亮激活时按当前处切分渲染（绿=新内容行，红=被替换原文）。
+                 小说正文预览窄屏下 16px、行高 28px（移动端 UI 适配计划 §3.2），桌面保持 14px -->
+            <pre v-else-if="textSegments" class="whitespace-pre-wrap text-sm text-gray-800 max-sm:text-base max-sm:leading-7"><span
               v-for="(seg, index) in textSegments"
               :key="index"
               :class="seg.kind === 'green' ? 'change-hl-green' : seg.kind === 'red' ? 'change-hl-red' : ''"
             >{{ seg.text }}</span></pre>
-            <pre v-else class="whitespace-pre-wrap text-sm text-gray-800">{{ file.content }}</pre>
+            <pre v-else class="whitespace-pre-wrap text-sm text-gray-800 max-sm:text-base max-sm:leading-7">{{ file.content }}</pre>
           </div>
         </PlainBodySurface>
 

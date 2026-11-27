@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * CodeBlock（代码块一键复制）行为回归：复制的是去掉结尾换行的围栏原文；「已复制」
- * 窗口内连点不重复写入、到点复原；剪贴板 API 缺失或写入被拒时不装作成功。
+ * 窗口内连点不重复写入、到点复原；剪贴板 API 缺失或写入被拒时退到旧的复制命令，
+ * 两条路都不通才不提示成功。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -19,6 +20,15 @@ function stubClipboard(writeText?: ReturnType<typeof vi.fn>) {
   })
 }
 
+/** 旧的复制命令（剪贴板接口缺失或被拒时的退路）：happy-dom 没有，一律自己桩 */
+function stubExecCommand(execCommand?: ReturnType<typeof vi.fn>) {
+  Object.defineProperty(document, 'execCommand', {
+    value: execCommand,
+    configurable: true,
+    writable: true,
+  })
+}
+
 function mountBlock(props: { html?: string; code?: string; lang?: string } = {}) {
   return mount(CodeBlock, { props: { html: HTML, code: 'const a = 1\n', ...props } })
 }
@@ -27,6 +37,7 @@ describe('CodeBlock', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     stubClipboard()
+    stubExecCommand()
   })
 
   it('渲染：语言名在工具栏左侧，代码本体按 html 注入', () => {
@@ -94,8 +105,26 @@ describe('CodeBlock', () => {
     wrapper.unmount()
   })
 
-  it('没有剪贴板 API：不报错，也不装作复制成功', async () => {
+  it('没有剪贴板 API（手机经 http 访问）：退到旧的复制命令，命令成功才提示「已复制」', async () => {
+    const execCommand = vi.fn().mockReturnValue(true)
     stubClipboard()
+    stubExecCommand(execCommand)
+    const wrapper = mountBlock({ lang: 'ts' })
+    const button = wrapper.find('button')
+
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(execCommand).toHaveBeenCalledTimes(1)
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    // 复制的仍是去掉结尾换行的围栏原文（经临时文本域交给旧命令）
+    expect(button.text()).toBe('已复制')
+    wrapper.unmount()
+  })
+
+  it('没有剪贴板 API、旧的复制命令也失败：不报错，也不装作复制成功', async () => {
+    stubClipboard()
+    stubExecCommand(vi.fn().mockReturnValue(false))
     const wrapper = mountBlock()
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -103,9 +132,20 @@ describe('CodeBlock', () => {
     wrapper.unmount()
   })
 
-  it('写入被拒（权限等）：静默，不装作复制成功', async () => {
+  it('两条路都没有：不报错，也不装作复制成功', async () => {
+    stubClipboard()
+    stubExecCommand(undefined)
+    const wrapper = mountBlock()
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('button').text()).toBe('复制')
+    wrapper.unmount()
+  })
+
+  it('写入被拒（权限等）且旧的复制命令失败：静默，不装作复制成功', async () => {
     const writeText = vi.fn().mockRejectedValue(new DOMException('denied', 'NotAllowedError'))
     stubClipboard(writeText)
+    stubExecCommand(vi.fn().mockReturnValue(false))
     const wrapper = mountBlock()
     await wrapper.find('button').trigger('click')
     await flushPromises()

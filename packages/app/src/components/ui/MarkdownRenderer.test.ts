@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import MarkdownRenderer from './MarkdownRenderer.vue'
+// 样式块随单文件组件编译，测试环境不注入页面：样式声明直接断言源码
+import source from './MarkdownRenderer.vue?raw'
 
 const SKILL_PATH = 'skills/透传回归/SKILL.md'
 const ELEMENT_PATH = 'elements/characters/透传回归.md'
@@ -106,5 +108,61 @@ describe('MarkdownRenderer 代码围栏', () => {
     expect(wrapper.find('.md-code-block button').element).toBe(element)
     expect(wrapper.find('.md-code-block pre code').element.textContent).toBe('name: 陈砚\nage: 26\n')
     wrapper.unmount()
+  })
+})
+
+/**
+ * 移动端 UI 适配计划 §2.1／§2.5／§3.2：表格落在横向滚动容器里；长链接与长行内代码留在消息列内；
+ * 窄屏正文 16px、代码自动折行，桌面保持横向滚动（样式声明随源码断言）。
+ */
+describe('MarkdownRenderer 移动端适配', () => {
+  it('表格渲染在横向滚动容器里，表格外没有多余的包裹', () => {
+    const wrapper = mount(MarkdownRenderer, {
+      props: { content: '说明\n\n| 甲 | 乙 |\n| :-- | :-- |\n| 1 | 2 |' },
+    })
+    const scroller = wrapper.find('.md-table-scroll')
+    expect(scroller.exists()).toBe(true)
+    // 容器直接落在表格所在的顶层块里，段落等其它块不受影响
+    expect(scroller.element.parentElement?.className).toBe('markdown-block')
+    expect(wrapper.findAll('.markdown-block')[0].element.textContent?.trim()).toBe('说明')
+    expect(scroller.find('table').exists()).toBe(true)
+    expect(scroller.element.children).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('链接与行内代码原样渲染（断行交给样式）', () => {
+    const wrapper = mount(MarkdownRenderer, {
+      props: {
+        content: '[来源](https://example.com/very/long/path/without/breaks) 与 `a_very_long_identifier_name`',
+      },
+    })
+    const link = wrapper.find('.markdown-block a')
+    expect(link.attributes('href')).toBe(
+      'https://example.com/very/long/path/without/breaks',
+    )
+    expect(link.text()).toBe('来源')
+    expect(wrapper.find('.markdown-block p > code').text()).toBe('a_very_long_identifier_name')
+    wrapper.unmount()
+  })
+
+  it('样式声明：表格容器、链接与行内代码断行、窄屏 16px 与代码折行、桌面横向滚动', () => {
+    // 表格滚动容器
+    expect(source).toContain('.markdown-body .md-table-scroll {')
+    expect(source).toMatch(/\.markdown-body \.md-table-scroll \{[^}]*overflow-x: auto;/)
+    expect(source).toMatch(/\.markdown-body \.md-table-scroll \{[^}]*overscroll-behavior-x: contain;/)
+    // 桌面：代码块保持横向滚动
+    expect(source).toMatch(/\.markdown-body pre \{[^}]*overflow-x: auto;/)
+    // 窄屏：正文 16px、代码折行
+    const narrow = source.slice(source.indexOf('@media (width < 40rem)'))
+    expect(narrow).toMatch(/\.markdown-body \{[^}]*font-size: 16px;/)
+    expect(narrow).toMatch(/\.markdown-body pre \{[^}]*white-space: pre-wrap;/)
+    expect(narrow).toMatch(/\.markdown-body pre \{[^}]*overflow-wrap: anywhere;/)
+    // 链接与行内代码允许在任意位置断行
+    expect(source).toMatch(/\.markdown-body a \{[^}]*overflow-wrap: anywhere;/)
+    expect(source).toMatch(
+      /\.markdown-body :not\(pre\) > code \{[^}]*overflow-wrap: anywhere;/,
+    )
+    // 桌面正文仍是 14px（媒体查询之外的那条）
+    expect(source).toMatch(/^\.markdown-body \{\n  font-size: 14px;/m)
   })
 })

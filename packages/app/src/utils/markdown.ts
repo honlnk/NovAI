@@ -26,6 +26,12 @@ sharedMarkdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return defaultLinkOpen(tokens, idx, options, env, self)
 }
 
+// 表格外面包一层横向滚动容器（移动端 UI 适配计划 §2.1）：表格仍撑满所在列，列多放不下时按内容
+// 撑开、在容器内横向滑动，不再撑破消息列。容器样式在 MarkdownRenderer 的全局样式块里；文件预览
+// 直接拿块解析结果渲染、不经过该组件，所以包在解析器这里，两处一处生效。
+sharedMarkdown.renderer.rules.table_open = () => '<div class="md-table-scroll"><table>\n'
+sharedMarkdown.renderer.rules.table_close = () => '</table></div>\n'
+
 function setAttr(token: ReturnType<MarkdownIt['parse']>[number], name: string, value: string): void {
   const index = token.attrIndex(name)
   if (index < 0) {
