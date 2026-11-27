@@ -17,6 +17,7 @@ import WorkspaceModal from '../layout/WorkspaceModal.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import RelationCanvas from './RelationCanvas.vue'
 import RelationDetail from './RelationDetail.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 const props = defineProps<{
   projectId: string
@@ -130,7 +131,10 @@ function onSearchBlur() {
     <template #actions>
       <button
         type="button"
-        class="flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700"
+        :class="[
+          TOUCH_MIN_HEIGHT,
+          'flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700',
+        ]"
         @click="store.openCreateForm()"
       >
         <AppIcon name="plus" :size="14" class="h-3.5 w-3.5" />
@@ -147,7 +151,10 @@ function onSearchBlur() {
       <div class="flex justify-end gap-2">
         <button
           type="button"
-          class="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50',
+          ]"
           @click="store.reinitializeFromCorrupt()"
         >
           副本入回收站并重新初始化
@@ -164,7 +171,7 @@ function onSearchBlur() {
             v-model="searchQuery"
             type="text"
             placeholder="搜索要素加到画布…"
-            class="w-52 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+            class="w-52 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             aria-label="搜索要素添加到画布"
             @focus="onSearchFocus"
             @blur="onSearchBlur"
@@ -176,7 +183,7 @@ function onSearchBlur() {
             <li v-for="option in searchOptions" :key="relationNodeKey(option)">
               <button
                 type="button"
-                class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50"
+                class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50 pointer-coarse:min-h-11 pointer-coarse:justify-center"
                 @mousedown.prevent="addNode(option)"
               >
                 <span class="text-sm text-gray-800">
@@ -192,7 +199,7 @@ function onSearchBlur() {
         <select
           v-model="store.filterElementType"
           aria-label="按要素类型筛选"
-          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none"
+          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none pointer-coarse:min-h-11"
         >
           <option v-for="option in ELEMENT_TYPE_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
@@ -201,13 +208,13 @@ function onSearchBlur() {
           type="text"
           placeholder="关系类型筛选（如 盟友）"
           aria-label="按关系类型筛选"
-          class="w-40 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+          class="w-40 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
         >
 
         <button
           v-if="store.focusedNodeId || store.selectedRelationId"
           type="button"
-          class="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50']"
           @click="clearFocus()"
         >
           清除聚焦
@@ -216,6 +223,7 @@ function onSearchBlur() {
         <button
           type="button"
           :class="[
+            TOUCH_MIN_HEIGHT,
             'flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-colors',
             store.issueCount > 0
               ? 'border border-amber-300 bg-amber-50 font-medium text-amber-700 hover:bg-amber-100'
@@ -246,7 +254,10 @@ function onSearchBlur() {
           <p class="mb-2 text-xs text-amber-700">异常数据会阻止登记、修改和删除关系（拖动坐标与删除要素时的级联清理照常，异常条目原样保留）。清理会移除这些条目。</p>
           <button
             type="button"
-            class="rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100',
+            ]"
             @click="store.cleanupIssues()"
           >
             一键清理异常条目

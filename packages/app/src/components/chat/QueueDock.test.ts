@@ -57,12 +57,17 @@ describe('QueueDock 窄屏与触屏布局类名', () => {
       '删除',
       '立即插话',
     ])
-    for (const name of ['max-sm:basis-full', 'max-sm:justify-end', 'pointer-coarse:min-h-11']) {
+    // 触屏下按钮间距 20px：给 44 档命中区的左右外扩让位（阶段 3）
+    for (const name of ['max-sm:basis-full', 'max-sm:justify-end', 'pointer-coarse:min-h-11', 'pointer-coarse:gap-5']) {
       expect(group.classList.contains(name)).toBe(true)
     }
     for (const button of buttons) {
       expect(button.classes()).toContain('whitespace-nowrap')
       expect(button.classes()).toContain('pointer-coarse:min-h-8')
+      // 视觉 32px 不变，命中区靠伪元素外扩：上下 6px、左右 10px
+      expect(button.classes()).toContain('pointer-coarse:after:absolute')
+      expect(button.classes()).toContain('pointer-coarse:after:-inset-x-2.5')
+      expect(button.classes()).toContain('pointer-coarse:after:-inset-y-1.5')
     }
     wrapper.unmount()
   })

@@ -4,6 +4,7 @@ import type { ChatSessionSummaryView } from '@novai/core/services/types'
 import { AGENT_ROLE_META } from '../../constants/agent-roles'
 import { CONVERSATION_FILTER_META, useConversationFilter, type ConversationFilter } from '../../composables/useConversationFilter'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_ICON_BUTTON_16, TOUCH_MIN_HEIGHT, TOUCH_PILL_TAB } from '../ui/touch-target'
 
 const props = defineProps<{
   sessions: ChatSessionSummaryView[]
@@ -198,11 +199,14 @@ function formatRelativeTime(iso: string): string {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">对话</h2>
       <div class="flex items-center gap-1">
         <button
-          class="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-300 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:py-0',
+          ]"
           title="开始新对话"
           @click="emit('create')"
         >
@@ -222,19 +226,20 @@ function formatRelativeTime(iso: string): string {
           v-model="search"
           type="search"
           placeholder="搜索对话标题"
-          class="w-full rounded-md border border-white/10 bg-white/5 py-1.5 pl-8 pr-2 text-xs text-gray-200 outline-none transition-colors placeholder:text-gray-500 focus:border-white/25"
+          class="w-full rounded-md border border-white/10 bg-white/5 py-1.5 pl-8 pr-2 text-xs text-gray-200 outline-none transition-colors placeholder:text-gray-500 focus:border-white/25 pointer-coarse:min-h-11"
         >
       </div>
     </div>
 
-    <!-- 筛选 tab：全部 / 进行中 / 待处理 / 已归档 -->
-    <div class="flex gap-1 px-3 pb-2" role="tablist" aria-label="会话筛选">
+    <!-- 筛选 tab：全部 / 进行中 / 待处理 / 已归档（触屏下命中区上下外扩到 44px，行上下留出外扩的量） -->
+    <div class="flex gap-1 px-3 pb-2 pointer-coarse:pt-0.5 pointer-coarse:pb-2.5" role="tablist" aria-label="会话筛选">
       <button
         v-for="meta in CONVERSATION_FILTER_META"
         :key="meta.key"
         role="tab"
         :aria-selected="filter === meta.key"
         :class="[
+          TOUCH_PILL_TAB,
           'rounded-full px-2.5 py-1 text-xs transition-colors',
           filter === meta.key
             ? 'bg-white/15 text-white'
@@ -276,7 +281,7 @@ function formatRelativeTime(iso: string): string {
           <template v-else>
             <button
               :class="[
-                'flex w-full items-start gap-2 rounded-md px-2 py-2 text-left transition-colors',
+                'flex w-full items-start gap-2 rounded-md px-2 py-2 text-left transition-colors pointer-coarse:min-h-11 pointer-coarse:pr-12',
                 session.sessionId === activeSessionId
                   ? 'bg-white/15 text-white'
                   : 'text-gray-300 hover:bg-white/10 hover:text-white',
@@ -306,16 +311,17 @@ function formatRelativeTime(iso: string): string {
               </div>
             </button>
 
-            <!-- 更多菜单（⋯）：悬停 / 键盘聚焦可见，触屏常显 -->
+            <!-- 更多菜单（⋯）：悬停 / 键盘聚焦可见，触屏常显（触屏下按钮 44×44、随行垂直居中） -->
             <div
-              class="absolute right-1 top-1.5 flex items-center"
+              class="absolute right-1 top-1.5 flex items-center pointer-coarse:top-1/2 pointer-coarse:-translate-y-1/2"
               data-session-menu
             >
               <button
                 aria-label="更多操作"
                 :aria-expanded="openMenuId === session.sessionId"
                 :class="[
-                  'rounded p-1 text-gray-400 transition-opacity hover:bg-white/15 hover:text-white',
+                  TOUCH_ICON_BUTTON_16,
+                  'rounded text-gray-400 transition-opacity hover:bg-white/15 hover:text-white',
                   openMenuId === session.sessionId ? 'opacity-100' : 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100',
                 ]"
                 @click.stop="toggleMenu(session.sessionId)"
@@ -327,12 +333,12 @@ function formatRelativeTime(iso: string): string {
               <!-- 下拉菜单 -->
               <div
                 v-if="openMenuId === session.sessionId"
-                class="absolute right-0 top-7 z-20 w-36 overflow-hidden rounded-lg border border-white/10 bg-[#202020] py-1 shadow-xl"
+                class="absolute right-0 top-7 z-20 w-36 overflow-hidden rounded-lg border border-white/10 bg-[#202020] py-1 shadow-xl pointer-coarse:top-full pointer-coarse:mt-1"
                 role="menu"
               >
                 <button
                   role="menuitem"
-                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10"
+                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10 pointer-coarse:min-h-11"
                   @click="startRename(session)"
                 >
                   <AppIcon name="square-pen" :size="14" class="h-3.5 w-3.5 text-gray-400" />
@@ -341,7 +347,7 @@ function formatRelativeTime(iso: string): string {
                 <button
                   v-if="session.archivedAt === undefined"
                   role="menuitem"
-                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10"
+                  class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10 pointer-coarse:min-h-11"
                   @click="closeMenu(); emit('archive', session.sessionId)"
                 >
                   <AppIcon name="archive" :size="14" class="h-3.5 w-3.5 text-gray-400" />
@@ -350,7 +356,7 @@ function formatRelativeTime(iso: string): string {
                 <template v-else>
                   <button
                     role="menuitem"
-                    class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10"
+                    class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-white/10 pointer-coarse:min-h-11"
                     @click="closeMenu(); emit('unarchive', session.sessionId)"
                   >
                     <AppIcon name="refresh-cw" :size="14" class="h-3.5 w-3.5 text-gray-400" />
@@ -358,7 +364,7 @@ function formatRelativeTime(iso: string): string {
                   </button>
                   <button
                     role="menuitem"
-                    class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15"
+                    class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15 pointer-coarse:min-h-11"
                     @click="confirmRemove(session)"
                   >
                     <AppIcon name="trash" :size="14" class="h-3.5 w-3.5" />

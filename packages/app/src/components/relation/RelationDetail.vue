@@ -16,6 +16,7 @@ import type { SaveSessionPhase } from '../../composables/save-session'
 import type { DetailSavePhase } from '../layout/detail-save-phase'
 import SaveStatusLight from '../layout/SaveStatusLight.vue'
 import RelationNodePicker from './RelationNodePicker.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 const store = useRelationStore()
 
@@ -157,7 +158,7 @@ async function submitCreate() {
           list="relation-create-types"
           maxlength="30"
           placeholder="盟友 / 血缘 / 隶属…"
-          class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+          class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           @input="store.createDraft.type = ($event.target as HTMLInputElement).value"
         />
       </label>
@@ -167,7 +168,7 @@ async function submitCreate() {
           :value="store.createDraft.description"
           rows="3"
           placeholder="关系的细节、由来、当前张力…"
-          class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+          class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           @input="store.createDraft.description = ($event.target as HTMLTextAreaElement).value"
         />
       </label>
@@ -179,14 +180,17 @@ async function submitCreate() {
         <button
           type="button"
           :disabled="store.createBusy"
-          class="flex-1 rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'flex-1 rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50',
+          ]"
           @click="submitCreate"
         >
           {{ store.createBusy ? '登记中…' : '登记关系' }}
         </button>
         <button
           type="button"
-          class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-50']"
           @click="store.createOpen = false"
         >
           取消
@@ -225,7 +229,7 @@ async function submitCreate() {
             <button
               v-if="!session.conflict.expanded"
               type="button"
-              class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100"
+              :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100']"
               @click="store.refreshConflict()"
             >
               展开比较
@@ -234,7 +238,7 @@ async function submitCreate() {
               <button
                 type="button"
                 :disabled="busy || session.conflict.probing || session.conflict.missing"
-                class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50']"
                 @click="adoptDisk"
               >
                 {{ confirmAdopt === 'disk' ? '再点一次确认放弃本地' : '采用磁盘版本' }}
@@ -242,21 +246,21 @@ async function submitCreate() {
               <button
                 type="button"
                 :disabled="busy"
-                class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50']"
                 @click="adoptMine"
               >
                 {{ confirmAdopt === 'mine' ? '再点一次确认覆盖' : '采用我的当前内容' }}
               </button>
               <button
                 type="button"
-                class="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50']"
                 @click="store.collapseConflict()"
               >
                 返回继续编辑
               </button>
               <button
                 type="button"
-                class="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50']"
                 @click="store.refreshConflict()"
               >
                 重新读取
@@ -272,7 +276,7 @@ async function submitCreate() {
           class="flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700"
         >
           <span class="min-w-0">{{ session.failure.message }}</span>
-          <button type="button" class="shrink-0 rounded-md border border-red-300 px-2 py-0.5 transition-colors hover:bg-red-100" @click="store.retryDetailSave()">
+          <button type="button" :class="[TOUCH_MIN_HEIGHT, 'shrink-0 rounded-md border border-red-300 px-2 py-0.5 transition-colors hover:bg-red-100']" @click="store.retryDetailSave()">
             重试
           </button>
         </div>
@@ -308,7 +312,7 @@ async function submitCreate() {
             type="text"
             :list="TYPE_DATALIST_ID"
             maxlength="30"
-            class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+            class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             @input="updateField('type', ($event.target as HTMLInputElement).value)"
           />
         </label>
@@ -318,7 +322,7 @@ async function submitCreate() {
             :value="session.draft.description"
             rows="5"
             placeholder="关系的细节、由来、当前张力…"
-            class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+            class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             @input="updateField('description', ($event.target as HTMLTextAreaElement).value)"
           />
         </label>
@@ -335,6 +339,7 @@ async function submitCreate() {
         <button
           type="button"
           :class="[
+            TOUCH_MIN_HEIGHT,
             'w-full rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
             confirmDelete
               ? 'bg-red-600 text-white hover:bg-red-500'

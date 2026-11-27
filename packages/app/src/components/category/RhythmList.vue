@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import type { RhythmCardSummaryView } from '@novai/core/services/types'
 import Tooltip from '../ui/Tooltip.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_ICON_BUTTON_16 } from '../ui/touch-target'
 
 /**
  * 节奏分类面板（侧栏）：入口摘要 + 新建入口 + 最近节奏卡直达，与计划/伏笔分类
@@ -32,12 +33,12 @@ function statusLabel(status: RhythmCardSummaryView['status']): string {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">节奏</h2>
       <div class="flex items-center gap-1">
         <Tooltip text="刷新节奏卡" :delay="300" preferred-placement="bottom">
           <button
-            class="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
             :disabled="isLoading"
             aria-label="刷新节奏卡"
             data-testid="rhythm-refresh-button"
@@ -65,7 +66,7 @@ function statusLabel(status: RhythmCardSummaryView['status']): string {
 
       <!-- 新建节奏卡（摘要卡下方，与右侧详情互斥切换；草稿由 store 保留） -->
       <button
-        class="mb-2 flex w-full items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200"
+        class="mb-2 flex w-full items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
         aria-label="规划节奏卡"
         data-testid="rhythm-sidebar-create"
         @click="emit('openCreate')"
@@ -84,7 +85,7 @@ function statusLabel(status: RhythmCardSummaryView['status']): string {
         <li v-for="card in cards.slice(0, 8)" :key="card.id">
           <button
             :class="[
-              'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+              'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11',
               selectedCardId === card.id
                 ? 'bg-white/15 text-white'
                 : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',

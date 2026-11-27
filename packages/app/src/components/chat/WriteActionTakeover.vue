@@ -10,6 +10,7 @@ import { isTouchPrimaryInput } from '../../composables/keyboard'
 import { TAKEOVER_HINT_CLASS, TAKEOVER_PANEL_CLASS, TAKEOVER_SCROLL_CLASS } from './takeover-layout'
 import TakeoverStopButton from './TakeoverStopButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON } from '../ui/touch-target'
 
 /**
  * 结构性写操作的输入区接管（交互优化计划 §8）：重命名/删除请求在原输入卡片位置
@@ -136,11 +137,13 @@ function handleKeydown(event: KeyboardEvent) {
           <button
             type="button"
             class="whitespace-nowrap rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50"
+            :class="TOUCH_PRIMARY_BUTTON"
             @click="emit('reject')"
           >拒绝</button>
           <button
             type="button"
             class="whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-700"
+            :class="TOUCH_PRIMARY_BUTTON"
             @click="emit('confirm')"
           >同意执行</button>
         </div>

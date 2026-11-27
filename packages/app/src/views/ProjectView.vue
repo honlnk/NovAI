@@ -58,6 +58,7 @@ import ProjectLoadProgress from '../components/project/ProjectLoadProgress.vue'
 import ProjectPermissionGate from '../components/project/ProjectPermissionGate.vue'
 import WorkspaceLoadStrip from '../components/project/WorkspaceLoadStrip.vue'
 import Toast from '../components/ui/Toast.vue'
+import { TOUCH_TOAST } from '../components/ui/touch-target'
 import FirstTimeGuide from '../components/ui/FirstTimeGuide.vue'
 import type { Category } from '../constants/category'
 import {
@@ -2198,7 +2199,7 @@ function handleGoToSettings() {
 
     <!-- Toast 提示：容器统一定位，多条并存纵向堆叠不遮挡（交互优化计划 §3） -->
     <div class="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
-      <div v-for="t in toast.toasts.value" :key="t.id" class="pointer-events-auto">
+      <div v-for="t in toast.toasts.value" :key="t.id" :class="['pointer-events-auto', TOUCH_TOAST]">
         <Toast
           :message="t.message"
           :type="t.type"

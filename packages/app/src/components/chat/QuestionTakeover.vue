@@ -9,6 +9,7 @@ import { isTouchPrimaryInput } from '../../composables/keyboard'
 import { TAKEOVER_HINT_CLASS, TAKEOVER_PANEL_CLASS, TAKEOVER_SCROLL_CLASS } from './takeover-layout'
 import TakeoverStopButton from './TakeoverStopButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON } from '../ui/touch-target'
 
 /**
  * 主动提问的输入区接管（交互优化计划 §8「提问、重命名与删除」）：Agent 提问在原输入
@@ -124,14 +125,16 @@ function handleKeydown(event: KeyboardEvent) {
         <label
           v-for="option in props.question.options"
           :key="option.label"
-          class="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 transition-colors"
+          class="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 transition-colors pointer-coarse:min-h-11 pointer-coarse:items-center"
           :class="optionChecked(option.label)
             ? 'border-gray-400 bg-gray-50'
             : 'border-gray-200 bg-white hover:border-gray-300'"
         >
+          <!-- 单选／复选框的命中区就是整行的标签（触屏下标签行不小于 44px），体检时只量标签行 -->
           <input
             :type="props.question.multiSelect ? 'checkbox' : 'radio'"
             class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-gray-700"
+            data-audit-exempt
             :checked="optionChecked(option.label)"
             @change="chatStore.toggleQuestionOption(option.label)"
           >
@@ -162,12 +165,14 @@ function handleKeydown(event: KeyboardEvent) {
         <button
           type="button"
           class="whitespace-nowrap rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50"
+          :class="TOUCH_PRIMARY_BUTTON"
           title="跳过：Agent 将在不获得答案的情况下调整后续处理"
           @click="handleSkip"
         >跳过问题</button>
         <button
           type="button"
           class="whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+          :class="TOUCH_PRIMARY_BUTTON"
           :disabled="!canSubmit || chatStore.isSubmittingAnswer"
           @click="handleSubmit"
         >{{ chatStore.isSubmittingAnswer ? '提交中…' : '提交回答' }}</button>

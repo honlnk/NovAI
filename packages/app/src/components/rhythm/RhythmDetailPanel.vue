@@ -322,7 +322,7 @@ function fillActualConflict() {
     <template #title>
       <input
         type="text"
-        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100"
+        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100 pointer-coarse:min-h-11"
         placeholder="节奏卡名"
         data-testid="rhythm-detail-title"
         :value="titleValue"
@@ -423,7 +423,7 @@ function fillActualConflict() {
             min="1"
             max="10"
             step="1"
-            class="h-1.5 flex-1 accent-gray-900"
+            class="h-1.5 flex-1 accent-gray-900 pointer-coarse:h-11"
             :value="plannedConflictValue"
             data-testid="rhythm-detail-conflict-slider"
             :disabled="!isEditing"
@@ -438,7 +438,7 @@ function fillActualConflict() {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">情绪基调</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
               :value="plannedMoodValue"
               data-testid="rhythm-detail-mood"
               :disabled="!isEditing"
@@ -450,7 +450,7 @@ function fillActualConflict() {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">章末钩子</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
               :value="plannedHookValue"
               data-testid="rhythm-detail-hook"
               :disabled="!isEditing"
@@ -462,7 +462,7 @@ function fillActualConflict() {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">爽点类型</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
               :value="plannedPayoffValue"
               data-testid="rhythm-detail-payoff"
               :disabled="!isEditing"
@@ -477,7 +477,7 @@ function fillActualConflict() {
           <span class="text-xs text-gray-600">出场角色（顿号分隔，可多选既有要素名）</span>
           <input
             type="text"
-            class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 disabled:bg-gray-50 disabled:text-gray-500"
+            class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
             placeholder="如：林远、苏晚、老周"
             :value="plannedCharactersValue"
             data-testid="rhythm-detail-characters"
@@ -490,7 +490,7 @@ function fillActualConflict() {
           <span class="text-xs text-gray-600">自然语言补充</span>
           <input
             type="text"
-            class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 disabled:bg-gray-50 disabled:text-gray-500"
+            class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
             placeholder="计划里说不清的细节（可选）"
             :value="plannedNoteValue"
             data-testid="rhythm-detail-planned-note"
@@ -518,7 +518,7 @@ function fillActualConflict() {
                 min="1"
                 max="10"
                 step="1"
-                class="h-1.5 flex-1 accent-gray-900"
+                class="h-1.5 flex-1 accent-gray-900 pointer-coarse:h-11"
                 :value="actualConflictValue ?? plannedConflictValue"
                 data-testid="rhythm-detail-actual-conflict-slider"
                 @input="onActualConflictInput"
@@ -528,7 +528,7 @@ function fillActualConflict() {
               </span>
               <button
                 type="button"
-                class="shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100"
+                class="shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
                 data-testid="rhythm-detail-actual-conflict-clear"
                 @click="emit('updateDraft', { actualConflict: 0 })"
               >未填写</button>
@@ -537,7 +537,7 @@ function fillActualConflict() {
               <span class="flex-1 text-xs text-gray-400">未填写</span>
               <button
                 type="button"
-                class="shrink-0 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+                class="shrink-0 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
                 data-testid="rhythm-detail-actual-conflict-fill"
                 @click="fillActualConflict"
               >按计划值填写</button>
@@ -548,7 +548,7 @@ function fillActualConflict() {
             <label class="flex flex-col gap-1">
               <span class="text-xs text-gray-600">情绪基调</span>
               <select
-                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
                 :value="actualMoodValue"
                 data-testid="rhythm-detail-actual-mood"
                 @change="emit('updateDraft', { actualMood: ($event.target as HTMLSelectElement).value })"
@@ -560,7 +560,7 @@ function fillActualConflict() {
             <label class="flex flex-col gap-1">
               <span class="text-xs text-gray-600">章末钩子</span>
               <select
-                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
                 :value="actualHookValue"
                 data-testid="rhythm-detail-actual-hook"
                 @change="emit('updateDraft', { actualHook: ($event.target as HTMLSelectElement).value })"
@@ -572,7 +572,7 @@ function fillActualConflict() {
             <label class="flex flex-col gap-1">
               <span class="text-xs text-gray-600">爽点类型</span>
               <select
-                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
                 :value="actualPayoffValue"
                 data-testid="rhythm-detail-actual-payoff"
                 @change="emit('updateDraft', { actualPayoff: ($event.target as HTMLSelectElement).value })"
@@ -644,14 +644,14 @@ function fillActualConflict() {
         <div v-if="!authorCorrection && !restoreAutoPending" class="mt-1.5 flex items-center gap-2">
           <button
             type="button"
-            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
             data-testid="rhythm-detail-correct-button"
             @click="emit('startAuthorCorrection')"
           >作者校正</button>
           <button
             v-if="judgmentSource === 'author'"
             type="button"
-            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
             data-testid="rhythm-detail-restore-auto-button"
             @click="emit('startRestoreAuto')"
           >恢复自动判定</button>
@@ -667,7 +667,7 @@ function fillActualConflict() {
             <label class="flex flex-col gap-1">
               <span class="text-xs text-gray-600">状态</span>
               <select
-                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
                 :value="correctionStatus"
                 data-testid="rhythm-detail-correction-status"
                 @change="onCorrectionStatusChange"
@@ -678,7 +678,7 @@ function fillActualConflict() {
             <label class="flex flex-col gap-1">
               <span class="text-xs text-gray-600">偏差结论</span>
               <select
-                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+                class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
                 :value="correctionDeviationFlag ? 'deviation' : 'none'"
                 data-testid="rhythm-detail-correction-flag"
                 @change="onCorrectionFlagChange"
@@ -710,14 +710,14 @@ function fillActualConflict() {
           <div class="mt-1.5 flex items-center gap-2">
             <button
               type="button"
-              class="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
               data-testid="rhythm-detail-correction-apply"
               :disabled="!canApplyCorrection || !canConfirmAuthorCorrection || isConfirmingJudgment"
               @click="emit('confirmAuthorCorrection')"
             >{{ isConfirmingJudgment ? '应用中…' : '应用校正' }}</button>
             <button
               type="button"
-              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
               data-testid="rhythm-detail-correction-cancel"
               @click="emit('cancelAuthorCorrection')"
             >取消</button>
@@ -736,14 +736,14 @@ function fillActualConflict() {
           <div class="mt-1.5 flex items-center gap-2">
             <button
               type="button"
-              class="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
               data-testid="rhythm-detail-restore-auto-confirm"
               :disabled="!canConfirmRestoreAuto || isConfirmingJudgment"
               @click="emit('confirmRestoreAuto')"
             >{{ isConfirmingJudgment ? '恢复中…' : '确认恢复自动' }}</button>
             <button
               type="button"
-              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
               data-testid="rhythm-detail-restore-auto-cancel"
               @click="emit('cancelRestoreAuto')"
             >取消</button>
@@ -752,7 +752,7 @@ function fillActualConflict() {
 
         <!-- 历史人工说明（恢复自动后保留的作者说明，默认折叠） -->
         <details v-if="historicalAuthorNote" class="mt-1.5" data-testid="rhythm-detail-historical-note">
-          <summary class="cursor-pointer text-xs text-gray-400">历史人工说明（恢复自动判定前的作者说明）</summary>
+          <summary class="cursor-pointer text-xs text-gray-400 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">历史人工说明（恢复自动判定前的作者说明）</summary>
           <p class="mt-1 rounded bg-gray-50 px-2 py-1 text-xs leading-relaxed text-gray-600">{{ historicalAuthorNote }}</p>
         </details>
       </div>
@@ -761,11 +761,11 @@ function fillActualConflict() {
       <section class="mb-2 shrink-0 rounded-md border border-gray-200 bg-gray-50 text-xs" data-testid="rhythm-detail-more">
         <button
           type="button"
-          class="flex w-full items-center justify-between px-3 py-2 text-left text-gray-600 transition-colors hover:bg-gray-100"
+          class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-gray-600 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
           data-testid="rhythm-detail-more-toggle"
           @click="moreOpen = !moreOpen"
         >
-          <span>更多正文</span>
+          <span class="shrink-0">更多正文</span>
           <span class="text-gray-400">{{ moreOpen ? '收起 ▴' : '上下文衔接、作者备注 ▾' }}</span>
         </button>
 

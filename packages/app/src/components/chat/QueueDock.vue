@@ -5,6 +5,7 @@ import type { QueuedMessageView } from '@novai/core/services/types'
 import { expandSlashCommand } from '../../constants/slash-commands'
 import { expandSkillMentions } from '../../constants/skill-mention'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_INLINE_ACTION } from '../ui/touch-target'
 
 /**
  * QueueDock（文档 4 S5）：渲染在输入框正上方。
@@ -81,7 +82,7 @@ function cancelEdit() {
     <button
       v-if="queue.length > 1"
       type="button"
-      class="mb-0 flex w-full items-center gap-2 text-xs font-medium text-blue-700"
+      class="mb-0 flex w-full items-center gap-2 text-xs font-medium text-blue-700 pointer-coarse:min-h-11"
       @click="expanded = !expanded"
     >
       <AppIcon name="chevron-right" :size="12" class="h-3 w-3 transition-transform" :class="expanded ? 'rotate-90' : ''" />
@@ -89,7 +90,8 @@ function cancelEdit() {
     </button>
 
     <!-- 消息行：多条折叠时只显示计数头，展开显示全部。
-         触屏（移动端 UI 适配计划 §1.4）：动作按钮视觉高度 32px、所在行高 44px、文字不折行。
+         触屏（移动端 UI 适配计划 §1.4、§4.3）：动作按钮视觉高度 32px、所在行高 44px、文字不折行；
+         命中区靠伪元素外扩到 44 档（ui/touch-target.ts），左右的外扩占的是按钮之间让出的 20px 间距。
          窄屏：消息文字换行最多 3 行，动作按钮组整体落到下一行靠右——留在同一行时三个按钮会把消息
          挤到每行只有几个字（360 宽实测只剩 88px，补上 44px 触点后更窄） -->
     <div
@@ -122,11 +124,12 @@ function cancelEdit() {
       >{{ message.displayLabel ?? message.text }}</span>
 
       <!-- 行操作：编辑 / 删除 / 立即插话（仅运行中可用）。宽屏在消息右侧；窄屏独占一行靠右 -->
-      <div class="flex shrink-0 items-center gap-2 max-sm:basis-full max-sm:justify-end pointer-coarse:min-h-11">
+      <div class="flex shrink-0 items-center gap-2 max-sm:basis-full max-sm:justify-end pointer-coarse:min-h-11 pointer-coarse:gap-5">
         <button
           v-if="editingId !== message.id"
           type="button"
           class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-blue-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="TOUCH_INLINE_ACTION"
           title="编辑"
           @click="startEdit(message)"
         >
@@ -135,6 +138,7 @@ function cancelEdit() {
         <button
           type="button"
           class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-red-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="TOUCH_INLINE_ACTION"
           title="撤回这条排队消息"
           @click="emit('remove', message.id)"
         >
@@ -144,7 +148,7 @@ function cancelEdit() {
           v-if="message.placement === 'queued'"
           type="button"
           class="shrink-0 whitespace-nowrap text-xs transition-colors pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
-          :class="running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300'"
+          :class="[TOUCH_INLINE_ACTION, running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300']"
           :disabled="!running"
           title="升级为插话：下一 step 边界生效（仅运行中可用）"
           @click="running && emit('steer', message.id)"

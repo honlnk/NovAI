@@ -342,7 +342,7 @@ function onResolvedPick(value: string | string[] | null) {
     <template #title>
       <input
         type="text"
-        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100"
+        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100 pointer-coarse:min-h-11"
         placeholder="伏笔名"
         data-testid="foreshadowing-detail-title"
         :value="titleValue"
@@ -397,11 +397,11 @@ function onResolvedPick(value: string | string[] | null) {
       >
         <button
           type="button"
-          class="flex w-full items-center justify-between px-3 py-2 text-left text-gray-600 transition-colors hover:bg-gray-100"
+          class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-gray-600 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
           data-testid="foreshadowing-detail-advanced-toggle"
           @click="advancedOpen = !advancedOpen"
         >
-          <span>高级信息</span>
+          <span class="shrink-0">高级信息</span>
           <span class="text-gray-400">{{ advancedOpen ? '收起 ▴' : '埋设章节、回收窗口、关联信息等 ▾' }}</span>
         </button>
 
@@ -421,7 +421,7 @@ function onResolvedPick(value: string | string[] | null) {
             <div class="mt-1.5 flex items-center gap-2">
               <button
                 type="button"
-                class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
                 :disabled="!canAdoptWindow"
                 :title="canAdoptWindow ? undefined : '等本卡片未落盘内容收口后可选择'"
                 data-testid="foreshadowing-detail-mismatch-structured"
@@ -431,7 +431,7 @@ function onResolvedPick(value: string | string[] | null) {
               </button>
               <button
                 type="button"
-                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
                 :disabled="!canAdoptWindow"
                 :title="canAdoptWindow ? undefined : '等本卡片未落盘内容收口后可选择'"
                 data-testid="foreshadowing-detail-mismatch-legacy"
@@ -441,7 +441,7 @@ function onResolvedPick(value: string | string[] | null) {
               </button>
               <button
                 type="button"
-                class="rounded-md px-2 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100"
+                class="rounded-md px-2 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
                 data-testid="foreshadowing-detail-mismatch-back"
                 @click="mismatchDismissed = true"
               >
@@ -461,7 +461,8 @@ function onResolvedPick(value: string | string[] | null) {
 
           <!-- 预览模式：已有值与明确的「未设置」；编辑模式：控件 -->
           <template v-if="detailMode === 'edit' && guard === null">
-            <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
+            <!-- 内容列用 minmax(0,1fr)：窄抽屉里允许收缩到容器宽，章节选择器不把列撑破 -->
+            <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
               <label class="self-start pt-1 text-gray-500">埋设章节</label>
               <div>
                 <p v-if="plantedIsRaw" class="mb-1 rounded bg-amber-50 px-1.5 py-px text-xs text-amber-700">
@@ -519,7 +520,7 @@ function onResolvedPick(value: string | string[] | null) {
               <label class="self-start pt-1 text-gray-500">关联角色</label>
               <input
                 type="text"
-                class="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none"
+                class="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none pointer-coarse:min-h-11"
                 placeholder="顿号或逗号分隔多项，可留空；保存时去空白去重"
                 data-testid="foreshadowing-detail-related-characters"
                 :value="relatedCharactersTextValue"
@@ -529,7 +530,7 @@ function onResolvedPick(value: string | string[] | null) {
               <label class="self-start pt-1 text-gray-500">关联物品</label>
               <input
                 type="text"
-                class="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none"
+                class="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none pointer-coarse:min-h-11"
                 placeholder="顿号或逗号分隔多项，可留空；保存时去空白去重"
                 data-testid="foreshadowing-detail-related-entities"
                 :value="relatedEntitiesTextValue"
@@ -554,7 +555,7 @@ function onResolvedPick(value: string | string[] | null) {
               />
 
               <label class="self-start pt-1 text-gray-500">红鲱鱼</label>
-              <label class="flex items-center gap-1.5 text-gray-700">
+              <label class="flex items-center gap-1.5 text-gray-700 pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   class="size-3.5 accent-gray-800"
@@ -607,7 +608,7 @@ function onResolvedPick(value: string | string[] | null) {
                     <div class="mt-1 flex items-center justify-end gap-2">
                       <button
                         type="button"
-                        class="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100"
+                        class="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
                         data-testid="foreshadowing-detail-revision-cancel"
                         @click="emit('cancelReasonRevision')"
                       >
@@ -615,7 +616,7 @@ function onResolvedPick(value: string | string[] | null) {
                       </button>
                       <button
                         type="button"
-                        class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
                         :disabled="!reasonRevision.reason.trim() || !canConfirmReasonRevision || isConfirmingReasonRevision"
                         :title="canConfirmReasonRevision || !reasonRevision.reason.trim() ? undefined : '等本卡片未落盘内容收口后可应用'"
                         data-testid="foreshadowing-detail-revision-confirm"
@@ -628,7 +629,7 @@ function onResolvedPick(value: string | string[] | null) {
                   <button
                     v-else
                     type="button"
-                    class="mt-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100"
+                    class="mt-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
                     data-testid="foreshadowing-detail-revision-start"
                     @click="emit('startReasonRevision')"
                   >
@@ -681,7 +682,7 @@ function onResolvedPick(value: string | string[] | null) {
         <textarea
           ref="abandonReasonInput"
           :value="abandonIntent.reason"
-          class="mt-2 min-h-0 w-full flex-1 resize-none rounded-md border border-amber-200 bg-white px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+          class="mt-2 min-h-0 w-full flex-1 resize-none rounded-md border border-amber-200 bg-white px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 pointer-coarse:min-h-11"
           placeholder="例如：这条线索已被第三章的直接说明取代，继续回收会让节奏拖沓。"
           data-testid="foreshadowing-detail-abandon-reason"
           @input="onAbandonReasonInput"
@@ -689,7 +690,7 @@ function onResolvedPick(value: string | string[] | null) {
         <div class="mt-2 flex shrink-0 items-center justify-end gap-2">
           <button
             type="button"
-            class="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100"
+            class="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
             data-testid="foreshadowing-detail-abandon-cancel"
             @click="emit('cancelAbandon')"
           >
@@ -697,7 +698,7 @@ function onResolvedPick(value: string | string[] | null) {
           </button>
           <button
             type="button"
-            class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+            class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
             :disabled="!abandonIntent.reason.trim() || !canConfirmAbandon || isConfirmingAbandon"
             :title="canConfirmAbandon || !abandonIntent.reason.trim() ? undefined : '等本卡片未落盘内容收口后可确认'"
             data-testid="foreshadowing-detail-abandon-confirm"
@@ -729,7 +730,7 @@ function onResolvedPick(value: string | string[] | null) {
           <textarea
             :value="draftReaderView ?? activeCard.readerBody"
             :readonly="guard !== null"
-            class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
             placeholder="埋设当时读者能看到的事实（不含剧透）。"
             data-testid="foreshadowing-detail-reader-input"
             @input="onReaderInput"
@@ -760,7 +761,7 @@ function onResolvedPick(value: string | string[] | null) {
           <textarea
             :value="draftAuthorTruth ?? activeCard.authorTruth"
             :readonly="guard !== null"
-            class="min-h-0 w-full flex-1 resize-none rounded-md border border-amber-200 bg-amber-50/50 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+            class="min-h-0 w-full flex-1 resize-none rounded-md border border-amber-200 bg-amber-50/50 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 pointer-coarse:min-h-11"
             placeholder="作者知道的真相——回收时的钥匙。"
             data-testid="foreshadowing-detail-truth-input"
             @input="onTruthInput"

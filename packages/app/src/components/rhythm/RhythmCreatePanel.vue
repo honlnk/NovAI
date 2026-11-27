@@ -93,7 +93,7 @@ function onChapterPick(value: string | string[] | null) {
         </div>
         <input
           type="text"
-          class="col-span-2 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          class="col-span-2 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
           placeholder="节奏卡名（可选，缺省按章段生成「第083章节奏」）"
           data-testid="rhythm-new-name"
           :value="newName"
@@ -111,7 +111,7 @@ function onChapterPick(value: string | string[] | null) {
             min="1"
             max="10"
             step="1"
-            class="h-1.5 flex-1 accent-gray-900"
+            class="h-1.5 flex-1 accent-gray-900 pointer-coarse:h-11"
             :value="newPlannedConflict"
             data-testid="rhythm-new-conflict-slider"
             @input="emit('updateCreateDraft', { plannedConflict: Number(($event.target as HTMLInputElement).value) })"
@@ -127,7 +127,7 @@ function onChapterPick(value: string | string[] | null) {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">情绪基调</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
               :value="newPlannedMood"
               data-testid="rhythm-new-mood"
               @change="emit('updateCreateDraft', { plannedMood: ($event.target as HTMLSelectElement).value })"
@@ -139,7 +139,7 @@ function onChapterPick(value: string | string[] | null) {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">章末钩子</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
               :value="newPlannedHook"
               data-testid="rhythm-new-hook"
               @change="emit('updateCreateDraft', { plannedHook: ($event.target as HTMLSelectElement).value })"
@@ -150,7 +150,7 @@ function onChapterPick(value: string | string[] | null) {
           <label class="flex flex-col gap-1">
             <span class="text-xs text-gray-600">爽点类型</span>
             <select
-              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800"
+              class="rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 pointer-coarse:min-h-11"
               :value="newPlannedPayoff"
               data-testid="rhythm-new-payoff"
               @change="emit('updateCreateDraft', { plannedPayoff: ($event.target as HTMLSelectElement).value })"
@@ -163,7 +163,7 @@ function onChapterPick(value: string | string[] | null) {
           <span class="text-xs text-gray-600">出场角色（可选，顿号分隔）</span>
           <input
             type="text"
-            class="mt-1 w-full rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            class="mt-1 w-full rounded-md border border-gray-200 px-2 py-1.5 text-xs text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
             placeholder="如：林远、苏晚"
             :value="newPlannedCharacters"
             @input="onTextField('plannedCharacters', $event)"
@@ -183,7 +183,7 @@ function onChapterPick(value: string | string[] | null) {
 
       <div class="flex shrink-0 items-center gap-2">
         <button
-          class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-40"
+          class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-40 pointer-coarse:min-h-11"
           :disabled="isCreating || !canSubmit"
           data-testid="rhythm-new-submit"
           @click="emit('submitCreate')"
@@ -191,7 +191,7 @@ function onChapterPick(value: string | string[] | null) {
           {{ isCreating ? '创建中…' : '登记' }}
         </button>
         <button
-          class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+          class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
           @click="emit('cancel')"
         >
           取消

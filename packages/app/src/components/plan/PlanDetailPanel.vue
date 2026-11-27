@@ -116,7 +116,7 @@ function onTitleInput(event: Event) {
     <template #title>
       <input
         type="text"
-        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100"
+        class="min-w-0 flex-1 rounded-md px-1.5 py-0.5 text-sm font-semibold text-gray-800 placeholder-gray-400 outline-none transition-colors hover:bg-gray-100 focus:bg-gray-100 pointer-coarse:min-h-11"
         placeholder="计划名"
         data-testid="plan-detail-title"
         :value="titleValue"
@@ -183,7 +183,7 @@ function onTitleInput(event: Event) {
         <textarea
           :value="draftBody ?? activeCard.body"
           :readonly="guard !== null"
-          class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
           placeholder="自由记录正文（纯文本，回车即换行）。"
           data-testid="plan-detail-body"
           @input="onDraftInput"

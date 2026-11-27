@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import type { ConnectionTestResultView } from '@novai/core/services/types'
 import PasswordInput from '../ui/PasswordInput.vue'
+import { TOUCH_MIN_HEIGHT, TOUCH_PASSWORD_FIELD } from '../ui/touch-target'
 import { useSettingsStore } from '../../stores/settings'
 import { getOrCreateClientId } from '../../utils/client-id'
 import {
@@ -54,6 +55,7 @@ async function runTest() {
     <!-- 搜索来源：四档单选 -->
     <fieldset class="mt-4 space-y-2">
       <legend class="mb-1 block text-sm font-medium text-gray-700">搜索来源</legend>
+      <!-- 单选框的命中区就是整张选项卡（触屏下卡片行不小于 44px），体检时只量卡片 -->
       <label
         v-for="option in SEARCH_PROVIDER_OPTIONS"
         :key="option.value"
@@ -70,6 +72,7 @@ async function runTest() {
           name="search-provider"
           :value="option.value"
           class="mt-0.5 cursor-pointer"
+          data-audit-exempt
           @change="applyProviderSwitch(form, option.value)"
         />
         <span>
@@ -85,13 +88,13 @@ async function runTest() {
         <label class="mb-1 block text-sm font-medium text-gray-700">服务地址</label>
         <input
           v-model="form.baseUrl"
-          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           :placeholder="activeOption.baseUrlPlaceholder"
         />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-gray-700">API Key</label>
-        <PasswordInput v-model="form.apiKey" placeholder="sk-..." />
+        <PasswordInput v-model="form.apiKey" placeholder="sk-..." :class="TOUCH_PASSWORD_FIELD" />
       </div>
     </div>
 
@@ -99,7 +102,7 @@ async function runTest() {
     <div class="mt-4 flex flex-wrap gap-2 pt-1">
       <button
         type="button"
-        class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
         :disabled="isTesting"
         @click="runTest"
       >

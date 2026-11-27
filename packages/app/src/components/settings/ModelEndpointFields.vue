@@ -11,6 +11,7 @@ import type {
 import PasswordInput from '../ui/PasswordInput.vue'
 import { useSettingsStore } from '../../stores/settings'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_MIN_HEIGHT, TOUCH_PASSWORD_FIELD } from '../ui/touch-target'
 
 /**
  * 模型端点配置的共享字段组（借鉴 duet 的模型配置交互）。
@@ -228,7 +229,7 @@ async function runTest() {
       <div ref="protocolFieldRef" class="relative">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition-colors hover:border-gray-400 focus:border-gray-500"
+          class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition-colors hover:border-gray-400 focus:border-gray-500 pointer-coarse:min-h-11"
           @click="isProtocolOpen = !isProtocolOpen"
         >
           <span>{{ activeProtocolLabel }}</span>
@@ -267,7 +268,7 @@ async function runTest() {
       <label class="mb-1 block text-sm font-medium text-gray-700">API 地址</label>
       <input
         v-model="form.baseUrl"
-        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
         :placeholder="baseUrlPlaceholder ?? 'https://api.deepseek.com/v1'"
       />
       <p v-if="baseUrlHint" class="mt-1.5 text-xs text-gray-500">{{ baseUrlHint }}</p>
@@ -276,7 +277,11 @@ async function runTest() {
     <!-- API Key -->
     <div>
       <label class="mb-1 block text-sm font-medium text-gray-700">API Key</label>
-      <PasswordInput v-model="form.apiKey" :placeholder="apiKeyPlaceholder ?? 'sk-...'" />
+      <PasswordInput
+          v-model="form.apiKey"
+          :placeholder="apiKeyPlaceholder ?? 'sk-...'"
+          :class="TOUCH_PASSWORD_FIELD"
+        />
     </div>
 
     <!-- 模型名 + 获取列表 -->
@@ -287,14 +292,20 @@ async function runTest() {
           <button
             v-if="isModelDocsSupported"
             type="button"
-            class="rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800',
+            ]"
             @click="openModelDocs"
           >
             模型说明
           </button>
           <button
             type="button"
-            class="rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50',
+            ]"
             :disabled="isLoadingModels"
             @click="loadModels"
           >
@@ -306,7 +317,7 @@ async function runTest() {
       <div class="flex rounded-lg border border-gray-300 bg-white focus-within:border-gray-500">
         <input
           v-model="form.model"
-          class="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm text-gray-900 outline-none"
+          class="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm text-gray-900 outline-none pointer-coarse:min-h-11"
           :placeholder="modelPlaceholder ?? '可手输，或点击右上「获取列表」选择'"
           @focus="modelsResult && (isDropdownOpen = true)"
         />
@@ -330,7 +341,7 @@ async function runTest() {
           <button
             v-if="hasFilteredDifference"
             type="button"
-            class="text-xs font-medium text-gray-500 hover:text-gray-800"
+            :class="[TOUCH_MIN_HEIGHT, 'text-xs font-medium text-gray-500 hover:text-gray-800']"
             @click="showAllModels = !showAllModels"
           >
             {{ showAllModels ? '只看本配置相关' : `显示全部 ${modelsResult.models.length} 个` }}
@@ -341,7 +352,7 @@ async function runTest() {
             v-for="model in visibleModels"
             :key="model"
             type="button"
-            class="block w-full cursor-pointer px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50"
+            class="block w-full cursor-pointer px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
             @mousedown.prevent="pickModel(model)"
           >
             {{ model }}
@@ -357,7 +368,7 @@ async function runTest() {
     <div class="flex flex-wrap gap-2 pt-1">
       <button
         type="button"
-        class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11"
         :disabled="isTesting"
         @click="runTest"
       >

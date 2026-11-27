@@ -30,7 +30,8 @@ const summaryLine = computed(() => {
 </script>
 
 <template>
-  <div class="group/tool-row text-sm">
+  <!-- 24px 高的整行按钮：触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3） -->
+  <div class="group/tool-row text-sm" data-touch-tier="compact">
     <button
       type="button"
       class="flex h-6 w-full items-center gap-2 rounded px-1 text-left text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700"

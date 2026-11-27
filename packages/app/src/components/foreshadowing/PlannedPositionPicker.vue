@@ -234,9 +234,11 @@ function onChapterPick(value: string | string[] | null): void {
 
 <template>
   <div class="w-full" data-testid="planned-position-picker">
-    <div class="flex items-center gap-2">
+    <!-- 模式下拉定宽 160px，与说明文字同行；所在列不到 176px 宽（手机上的窄抽屉）时下拉占满一行，
+         说明文字换到下一行。按容器宽度（本行）判断，不看设备 -->
+    <div class="@container flex flex-wrap items-center gap-2">
       <select
-        class="w-40 shrink-0 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 focus:border-blue-500 focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
+        class="w-40 shrink-0 @max-[11rem]:w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 focus:border-blue-500 focus:outline-none disabled:bg-gray-100 disabled:text-gray-400 pointer-coarse:min-h-11"
         :value="isRaw ? 'raw' : mode"
         :disabled="disabled"
         data-testid="planned-position-mode"
@@ -278,7 +280,7 @@ function onChapterPick(value: string | string[] | null): void {
         <input
           type="number"
           min="1"
-          class="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none"
+          class="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none pointer-coarse:min-h-11"
           data-testid="planned-position-relative-base"
           :value="relativeBaseText"
           :disabled="disabled"
@@ -290,7 +292,7 @@ function onChapterPick(value: string | string[] | null): void {
         <input
           type="number"
           min="1"
-          class="w-14 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none"
+          class="w-14 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none pointer-coarse:min-h-11"
           data-testid="planned-position-relative-offset"
           :value="relativeOffsetText"
           :disabled="disabled"
@@ -309,7 +311,7 @@ function onChapterPick(value: string | string[] | null): void {
         <input
           type="number"
           min="1"
-          class="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none"
+          class="w-16 rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none pointer-coarse:min-h-11"
           data-testid="planned-position-future-target"
           :value="futureTargetText"
           :disabled="disabled"

@@ -28,7 +28,7 @@ defineOptions({ inheritAttrs: false })
       v-for="column in columns"
       :key="column.key"
       :class="[
-        'flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors',
+        'flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors pointer-coarse:min-h-11 pointer-coarse:px-3',
         activeColumnKey === column.key
           ? 'bg-gray-900 text-white'
           : pendingColumnKey === column.key && column.key !== activeColumnKey

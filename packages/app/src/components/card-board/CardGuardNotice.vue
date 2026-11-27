@@ -82,7 +82,7 @@ function submitGuardCopy() {
       <button
         v-if="!guardCopyOpen"
         type="button"
-        class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500"
+        class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500 pointer-coarse:min-h-11"
         data-testid="card-guard-restore"
         @click="openGuardCopyForm"
       >
@@ -90,7 +90,7 @@ function submitGuardCopy() {
       </button>
       <button
         type="button"
-        class="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+        class="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 pointer-coarse:min-h-11"
         data-testid="card-guard-discard"
         @click="emit('discardGuard')"
       >
@@ -104,13 +104,13 @@ function submitGuardCopy() {
           <input
             v-model="guardCopyName"
             type="text"
-            class="min-w-0 flex-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs text-gray-800 focus:border-amber-500 focus:outline-none"
+            class="min-w-0 flex-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs text-gray-800 focus:border-amber-500 focus:outline-none pointer-coarse:min-h-11"
             placeholder="新卡片名称"
             data-testid="card-guard-copy-name"
           >
           <button
             type="button"
-            class="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+            class="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500 disabled:opacity-40 pointer-coarse:min-h-11"
             :disabled="restoreBusy || !guardCopyName.trim()"
             data-testid="card-guard-copy-submit"
             @click="submitGuardCopy"
@@ -119,7 +119,7 @@ function submitGuardCopy() {
           </button>
           <button
             type="button"
-            class="shrink-0 rounded-md px-1.5 py-1 text-xs text-gray-500 hover:underline"
+            class="shrink-0 rounded-md px-1.5 py-1 text-xs text-gray-500 hover:underline pointer-coarse:min-h-11"
             @click="guardCopyOpen = false"
           >
             取消

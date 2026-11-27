@@ -6,6 +6,7 @@ import { ELEMENT_MANAGER_PRESET_OPTIONS } from '../../constants/permission-prese
 import { reasoningEffortOptions } from '../../constants/reasoning-efforts'
 import ModelEndpointFields from './ModelEndpointFields.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import { TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
  * 要素管理员（要素管理子代理）配置面板（Phase 2 计划 W1）。
@@ -63,6 +64,7 @@ const effortOptions = computed(() => [
             </p>
           </div>
           <ToggleSwitch
+            :class="TOUCH_SWITCH"
             v-model="form.modelOverride"
             label="独立模型配置"
             @update:model-value="emit('save-immediately')"
@@ -77,7 +79,7 @@ const effortOptions = computed(() => [
             <label class="mb-1 block text-sm font-medium text-gray-700">思考强度</label>
             <select
               v-model="form.reasoningEffort"
-              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             >
               <option
                 v-for="option in effortOptions"
@@ -104,6 +106,7 @@ const effortOptions = computed(() => [
             </p>
           </div>
           <ToggleSwitch
+            :class="TOUCH_SWITCH"
             v-model="form.permissionOverride"
             label="独立确认档位"
             @update:model-value="emit('save-immediately')"
@@ -113,7 +116,7 @@ const effortOptions = computed(() => [
         <div v-if="form.permissionOverride" class="mt-3">
           <select
             v-model="form.permissionPreset"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           >
             <option
               v-for="option in ELEMENT_MANAGER_PRESET_OPTIONS"
@@ -141,7 +144,7 @@ const effortOptions = computed(() => [
           v-model="form.reminderTemplate"
           rows="2"
           :placeholder="DEFAULT_ELEMENT_REMINDER_TEMPLATE"
-          class="mt-2 w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+          class="mt-2 w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           @update:model-value="emit('save-immediately')"
         />
       </div>

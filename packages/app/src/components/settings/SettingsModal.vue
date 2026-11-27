@@ -14,6 +14,8 @@ import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
 import type { SearchSettingsForm } from '../../utils/search-settings'
 import AppIcon from '../ui/AppIcon.vue'
+import Tooltip from '../ui/Tooltip.vue'
+import { TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 const props = defineProps<{
   projectId: string
@@ -417,16 +419,17 @@ function restoreTab(): SettingsTab {
     @close="handleClose"
   >
     <!-- 顶栏：标题 + 关闭 -->
-    <header class="flex shrink-0 items-start justify-between border-b border-gray-200 px-5 py-4">
+    <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-5 py-4 pointer-coarse:py-3">
       <h2 id="settings-title" class="text-lg font-semibold text-gray-900">项目设置</h2>
-      <button
-        type="button"
-        title="关闭"
-        class="cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-        @click="handleClose"
-      >
-        <AppIcon name="x" :size="20" class="h-5 w-5" />
-      </button>
+      <Tooltip text="关闭">
+        <button
+          type="button"
+          :class="[TOUCH_ICON_BUTTON_20, 'cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
+          @click="handleClose"
+        >
+          <AppIcon name="x" :size="20" class="h-5 w-5" />
+        </button>
+      </Tooltip>
     </header>
 
     <!-- 主体：左侧竖排导航 + 右侧滚动内容 -->
@@ -439,13 +442,15 @@ function restoreTab(): SettingsTab {
           v-for="tab in TABS"
           :key="tab.key"
           type="button"
-          class="shrink-0 cursor-pointer rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
-          :class="
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'shrink-0 cursor-pointer rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
             activeTab === tab.key
               ? 'bg-white text-gray-900 shadow-sm'
-              : 'text-gray-500 hover:bg-white hover:text-gray-800'
-          "
+              : 'text-gray-500 hover:bg-white hover:text-gray-800',
+          ]"
           @click="activeTab = tab.key"
+
         >
           {{ tab.label }}
         </button>
@@ -484,6 +489,7 @@ function restoreTab(): SettingsTab {
           'text-gray-500': saveState === 'pending' || saveState === 'saving',
           'text-green-600': saveState === 'saved',
           'cursor-pointer font-medium text-red-600 hover:text-red-700': saveState === 'error',
+          TOUCH_MIN_HEIGHT: saveState === 'error',
         }"
         :role="saveState === 'error' ? 'button' : undefined"
         @click="retrySave"
@@ -498,7 +504,10 @@ function restoreTab(): SettingsTab {
         <button
           v-if="saveState === 'error'"
           type="button"
-          class="cursor-pointer rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'cursor-pointer rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50',
+          ]"
           data-testid="settings-discard-close"
           @click="discardAndClose"
         >
@@ -506,7 +515,10 @@ function restoreTab(): SettingsTab {
         </button>
         <button
           type="button"
-          class="cursor-pointer rounded-lg bg-black px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'cursor-pointer rounded-lg bg-black px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800',
+          ]"
           @click="handleClose"
         >
           关闭

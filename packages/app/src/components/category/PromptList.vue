@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import type { ProjectFileNodeView } from '@novai/core/services/types'
 import { pickDirectoryChildren } from '../../utils/file-tree'
+import Tooltip from '../ui/Tooltip.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
 
 const props = defineProps<{
   files: ProjectFileNodeView[]
@@ -57,7 +59,7 @@ function isOutlineActive(path: string): boolean {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">提示词</h2>
       <!-- 移动端关闭：由 CategoryPanel 注入，并排在标题行右端 -->
       <slot name="mobile-close" />
@@ -70,7 +72,7 @@ function isOutlineActive(path: string): boolean {
         <button
           v-if="systemPrompt"
           :class="[
-            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11',
             systemPrompt.path === activeFilePath
               ? 'bg-white/15 text-white'
               : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -92,7 +94,7 @@ function isOutlineActive(path: string): boolean {
         <button
           v-if="novaiOverview"
           :class="[
-            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11',
             novaiOverview.path === activeFilePath
               ? 'bg-white/15 text-white'
               : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -114,7 +116,7 @@ function isOutlineActive(path: string): boolean {
         <button
           v-if="elementSchema"
           :class="[
-            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+            'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11',
             elementSchema.path === activeFilePath
               ? 'bg-white/15 text-white'
               : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -147,7 +149,7 @@ function isOutlineActive(path: string): boolean {
             <!-- 大纲项：点击预览，右侧标记控制激活态 -->
             <button
               :class="[
-                'group flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                'group flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:py-0',
                 node.path === activeFilePath
                   ? 'bg-white/15 text-white'
                   : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -156,22 +158,29 @@ function isOutlineActive(path: string): boolean {
             >
               <AppIcon name="scroll" :size="15" class="shrink-0" />
               <span class="flex-1 truncate">{{ node.name }}</span>
-              <!-- 已激活：绿色实心点，点击关闭 -->
-              <span
+              <!-- 已激活：绿色实心点，点击关闭（触屏下标记自身 44×44，长按看说明） -->
+              <Tooltip
                 v-if="isOutlineActive(node.path)"
-                class="shrink-0 text-green-400"
-                role="button"
-                title="当前激活大纲，点击关闭"
-                aria-label="关闭当前大纲"
-                @click.stop="emit('changeOutline', null)"
-              ><AppIcon name="circle-dot" :size="12" /></span>
-              <!-- 未激活：空心点，hover 显示，点击激活 -->
-              <button
-                v-else
-                class="shrink-0 rounded px-1 text-gray-600 opacity-0 transition-opacity hover:text-gray-300 group-hover:opacity-100"
-                title="设为当前大纲"
-                @click.stop="emit('changeOutline', node.path)"
-              ><AppIcon name="circle" :size="12" /></button>
+                text="当前激活大纲，点击关闭"
+              >
+                <span
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 text-green-400']"
+                  role="button"
+                  aria-label="关闭当前大纲"
+                  @click.stop="emit('changeOutline', null)"
+                ><AppIcon name="circle-dot" :size="12" /></span>
+              </Tooltip>
+              <!-- 未激活：空心点，hover 显示（窄屏常显），点击激活（触屏下标记自身 44×44，长按看说明） -->
+              <Tooltip v-else text="设为当前大纲">
+                <button
+                  aria-label="设为当前大纲"
+                  :class="[
+                    TOUCH_GLYPH_BUTTON,
+                    'shrink-0 rounded text-gray-600 opacity-0 transition-opacity hover:text-gray-300 group-hover:opacity-100 max-lg:opacity-100',
+                  ]"
+                  @click.stop="emit('changeOutline', node.path)"
+                ><AppIcon name="circle" :size="12" /></button>
+              </Tooltip>
             </button>
           </li>
         </ul>

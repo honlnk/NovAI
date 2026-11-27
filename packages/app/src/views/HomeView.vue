@@ -5,7 +5,9 @@ import { useProjectStore } from '../stores/project'
 import { REPO_URL } from '../constants/repo'
 import { useDelayedFlag } from '../composables/use-delayed-flag'
 import { useEnvironmentCheck } from '../composables/useEnvironmentCheck'
+import Tooltip from '../components/ui/Tooltip.vue'
 import AppIcon from '../components/ui/AppIcon.vue'
+import { TOUCH_ICON_BUTTON_20, TOUCH_ICON_BUTTON_16, TOUCH_MIN_HEIGHT } from '../components/ui/touch-target'
 import ProjectLoadProgress from '../components/project/ProjectLoadProgress.vue'
 import BrowserUnsupportedView from './BrowserUnsupportedView.vue'
 import type { RecentProject } from '@novai/core/types/project'
@@ -207,21 +209,22 @@ async function handleConfirmDeleteProject() {
           <path fill="#18181B" d="M 22.6 26 C 18 22.4, 10.5 21.4, 5 23.2 L 5 41 C 10.5 39.2, 18 40.2, 22.6 43.8 Z" />
           <path fill="#18181B" d="M 25.4 26 C 30 22.4, 37.5 21.4, 43 23.2 L 43 41 C 37.5 39.2, 30 40.2, 25.4 43.8 Z" />
         </svg>
-        <h1 class="text-xl font-bold text-gray-900">NovAI（诺艾）</h1>
+        <h1 class="shrink-0 whitespace-nowrap text-xl font-bold text-gray-900">NovAI（诺艾）</h1>
         <span class="text-sm text-gray-500">AI 小说创作助手</span>
       </div>
-      <a
-        :href="REPO_URL"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="GitHub 仓库"
-        title="GitHub 仓库"
-        class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-      >
-        <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-        </svg>
-      </a>
+      <Tooltip text="GitHub 仓库">
+        <a
+          :href="REPO_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub 仓库"
+          :class="[TOUCH_ICON_BUTTON_20, 'text-gray-600 transition-colors hover:bg-gray-100']"
+        >
+          <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+          </svg>
+        </a>
+      </Tooltip>
     </header>
 
     <!-- 主体 -->
@@ -255,6 +258,7 @@ async function handleConfirmDeleteProject() {
             </div>
             <button
               class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-blue-600"
+              :class="TOUCH_MIN_HEIGHT"
               :disabled="projectStore.isOpenLoading"
               @click="handleRestoreProject"
             >
@@ -267,6 +271,7 @@ async function handleConfirmDeleteProject() {
         <div class="relative mb-6 flex gap-3">
           <button
             class="flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-gray-900"
+            :class="TOUCH_MIN_HEIGHT"
             :disabled="projectStore.isOpenLoading"
             @click="showCreateDialog = true"
           >
@@ -275,6 +280,7 @@ async function handleConfirmDeleteProject() {
           </button>
           <button
             class="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
+            :class="TOUCH_MIN_HEIGHT"
             :disabled="projectStore.isOpenLoading"
             @click="handleOpenProject"
           >
@@ -296,6 +302,7 @@ async function handleConfirmDeleteProject() {
               <button
                 v-if="projectStore.notice.kind === 'permission' && projectStore.notice.retryTarget"
                 class="ml-1 shrink-0 rounded-md border border-amber-300 px-2 py-0.5 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+                :class="TOUCH_MIN_HEIGHT"
                 data-testid="home-notice-retry"
                 @click="handleNoticeRetry"
               >
@@ -303,7 +310,7 @@ async function handleConfirmDeleteProject() {
               </button>
               <button
                 v-if="projectStore.notice.kind === 'permission'"
-                class="ml-0.5 shrink-0 rounded p-0.5 text-amber-500 transition-colors hover:bg-amber-100 hover:text-amber-700"
+                class="ml-0.5 shrink-0 rounded p-0.5 text-amber-500 transition-colors hover:bg-amber-100 hover:text-amber-700 pointer-coarse:p-4"
                 aria-label="关闭提醒"
                 @click="dismissHomeNotice"
               >
@@ -334,14 +341,17 @@ async function handleConfirmDeleteProject() {
                     {{ project.chapterCount }} 章<span class="mx-1.5 text-gray-300">·</span>{{ project.elementCount }} 个要素
                   </p>
                 </div>
-                <button
-                  class="rounded-md p-1.5 text-gray-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-red-200 group-hover:opacity-100 disabled:pointer-events-none"
-                  title="移除最近项目"
-                  :disabled="projectStore.isOpenLoading"
-                  @click.stop="handleAskDeleteProject(project)"
-                >
-                  <AppIcon name="trash" :size="16" class="h-4 w-4" />
-                </button>
+                <!-- 触屏没有悬停：移除按钮常显（移动端 UI 适配计划 §4.1），说明改挂通用提示（长按查看） -->
+                <Tooltip text="移除最近项目">
+                  <button
+                    aria-label="移除最近项目"
+                    :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-red-200 group-hover:opacity-100 pointer-coarse:opacity-100 disabled:pointer-events-none']"
+                    :disabled="projectStore.isOpenLoading"
+                    @click.stop="handleAskDeleteProject(project)"
+                  >
+                    <AppIcon name="trash" :size="16" class="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
             </div>
           </div>
@@ -371,7 +381,7 @@ async function handleConfirmDeleteProject() {
           <label class="mb-1 block text-sm font-medium text-gray-700">项目名称</label>
           <input
             v-model="newProjectName"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500 pointer-coarse:min-h-11"
             placeholder="输入小说项目名称"
             :disabled="isCreating"
             @keyup.enter="handleCreateProject"
@@ -387,6 +397,7 @@ async function handleConfirmDeleteProject() {
           <button
             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
             :disabled="isCreating"
+            :class="TOUCH_MIN_HEIGHT"
             @click="closeCreateDialog"
           >
             取消
@@ -394,6 +405,7 @@ async function handleConfirmDeleteProject() {
           <button
             class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-50"
             :disabled="!newProjectName.trim() || isCreating"
+            :class="TOUCH_MIN_HEIGHT"
             @click="handleCreateProject"
           >
             {{ isCreating ? '创建中...' : '创建' }}
@@ -428,6 +440,7 @@ async function handleConfirmDeleteProject() {
           <button
             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50"
             :disabled="isDeleting"
+            :class="TOUCH_MIN_HEIGHT"
             @click="handleCancelDeleteProject"
           >
             取消
@@ -435,6 +448,7 @@ async function handleConfirmDeleteProject() {
           <button
             class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
             :disabled="isDeleting"
+            :class="TOUCH_MIN_HEIGHT"
             @click="handleConfirmDeleteProject"
           >
             {{ isDeleting ? '处理中...' : '确认移除' }}

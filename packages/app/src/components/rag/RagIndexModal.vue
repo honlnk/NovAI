@@ -4,6 +4,8 @@ import { computed, onMounted } from 'vue'
 import { useIndexStore, getIndexStatusClass, getIndexStatusLabel } from '../../stores/index'
 import { useToast } from '../../composables/useToast'
 import AppIcon from '../ui/AppIcon.vue'
+import Tooltip from '../ui/Tooltip.vue'
+import { TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 向量索引独立管理页（模态框）。
@@ -93,13 +95,18 @@ function formatDate(value?: string) {
             对项目情节（plots）文件做向量化，供写作前语义召回
           </p>
         </div>
-        <button
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-          title="关闭"
-          @click="emit('close')"
-        >
-          <AppIcon name="x" :size="20" class="h-5 w-5" />
-        </button>
+        <Tooltip text="关闭弹窗">
+          <button
+            aria-label="关闭弹窗"
+            :class="[
+              TOUCH_ICON_BUTTON_20,
+              'flex shrink-0 items-center justify-center rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700',
+            ]"
+            @click="emit('close')"
+          >
+            <AppIcon name="x" :size="20" class="h-5 w-5" />
+          </button>
+        </Tooltip>
       </header>
 
       <!-- 内容区 -->
@@ -120,7 +127,10 @@ function formatDate(value?: string) {
             </div>
             <div class="flex shrink-0 items-center gap-2 max-sm:ml-auto">
               <button
-                class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-40"
+                :class="[
+                  TOUCH_MIN_HEIGHT,
+                  'rounded-lg bg-gray-100 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-40',
+                ]"
                 :disabled="isBusy"
                 title="刷新索引状态"
                 @click="indexStore.refresh(projectId)"
@@ -128,7 +138,10 @@ function formatDate(value?: string) {
                 刷新
               </button>
               <button
-                class="whitespace-nowrap rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white transition-colors hover:bg-gray-700 disabled:opacity-40"
+                :class="[
+                  TOUCH_MIN_HEIGHT,
+                  'whitespace-nowrap rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white transition-colors hover:bg-gray-700 disabled:opacity-40',
+                ]"
                 :disabled="isBusy"
                 :title="status === null ? '开始首次构建（全量）' : '清空后全量重建，会重新调用 Embedding'"
                 @click="handleBuild"

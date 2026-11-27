@@ -13,6 +13,7 @@ import { useToast } from '../../composables/useToast'
 import { formatSkillFileSize } from '../../utils/skill-format'
 import Tooltip from '../ui/Tooltip.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_GLYPH_BUTTON, TOUCH_ICON_BUTTON_16, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 import SkillImportDialog from './SkillImportDialog.vue'
 
 /**
@@ -221,12 +222,12 @@ function closeImportDialog() {
 <template>
   <div class="relative flex h-full flex-col">
     <!-- 头部：分组标题带数量 + 刷新 / 导入 / 新建 ▾（决策 11） -->
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">已安装技能 · {{ skills.length + broken.length }}</h2>
       <div class="flex items-center gap-1">
         <Tooltip text="刷新技能" :delay="300" preferred-placement="bottom">
           <button
-            class="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
             :disabled="isLoading"
             aria-label="刷新技能"
             data-testid="skill-refresh-button"
@@ -237,7 +238,7 @@ function closeImportDialog() {
         </Tooltip>
         <Tooltip text="导入本地技能" :delay="300" preferred-placement="bottom">
           <button
-            class="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200']"
             aria-label="导入本地技能"
             data-testid="skill-import-button"
             @click="handleImport"
@@ -248,7 +249,10 @@ function closeImportDialog() {
         <div class="relative">
           <Tooltip text="新建技能" :delay="300" preferred-placement="bottom">
             <button
-              class="flex items-center gap-0.5 rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+              :class="[
+                TOUCH_MIN_HEIGHT,
+                'flex items-center gap-0.5 rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:px-2 pointer-coarse:py-0',
+              ]"
               aria-label="新建技能"
               aria-haspopup="menu"
               :aria-expanded="isCreateMenuOpen"
@@ -267,7 +271,7 @@ function closeImportDialog() {
             role="menu"
           >
             <button
-              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:min-h-11"
               role="menuitem"
               data-testid="skill-create-blank"
               @click="isCreateMenuOpen = false; openCreateDialog()"
@@ -276,7 +280,7 @@ function closeImportDialog() {
               空白技能
             </button>
             <button
-              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:min-h-11"
               role="menuitem"
               data-testid="skill-create-ai"
               @click="isCreateMenuOpen = false; emit('askAi')"
@@ -293,7 +297,7 @@ function closeImportDialog() {
 
     <!-- 搜索框（技能多于 8 个时显示，决策 11） -->
     <div v-if="showSearch" class="px-3 pb-2">
-      <div class="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1.5">
+      <div class="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1.5 pointer-coarse:min-h-11">
         <AppIcon name="search" :size="14" class="h-3.5 w-3.5 shrink-0 text-gray-500" />
         <input
           v-model="searchQuery"
@@ -321,7 +325,7 @@ function closeImportDialog() {
         <p>当前项目还没有任何技能。</p>
         <div class="flex flex-col gap-1.5">
           <button
-            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200"
+            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
             data-testid="skill-empty-create"
             @click="openCreateDialog()"
           >
@@ -329,7 +333,7 @@ function closeImportDialog() {
             新建空白技能
           </button>
           <button
-            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200"
+            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
             data-testid="skill-empty-import"
             @click="handleImport"
           >
@@ -337,7 +341,7 @@ function closeImportDialog() {
             导入本地技能文件夹
           </button>
           <button
-            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200"
+            class="flex items-center gap-1.5 rounded-md bg-white/5 px-3 py-2 text-left text-sm text-gray-300 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
             data-testid="skill-empty-ai"
             @click="emit('askAi')"
           >
@@ -390,23 +394,27 @@ function closeImportDialog() {
                   </span>
                   <span class="line-clamp-2 pl-[21px] text-xs leading-relaxed text-gray-500">{{ skill.description }}</span>
                 </button>
-                <!-- 行尾更多：删除技能（hover 浮现；触屏恒显） -->
-                <button
-                  class="shrink-0 rounded p-1 text-gray-600 opacity-0 transition-opacity hover:text-gray-300 focus-visible:opacity-100 group-hover:opacity-100 max-lg:opacity-100"
-                  :aria-label="`删除技能：${skill.name}`"
-                  :title="`删除技能：${skill.name}`"
-                  data-testid="skill-delete-button"
-                  @click="requestDelete(skill)"
-                >
-                  <AppIcon name="trash" :size="13" class="h-[13px] w-[13px]" />
-                </button>
+                <!-- 行尾更多：删除技能（hover 浮现；触屏恒显，自身 44×44，长按看提示——长按后松手不触发删除） -->
+                <Tooltip :text="`删除技能：${skill.name}`" trigger-class="shrink-0">
+                  <button
+                    :class="[
+                      TOUCH_GLYPH_BUTTON,
+                      'rounded p-1 text-gray-600 opacity-0 transition-opacity hover:text-gray-300 focus-visible:opacity-100 group-hover:opacity-100 max-lg:opacity-100',
+                    ]"
+                    :aria-label="`删除技能：${skill.name}`"
+                    data-testid="skill-delete-button"
+                    @click="requestDelete(skill)"
+                  >
+                    <AppIcon name="trash" :size="13" class="h-[13px] w-[13px]" />
+                  </button>
+                </Tooltip>
               </div>
 
               <!-- 文件清单（清单首项是 SKILL.md，§3.2） -->
               <div v-if="expandedSkillName === skill.name" class="mt-1 ml-[21px] space-y-0.5 border-l border-white/10 pl-2" data-testid="skill-file-list">
                 <button
                   :class="[
-                    'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs transition-colors',
+                    'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11',
                     skill.skillFilePath === activeFilePath
                       ? 'bg-white/15 text-white'
                       : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -433,7 +441,7 @@ function closeImportDialog() {
                   <button
                     v-else
                     :class="[
-                      'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs transition-colors',
+                      'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11',
                       `${skill.directory}/${file.path}` === activeFilePath
                         ? 'bg-white/15 text-white'
                         : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -465,12 +473,12 @@ function closeImportDialog() {
               <span class="flex items-start gap-2 pl-[21px]">
                 <button
                   v-if="skill.skillFilePath"
-                  class="shrink-0 rounded px-1 py-0.5 text-xs text-gray-400 underline decoration-gray-700 underline-offset-2 transition-colors hover:text-gray-200"
+                  class="shrink-0 rounded px-1 py-0.5 text-xs text-gray-400 underline decoration-gray-700 underline-offset-2 transition-colors hover:text-gray-200 pointer-coarse:min-h-11"
                   data-testid="skill-broken-fix"
                   @click="emit('selectFile', skill.skillFilePath)"
                 >打开 SKILL.md 修复</button>
                 <button
-                  class="shrink-0 rounded px-1 py-0.5 text-xs text-gray-600 underline decoration-gray-700 underline-offset-2 transition-colors hover:text-red-400"
+                  class="shrink-0 rounded px-1 py-0.5 text-xs text-gray-600 underline decoration-gray-700 underline-offset-2 transition-colors hover:text-red-400 pointer-coarse:min-h-11"
                   :aria-label="`删除技能：${skill.name}`"
                   data-testid="skill-broken-delete"
                   @click="requestDelete(skill)"
@@ -504,14 +512,14 @@ function closeImportDialog() {
         <p v-if="deleteError" class="mb-2 text-xs text-red-400" data-testid="skill-delete-error">{{ deleteError }}</p>
         <div class="mt-3 flex justify-end gap-2">
           <button
-            class="rounded-md px-3 py-1.5 text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+            class="rounded-md px-3 py-1.5 text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11"
             :disabled="isDeleteBusy"
             @click="cancelDelete"
           >
             取消
           </button>
           <button
-            class="rounded-md bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+            class="rounded-md bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11"
             :disabled="isDeleteBusy"
             data-testid="skill-delete-confirm"
             @click="confirmDelete"
@@ -538,7 +546,7 @@ function closeImportDialog() {
           v-model="createName"
           type="text"
           placeholder="技能名，如：文风仿写"
-          class="mb-1 w-full rounded-md border border-white/10 bg-black/30 px-2.5 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:border-emerald-500/50 focus:outline-none"
+          class="mb-1 w-full rounded-md border border-white/10 bg-black/30 px-2.5 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:border-emerald-500/50 focus:outline-none pointer-coarse:min-h-11"
           :disabled="isCreateBusy"
           data-testid="skill-create-name-input"
           @keydown.enter.prevent="submitCreate"
@@ -546,14 +554,14 @@ function closeImportDialog() {
         <p v-if="createError" class="mb-2 text-xs text-red-400" data-testid="skill-create-error">{{ createError }}</p>
         <div class="mt-3 flex justify-end gap-2">
           <button
-            class="rounded-md px-3 py-1.5 text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
+            class="rounded-md px-3 py-1.5 text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11"
             :disabled="isCreateBusy"
             @click="isCreateDialogOpen = false"
           >
             取消
           </button>
           <button
-            class="rounded-md bg-emerald-600/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+            class="rounded-md bg-emerald-600/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-11"
             :disabled="isCreateBusy || !createName.trim()"
             data-testid="skill-create-confirm"
             @click="submitCreate"

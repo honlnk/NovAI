@@ -41,14 +41,14 @@ function onBodyInput(event: Event) {
     <div class="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3">
       <input
         type="text"
-        class="w-full shrink-0 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        class="w-full shrink-0 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
         placeholder="计划名（保存后默认进入收集箱）"
         data-testid="plan-new-card-title"
         :value="newCardTitle"
         @input="onTitleInput"
       >
       <textarea
-        class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        class="min-h-0 w-full flex-1 resize-none rounded-md border border-gray-200 px-3 py-2 text-sm leading-relaxed text-gray-800 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pointer-coarse:min-h-11"
         placeholder="正文（Markdown，可留空）"
         data-testid="plan-new-card-input"
         :value="newCardBody"
@@ -59,7 +59,7 @@ function onBodyInput(event: Event) {
 
       <div class="flex shrink-0 items-center gap-2">
         <button
-          class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-40"
+          class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-40 pointer-coarse:min-h-11"
           :disabled="isCreating || (!newCardTitle.trim() && !newCardBody.trim())"
           data-testid="plan-new-card-submit"
           @click="emit('submitCreate')"
@@ -67,7 +67,7 @@ function onBodyInput(event: Event) {
           {{ isCreating ? '创建中…' : '创建' }}
         </button>
         <button
-          class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+          class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
           @click="emit('cancel')"
         >
           取消

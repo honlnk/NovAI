@@ -135,7 +135,8 @@ describe('HomeView 打开进度接线', () => {
     expect(vi.mocked(restoreRecentProject)).not.toHaveBeenCalled()
 
     // 删除按钮同样置灰
-    const trash = card.find('button[title="移除最近项目"]')
+    // 说明文字改挂通用提示组件后按钮不再带原生 title，按可访问名称找
+    const trash = card.find('button[aria-label="移除最近项目"]')
     expect(trash.attributes('disabled')).toBeDefined()
   })
 

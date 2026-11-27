@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModelEndpointFields from './ModelEndpointFields.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import { TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
  * 输入补全配置面板：对话输入框的 Copilot 式 ghost text（DeepSeek FIM）。
@@ -35,7 +36,7 @@ const emit = defineEmits<{
           <span class="block text-sm font-medium text-gray-900">启用输入补全</span>
           <p class="mt-0.5 text-xs text-gray-500">关闭后输入框行为与原生完全一致</p>
         </div>
-        <ToggleSwitch v-model="form.enabled" label="启用输入补全" @update:model-value="emit('save-immediately')" />
+        <ToggleSwitch :class="TOUCH_SWITCH" v-model="form.enabled" label="启用输入补全" @update:model-value="emit('save-immediately')" />
       </div>
 
       <template v-if="form.enabled">
@@ -54,7 +55,7 @@ const emit = defineEmits<{
             min="200"
             max="3000"
             step="100"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           />
           <p class="mt-1.5 text-xs text-gray-500">停顿该时长后才发起补全请求，平衡响应性与成本</p>
         </div>
@@ -66,7 +67,7 @@ const emit = defineEmits<{
             type="number"
             min="16"
             max="256"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           />
           <p class="mt-1.5 text-xs text-gray-500">提示词补全不需要长，建议保持较小值以控制成本</p>
         </div>

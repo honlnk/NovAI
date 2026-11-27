@@ -10,6 +10,7 @@ import {
   type ForeshadowingColumnMode,
 } from '../../constants/foreshadowing'
 import BoardPanel from '../card-board/BoardPanel.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 伏笔看板主面板：通用看板骨架（components/card-board/BoardPanel.vue）的伏笔领域
@@ -99,7 +100,8 @@ function statusLabel(status: ForeshadowingStatus): string {
     <template #header-extra>
       <button
         :class="[
-          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors',
+          TOUCH_MIN_HEIGHT,
+          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors pointer-coarse:py-0',
           columnMode === 'full'
             ? 'border-gray-900 bg-gray-900 text-white'
             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100',
