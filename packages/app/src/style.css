@@ -70,6 +70,16 @@
   word-break: break-word;
 }
 
+/*
+ * 窄屏下输入框 16px（移动端 UI 适配计划 §3.3）。编辑器宿主、补全镜像层、占位层共用上面的类，
+ * 这里只改字号，三者同步、不会错位。顺带避免 iOS Safari 聚焦小于 16px 的输入框时自动放大页面。
+ */
+@media (width < 40rem) {
+  .chat-input-base {
+    font-size: 1rem; /* 16px */
+  }
+}
+
 /**
  * Lexical 编辑器宿主（富文本化 W1 起 textarea 退役）：
  * min-height 等价旧 rows=2（两行行高 + 纵向 padding），超上限后内部滚动
