@@ -538,7 +538,7 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
       >
         <header class="flex items-center gap-2 px-3 py-2.5">
           <h2 class="text-xs font-semibold text-gray-600">{{ column.label }}</h2>
-          <span class="rounded-full bg-gray-200 px-1.5 text-[10px] text-gray-500">{{ column.cards.length }}</span>
+          <span class="rounded-full bg-gray-200 px-1.5 text-xs text-gray-500">{{ column.cards.length }}</span>
         </header>
 
         <!-- 间距由每个卡片槽自带（塌陷/展开时高度与间距一起动画），容器不用 gap -->

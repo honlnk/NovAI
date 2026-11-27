@@ -734,8 +734,8 @@ function handlePreviewDblClick(event: MouseEvent) {
                 取消
               </button>
             </div>
-            <p v-if="copyError" class="text-[11px] text-red-600">{{ copyError }}</p>
-            <p class="text-[11px] text-amber-600">副本是新建文件，不会覆盖回收站或磁盘上的任何文件。</p>
+            <p v-if="copyError" class="text-xs text-red-600">{{ copyError }}</p>
+            <p class="text-xs text-amber-600">副本是新建文件，不会覆盖回收站或磁盘上的任何文件。</p>
           </div>
         </template>
       </GuardBanner>
@@ -891,7 +891,7 @@ function handlePreviewDblClick(event: MouseEvent) {
                  无高亮走渲染组件（流式块渲染路径不变） -->
             <template v-if="shouldRenderMarkdown(file.format)">
               <div v-if="mdRedText" class="mb-3">
-                <p class="mb-1 text-[10px] text-gray-400">被替换的原文（仅用于比较）</p>
+                <p class="mb-1 text-xs text-gray-400">被替换的原文（仅用于比较）</p>
                 <pre class="change-hl-static-red whitespace-pre-wrap rounded-md p-2 text-xs text-red-800">{{ mdRedText }}</pre>
               </div>
               <MarkdownRenderer
@@ -990,7 +990,7 @@ function handlePreviewDblClick(event: MouseEvent) {
       >
         <template #header>
           <p class="text-sm font-semibold text-gray-800">此文件有两个版本：磁盘正文已被 AI 修改</p>
-          <p class="mt-1 font-mono text-[11px] text-gray-500">{{ conflictView?.path }}</p>
+          <p class="mt-1 font-mono text-xs text-gray-500">{{ conflictView?.path }}</p>
           <p class="mt-1.5 text-xs leading-5 text-gray-600">
             浏览器中的草稿与磁盘上的 AI 修改都完整保留，查看期间互不覆盖。下面按段落对比两个版本：
             <span class="text-red-600">红色段落 = 仅你的草稿有</span>（采纳 AI 版本会丢失），

@@ -75,7 +75,7 @@ function onChapterPick(value: string | string[] | null) {
     <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
       <div class="grid shrink-0 grid-cols-2 gap-2">
         <div class="col-span-2">
-          <p class="mb-1 text-[11px] font-medium text-gray-500">关联章节（必填，一章一卡）</p>
+          <p class="mb-1 text-xs font-medium text-gray-500">关联章节（必填，一章一卡）</p>
           <ChapterPicker
             :model-value="newChapterRef === '' ? null : newChapterRef"
             :entries="picker.catalog.entries"
@@ -103,7 +103,7 @@ function onChapterPick(value: string | string[] | null) {
 
       <!-- 计划值：冲突强度滑块 + 三个枚举下拉 -->
       <div class="shrink-0 rounded-md border border-gray-200 px-3 py-2.5">
-        <p class="mb-2 text-[11px] font-medium text-gray-500">计划值（必填）</p>
+        <p class="mb-2 text-xs font-medium text-gray-500">计划值（必填）</p>
         <div class="flex items-center gap-2">
           <span class="w-16 shrink-0 text-xs text-gray-600">冲突强度</span>
           <input

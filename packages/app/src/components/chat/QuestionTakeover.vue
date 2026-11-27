@@ -111,7 +111,7 @@ function handleKeydown(event: KeyboardEvent) {
     <div class="flex shrink-0 items-center gap-2.5 border-b border-gray-100 px-3 py-2.5">
       <AppIcon name="circle-help" :size="16" class="h-4 w-4 shrink-0 text-gray-400" />
       <p class="min-w-0 text-sm font-medium text-gray-700">
-        <span v-if="props.question.header" class="mr-1.5 rounded bg-gray-100 px-1 py-0.5 text-[10px] font-normal text-gray-500">{{ props.question.header }}</span>
+        <span v-if="props.question.header" class="mr-1.5 rounded bg-gray-100 px-1 py-0.5 text-xs font-normal text-gray-500">{{ props.question.header }}</span>
         Agent 提问
       </p>
     </div>
@@ -155,7 +155,7 @@ function handleKeydown(event: KeyboardEvent) {
     <!-- 固定底部操作：跳过（次）/ 提交回答（主）；无选择也无文本时禁用提交。
          按钮组独占右下（提示隐藏时整行只剩按钮组，仍靠右）；按钮文字不折行 -->
     <div class="flex shrink-0 items-center justify-end gap-2 border-t border-gray-100 px-3 py-2.5">
-      <p :class="TAKEOVER_HINT_CLASS" class="mr-auto text-[11px] text-gray-400">{{ hint }}</p>
+      <p :class="TAKEOVER_HINT_CLASS" class="mr-auto text-xs text-gray-400">{{ hint }}</p>
       <div class="flex shrink-0 items-center gap-2">
         <!-- 停止仍可用（§8）：接管期间普通工具行隐藏，停止入口随面板保留 -->
         <TakeoverStopButton />

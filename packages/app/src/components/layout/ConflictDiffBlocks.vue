@@ -69,7 +69,7 @@ function isFoldExpanded(blockId: number): boolean {
         >{{ line }}&nbsp;</div>
         <button
           type="button"
-          class="my-1 w-full rounded border border-gray-100 bg-gray-50 px-2 py-1 text-[11px] text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+          class="my-1 w-full rounded border border-gray-100 bg-gray-50 px-2 py-1 text-xs text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
           @click="toggleFold(block.id)"
         >
           收起 {{ block.count }} 段未改动内容
@@ -78,7 +78,7 @@ function isFoldExpanded(blockId: number): boolean {
       <button
         v-else
         type="button"
-        class="my-1 w-full rounded border border-gray-100 bg-gray-50 px-2 py-1 text-[11px] text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+        class="my-1 w-full rounded border border-gray-100 bg-gray-50 px-2 py-1 text-xs text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
         @click="toggleFold(block.id)"
       >
         ⋯ 展开 {{ block.count }} 段未改动内容

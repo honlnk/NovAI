@@ -414,13 +414,13 @@ function onResolvedPick(value: string | string[] | null) {
             <p class="font-medium text-amber-800">回收窗口的两份数据不一致（外部修改所致）</p>
             <p class="mt-1 text-amber-700">结构化窗口：{{ windowMismatchViews?.structured }}</p>
             <p class="text-amber-700">兼容窗口（旧字段）：{{ windowMismatchViews?.legacy }}</p>
-            <p class="mt-1 text-[11px] leading-4 text-amber-600">
+            <p class="mt-1 text-xs leading-4 text-amber-600">
               采用兼容窗口会把它解释为固定章号位置或开放终点并重写结构化数据，原有的相对位置记录不保留；返回则保留两套数据与当前输入。
             </p>
             <div class="mt-1.5 flex items-center gap-2">
               <button
                 type="button"
-                class="rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="!canAdoptWindow"
                 :title="canAdoptWindow ? undefined : '等本卡片未落盘内容收口后可选择'"
                 data-testid="foreshadowing-detail-mismatch-structured"
@@ -430,7 +430,7 @@ function onResolvedPick(value: string | string[] | null) {
               </button>
               <button
                 type="button"
-                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="!canAdoptWindow"
                 :title="canAdoptWindow ? undefined : '等本卡片未落盘内容收口后可选择'"
                 data-testid="foreshadowing-detail-mismatch-legacy"
@@ -440,7 +440,7 @@ function onResolvedPick(value: string | string[] | null) {
               </button>
               <button
                 type="button"
-                class="rounded-md px-2 py-0.5 text-[11px] text-gray-500 transition-colors hover:bg-gray-100"
+                class="rounded-md px-2 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100"
                 data-testid="foreshadowing-detail-mismatch-back"
                 @click="mismatchDismissed = true"
               >
@@ -452,7 +452,7 @@ function onResolvedPick(value: string | string[] | null) {
           <!-- 章节已创建、卡片引用尚未保存（§三.4 第 4 条） -->
           <p
             v-if="chapterCreateNotice"
-            class="mb-2 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-[11px] text-blue-700"
+            class="mb-2 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-xs text-blue-700"
             data-testid="foreshadowing-detail-chapter-created-notice"
           >
             {{ chapterCreateNotice }}
@@ -463,7 +463,7 @@ function onResolvedPick(value: string | string[] | null) {
             <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
               <label class="self-start pt-1 text-gray-500">埋设章节</label>
               <div>
-                <p v-if="plantedIsRaw" class="mb-1 rounded bg-amber-50 px-1.5 py-px text-[11px] text-amber-700">
+                <p v-if="plantedIsRaw" class="mb-1 rounded bg-amber-50 px-1.5 py-px text-xs text-amber-700">
                   兼容原文：「{{ plantedAtValue }}」——改为真实章节或新建后保存才会更新为章节引用。
                 </p>
                 <ChapterPicker
@@ -512,7 +512,7 @@ function onResolvedPick(value: string | string[] | null) {
                   :disabled="!startIsSet"
                   @update:model-value="(value) => emit('updateDraftPayoffEnd', value)"
                 />
-                <p v-if="!startIsSet" class="text-[11px] text-gray-400">起点未设置时终点一并未设置；先补起点再配终点。</p>
+                <p v-if="!startIsSet" class="text-xs text-gray-400">起点未设置时终点一并未设置；先补起点再配终点。</p>
               </div>
 
               <label class="self-start pt-1 text-gray-500">关联角色</label>
@@ -580,8 +580,8 @@ function onResolvedPick(value: string | string[] | null) {
                   @update:model-value="onResolvedPick"
                   @retry-load="emit('retryChapterLoad')"
                 />
-                <p v-if="resolvedStatusHint" class="mt-1 text-[11px] text-amber-600">{{ resolvedStatusHint }}</p>
-                <p v-if="resolvedMissingHint" class="mt-1 text-[11px] text-amber-600">{{ resolvedMissingHint }}</p>
+                <p v-if="resolvedStatusHint" class="mt-1 text-xs text-amber-600">{{ resolvedStatusHint }}</p>
+                <p v-if="resolvedMissingHint" class="mt-1 text-xs text-amber-600">{{ resolvedMissingHint }}</p>
               </div>
 
               <!-- 已有放弃原因：只读展示 + 「修订原因」明确操作（§三.1） -->
@@ -606,7 +606,7 @@ function onResolvedPick(value: string | string[] | null) {
                     <div class="mt-1 flex items-center justify-end gap-2">
                       <button
                         type="button"
-                        class="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-100"
+                        class="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100"
                         data-testid="foreshadowing-detail-revision-cancel"
                         @click="emit('cancelReasonRevision')"
                       >
@@ -614,7 +614,7 @@ function onResolvedPick(value: string | string[] | null) {
                       </button>
                       <button
                         type="button"
-                        class="rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="rounded-md bg-amber-600 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                         :disabled="!reasonRevision.reason.trim() || !canConfirmReasonRevision || isConfirmingReasonRevision"
                         :title="canConfirmReasonRevision || !reasonRevision.reason.trim() ? undefined : '等本卡片未落盘内容收口后可应用'"
                         data-testid="foreshadowing-detail-revision-confirm"
@@ -627,7 +627,7 @@ function onResolvedPick(value: string | string[] | null) {
                   <button
                     v-else
                     type="button"
-                    class="mt-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-100"
+                    class="mt-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-100"
                     data-testid="foreshadowing-detail-revision-start"
                     @click="emit('startReasonRevision')"
                   >
@@ -676,7 +676,7 @@ function onResolvedPick(value: string | string[] | null) {
         data-testid="foreshadowing-detail-abandon"
       >
         <p class="shrink-0 text-sm font-medium text-amber-800">为什么不再回收这条伏笔？</p>
-        <p class="mt-0.5 shrink-0 text-[11px] leading-4 text-amber-600">记录创作决策，避免以后误以为漏写。</p>
+        <p class="mt-0.5 shrink-0 text-xs leading-4 text-amber-600">记录创作决策，避免以后误以为漏写。</p>
         <textarea
           ref="abandonReasonInput"
           :value="abandonIntent.reason"
@@ -709,7 +709,7 @@ function onResolvedPick(value: string | string[] | null) {
 
       <!-- 读者视角：写正文章节时读者已知的事实（操作态收起） -->
       <div v-if="!abandonIntent" class="mt-2 flex min-h-16 flex-1 basis-1/2 flex-col">
-        <p class="mb-1 shrink-0 text-[11px] font-medium text-gray-500">读者视角（当时可见事实）</p>
+        <p class="mb-1 shrink-0 text-xs font-medium text-gray-500">读者视角（当时可见事实）</p>
         <PlainBodySurface
           v-if="detailMode === 'preview'"
           variant="preview"
@@ -738,7 +738,7 @@ function onResolvedPick(value: string | string[] | null) {
 
       <!-- 作者真相：剧透区，UI 是作者界面直接展示（§七），AI 工具链路才有遮蔽（操作态收起） -->
       <div v-if="!abandonIntent" class="mt-2 flex min-h-16 flex-1 basis-1/2 flex-col">
-        <p class="mb-1 shrink-0 text-[11px] font-medium text-amber-600">
+        <p class="mb-1 shrink-0 text-xs font-medium text-amber-600">
           作者视角（真相 / 剧透）
         </p>
         <PlainBodySurface

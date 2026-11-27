@@ -76,7 +76,7 @@ function onPlantedPick(value: string | string[] | null) {
           @input="onInput('name', $event)"
         >
         <div class="col-span-2">
-          <p class="mb-1 text-[11px] font-medium text-gray-500">埋设章节（必填）</p>
+          <p class="mb-1 text-xs font-medium text-gray-500">埋设章节（必填）</p>
           <ChapterPicker
             :model-value="newPlantedAt === '' ? null : newPlantedAt"
             :entries="picker.catalog.entries"
@@ -93,7 +93,7 @@ function onPlantedPick(value: string | string[] | null) {
           />
         </div>
         <div class="col-span-2">
-          <p class="mb-1 text-[11px] font-medium text-gray-500">回收窗口（可选）</p>
+          <p class="mb-1 text-xs font-medium text-gray-500">回收窗口（可选）</p>
           <div class="space-y-1.5">
             <PlannedPositionPicker
               :model-value="newPayoffStart === '' ? 'none' : newPayoffStart"
@@ -123,7 +123,7 @@ function onPlantedPick(value: string | string[] | null) {
               :disabled="newPayoffStart === ''"
               @update:model-value="(value) => emit('updateCreateDraft', { payoffEnd: value === 'open' || value === 'none' ? '' : value })"
             />
-            <p v-if="newPayoffStart === ''" class="text-[11px] text-gray-400">先选起点；终点可留空表示开放终点。</p>
+            <p v-if="newPayoffStart === ''" class="text-xs text-gray-400">先选起点；终点可留空表示开放终点。</p>
           </div>
         </div>
       </div>

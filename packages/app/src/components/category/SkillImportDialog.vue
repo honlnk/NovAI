@@ -99,7 +99,7 @@ function isSkipped(folderName: string): boolean {
         </button>
       </div>
       <p class="px-4 pb-2 text-xs text-gray-500">
-        在 <span class="rounded bg-white/10 px-1 font-mono text-[11px]">{{ sourceName }}/</span> 中找到
+        在 <span class="rounded bg-white/10 px-1 font-mono text-xs">{{ sourceName }}/</span> 中找到
         {{ candidates.length }} 个技能，勾选要导入的：
       </p>
 

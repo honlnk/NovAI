@@ -375,17 +375,17 @@ function fillActualConflict() {
         </span>
         <span
           v-if="judgmentSource === 'author'"
-          class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-700"
+          class="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700"
           data-testid="rhythm-detail-judgment-badge"
         >作者校正</span>
-        <span v-else-if="activeCard.status !== 'planned'" class="text-[11px] text-gray-400">判定：自动（回写时按阈值计算）</span>
+        <span v-else-if="activeCard.status !== 'planned'" class="text-xs text-gray-400">判定：自动（回写时按阈值计算）</span>
       </div>
 
       <!-- 2. 关联章节（编辑：可搜索选择器 + 真实新建；预览：统一位置语义描述） -->
       <div class="mb-2 shrink-0 rounded-md border border-gray-200 px-3 py-2" data-testid="rhythm-detail-chapter">
-        <p class="mb-1.5 text-[11px] font-medium text-gray-500">关联章节（一章一卡）</p>
+        <p class="mb-1.5 text-xs font-medium text-gray-500">关联章节（一章一卡）</p>
         <template v-if="isEditing">
-          <p v-if="chapterIsRaw" class="mb-1 rounded bg-amber-50 px-1.5 py-px text-[11px] text-amber-700">
+          <p v-if="chapterIsRaw" class="mb-1 rounded bg-amber-50 px-1.5 py-px text-xs text-amber-700">
             兼容原文：「{{ chapterRefValue }}」——改为真实章节或新建后保存才会更新为章节引用。
           </p>
           <ChapterPicker
@@ -407,14 +407,14 @@ function fillActualConflict() {
           {{ chapterDescribe.text }}
           <span v-if="chapterDescribe.badge" :class="chapterDescribe.badge.tone === 'warn' ? 'ml-1 text-amber-600' : 'ml-1 text-gray-400'">{{ chapterDescribe.badge.label }}</span>
         </p>
-        <p v-if="chapterCreateNotice" class="mt-1.5 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-[11px] text-blue-700" data-testid="rhythm-detail-chapter-created-notice">
+        <p v-if="chapterCreateNotice" class="mt-1.5 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-xs text-blue-700" data-testid="rhythm-detail-chapter-created-notice">
           {{ chapterCreateNotice }}
         </p>
       </div>
 
       <!-- 3. 计划值编辑区（滑块 + 下拉 + 角色输入） -->
       <div class="mb-2 shrink-0 rounded-md border border-gray-200 px-3 py-2.5" data-testid="rhythm-detail-planned">
-        <p class="mb-2 text-[11px] font-medium text-gray-500">计划值（写前规划）</p>
+        <p class="mb-2 text-xs font-medium text-gray-500">计划值（写前规划）</p>
 
         <div class="flex items-center gap-2">
           <span class="w-16 shrink-0 text-xs text-gray-600">冲突强度</span>
@@ -506,7 +506,7 @@ function fillActualConflict() {
         :class="activeCard.deviationFlag ? 'border-red-200 bg-red-50/60' : actualFilledCount > 0 ? 'border-emerald-200 bg-emerald-50/40' : 'border-gray-200'"
         data-testid="rhythm-detail-actual"
       >
-        <p class="mb-1.5 text-[11px] font-medium text-gray-500">写后实际值（未回写也可先补填；不写回章节文件）</p>
+        <p class="mb-1.5 text-xs font-medium text-gray-500">写后实际值（未回写也可先补填；不写回章节文件）</p>
 
         <template v-if="isEditing">
           <!-- 编辑态：控件 + 计划参照 -->
@@ -528,7 +528,7 @@ function fillActualConflict() {
               </span>
               <button
                 type="button"
-                class="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-gray-500 transition-colors hover:bg-gray-100"
+                class="shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100"
                 data-testid="rhythm-detail-actual-conflict-clear"
                 @click="emit('updateDraft', { actualConflict: 0 })"
               >未填写</button>
@@ -537,7 +537,7 @@ function fillActualConflict() {
               <span class="flex-1 text-xs text-gray-400">未填写</span>
               <button
                 type="button"
-                class="shrink-0 rounded border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-50"
+                class="shrink-0 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
                 data-testid="rhythm-detail-actual-conflict-fill"
                 @click="fillActualConflict"
               >按计划值填写</button>
@@ -613,15 +613,15 @@ function fillActualConflict() {
               <dd :class="activeCard.deviationFlag ? 'font-medium text-red-700' : 'text-emerald-700'">实际 {{ row.actual ?? '—' }}</dd>
             </template>
           </dl>
-          <p v-if="activeCard.actualNote" class="mt-1.5 text-[11px] text-gray-500">本章自评：{{ activeCard.actualNote }}</p>
-          <p v-if="actualFilledCount === 0" class="mt-1 text-[11px] text-gray-400">尚未回写实际值；点击「编辑」可直接补填。</p>
+          <p v-if="activeCard.actualNote" class="mt-1.5 text-xs text-gray-500">本章自评：{{ activeCard.actualNote }}</p>
+          <p v-if="actualFilledCount === 0" class="mt-1 text-xs text-gray-400">尚未回写实际值；点击「编辑」可直接补填。</p>
         </template>
       </div>
 
       <!-- 5. 判定与说明（阶段 4：有效结论 + 作者校正表单 + 恢复自动两步确认 +
            阈值提示 + 比较值警告 + 历史人工说明） -->
       <div class="mb-2 shrink-0 rounded-md border px-3 py-2" :class="judgmentSource === 'author' ? 'border-amber-200' : 'border-gray-200'" data-testid="rhythm-detail-judgment">
-        <p class="mb-1 text-[11px] font-medium text-gray-500">
+        <p class="mb-1 text-xs font-medium text-gray-500">
           判定与说明
           <span class="ml-1 font-normal text-gray-400">{{ judgmentSource === 'author' ? '当前为作者校正结论' : '按计划值、实际值与项目阈值自动判定' }}</span>
         </p>
@@ -632,11 +632,11 @@ function fillActualConflict() {
         <p v-else-if="activeCard.status === 'written'" class="text-xs text-emerald-700">已写：与计划一致（{{ judgmentSource === 'author' ? '作者校正' : '自动判定' }}）</p>
         <p v-else class="text-xs text-gray-500">规划中：尚未回写实际值，不参与偏差判定</p>
 
-        <p v-if="judgmentHint" class="mt-1 text-[11px] text-amber-600">{{ judgmentHint }}</p>
-        <p v-if="comparisonEditWarning" class="mt-1 text-[11px] text-amber-600" data-testid="rhythm-detail-comparison-warning">
+        <p v-if="judgmentHint" class="mt-1 text-xs text-amber-600">{{ judgmentHint }}</p>
+        <p v-if="comparisonEditWarning" class="mt-1 text-xs text-amber-600" data-testid="rhythm-detail-comparison-warning">
           正在修改计划/实际比较值：保存后将按新值重算并恢复自动判定。
         </p>
-        <p v-if="thresholdPending" class="mt-1 text-[11px] text-amber-600" data-testid="rhythm-detail-threshold-pending">
+        <p v-if="thresholdPending" class="mt-1 text-xs text-amber-600" data-testid="rhythm-detail-threshold-pending">
           阈值已变化，可重新检查{{ judgmentSource === 'author' ? '（人工结论保留，恢复自动后按新阈值重算）' : '' }}
         </p>
 
@@ -644,14 +644,14 @@ function fillActualConflict() {
         <div v-if="!authorCorrection && !restoreAutoPending" class="mt-1.5 flex items-center gap-2">
           <button
             type="button"
-            class="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-50"
+            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
             data-testid="rhythm-detail-correct-button"
             @click="emit('startAuthorCorrection')"
           >作者校正</button>
           <button
             v-if="judgmentSource === 'author'"
             type="button"
-            class="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-50"
+            class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:bg-gray-50"
             data-testid="rhythm-detail-restore-auto-button"
             @click="emit('startRestoreAuto')"
           >恢复自动判定</button>
@@ -659,8 +659,8 @@ function fillActualConflict() {
 
         <!-- 作者校正表单（原位展开） -->
         <div v-if="authorCorrection" class="mt-2 rounded-md border border-blue-200 bg-blue-50/50 px-2.5 py-2" data-testid="rhythm-detail-correction-form">
-          <p class="mb-1.5 text-[11px] font-medium text-blue-700">作者校正（明确操作：应用时与未保存修改合并为一次保存）</p>
-          <p v-if="correctionPlacement" class="mb-1.5 text-[11px] text-blue-700" data-testid="rhythm-detail-correction-placement">
+          <p class="mb-1.5 text-xs font-medium text-blue-700">作者校正（明确操作：应用时与未保存修改合并为一次保存）</p>
+          <p v-if="correctionPlacement" class="mb-1.5 text-xs text-blue-700" data-testid="rhythm-detail-correction-placement">
             {{ correctionPlacement }}
           </p>
           <div class="grid grid-cols-2 gap-2">
@@ -698,26 +698,26 @@ function fillActualConflict() {
               @input="emit('updateAuthorCorrection', { deviationNote: ($event.target as HTMLTextAreaElement).value })"
             />
           </div>
-          <p v-if="correctionNeedsActual" class="mt-1 text-[11px] text-amber-600" data-testid="rhythm-detail-correction-needs-actual">
+          <p v-if="correctionNeedsActual" class="mt-1 text-xs text-amber-600" data-testid="rhythm-detail-correction-needs-actual">
             「已写 / 偏差」需要冲突、情绪、钩子、爽点四项实际比较值中至少一项已填写（本章自评不计入）。
           </p>
-          <p v-if="correctionKeepsActual" class="mt-1 text-[11px] text-gray-400" data-testid="rhythm-detail-correction-keeps-actual">
+          <p v-if="correctionKeepsActual" class="mt-1 text-xs text-gray-400" data-testid="rhythm-detail-correction-keeps-actual">
             校正为「规划中」不清空已填实际值；它们保留，仅分类回到规划中。
           </p>
-          <p v-if="correctionNoteMissing" class="mt-1 text-[11px] text-amber-600" data-testid="rhythm-detail-correction-note-missing">
+          <p v-if="correctionNoteMissing" class="mt-1 text-xs text-amber-600" data-testid="rhythm-detail-correction-note-missing">
             有偏差时必须填写偏差说明。
           </p>
           <div class="mt-1.5 flex items-center gap-2">
             <button
               type="button"
-              class="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="rhythm-detail-correction-apply"
               :disabled="!canApplyCorrection || !canConfirmAuthorCorrection || isConfirmingJudgment"
               @click="emit('confirmAuthorCorrection')"
             >{{ isConfirmingJudgment ? '应用中…' : '应用校正' }}</button>
             <button
               type="button"
-              class="rounded border border-gray-200 px-2.5 py-1 text-[11px] text-gray-600 transition-colors hover:bg-gray-50"
+              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
               data-testid="rhythm-detail-correction-cancel"
               @click="emit('cancelAuthorCorrection')"
             >取消</button>
@@ -726,24 +726,24 @@ function fillActualConflict() {
 
         <!-- 恢复自动判定（两步确认） -->
         <div v-if="restoreAutoPending" class="mt-2 rounded-md border border-amber-200 bg-amber-50/60 px-2.5 py-2" data-testid="rhythm-detail-restore-auto">
-          <p class="mb-1.5 text-[11px] font-medium text-amber-700">恢复自动判定（明确操作：确认后立即按最新值与阈值重算保存）</p>
+          <p class="mb-1.5 text-xs font-medium text-amber-700">恢复自动判定（明确操作：确认后立即按最新值与阈值重算保存）</p>
           <p class="text-xs text-gray-700">当前作者结论：{{ authorConclusionLabel }}</p>
           <p class="mt-0.5 text-xs text-gray-700" data-testid="rhythm-detail-restore-auto-preview">
             恢复后自动结论：{{ restorePreviewLabel }}
-            <span v-if="restoreAutoPreview?.deviationNote" class="mt-0.5 block text-[11px] text-gray-500">{{ restoreAutoPreview.deviationNote }}</span>
+            <span v-if="restoreAutoPreview?.deviationNote" class="mt-0.5 block text-xs text-gray-500">{{ restoreAutoPreview.deviationNote }}</span>
           </p>
-          <p class="mt-1 text-[11px] text-gray-400">不清空实际值；本说明保留为「历史人工说明」。</p>
+          <p class="mt-1 text-xs text-gray-400">不清空实际值；本说明保留为「历史人工说明」。</p>
           <div class="mt-1.5 flex items-center gap-2">
             <button
               type="button"
-              class="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="rhythm-detail-restore-auto-confirm"
               :disabled="!canConfirmRestoreAuto || isConfirmingJudgment"
               @click="emit('confirmRestoreAuto')"
             >{{ isConfirmingJudgment ? '恢复中…' : '确认恢复自动' }}</button>
             <button
               type="button"
-              class="rounded border border-gray-200 px-2.5 py-1 text-[11px] text-gray-600 transition-colors hover:bg-gray-50"
+              class="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
               data-testid="rhythm-detail-restore-auto-cancel"
               @click="emit('cancelRestoreAuto')"
             >取消</button>
@@ -752,8 +752,8 @@ function fillActualConflict() {
 
         <!-- 历史人工说明（恢复自动后保留的作者说明，默认折叠） -->
         <details v-if="historicalAuthorNote" class="mt-1.5" data-testid="rhythm-detail-historical-note">
-          <summary class="cursor-pointer text-[11px] text-gray-400">历史人工说明（恢复自动判定前的作者说明）</summary>
-          <p class="mt-1 rounded bg-gray-50 px-2 py-1 text-[11px] leading-relaxed text-gray-600">{{ historicalAuthorNote }}</p>
+          <summary class="cursor-pointer text-xs text-gray-400">历史人工说明（恢复自动判定前的作者说明）</summary>
+          <p class="mt-1 rounded bg-gray-50 px-2 py-1 text-xs leading-relaxed text-gray-600">{{ historicalAuthorNote }}</p>
         </details>
       </div>
 
@@ -771,7 +771,7 @@ function fillActualConflict() {
 
         <div v-if="moreOpen" class="space-y-3 border-t border-gray-200 px-3 py-2.5">
           <div class="flex flex-col gap-1">
-            <p class="text-[11px] font-medium text-gray-500">上下文衔接（前后章的温度差）</p>
+            <p class="text-xs font-medium text-gray-500">上下文衔接（前后章的温度差）</p>
             <PlainBodySurface v-if="!isEditing" variant="preview" data-testid="rhythm-detail-link">
               <!-- 纯文本预览（whitespace-pre-wrap）：上下文衔接是 textarea 自由文本而非
                    markdown 源——markdown 渲染会折叠段内单换行，与 txt 文件预览同语义 -->
@@ -792,7 +792,7 @@ function fillActualConflict() {
           </div>
 
           <div class="flex flex-col gap-1">
-            <p class="text-[11px] font-medium text-gray-500">作者备注</p>
+            <p class="text-xs font-medium text-gray-500">作者备注</p>
             <PlainBodySurface v-if="!isEditing" variant="preview" data-testid="rhythm-detail-author-note">
               <!-- 纯文本预览（whitespace-pre-wrap）：作者备注是 textarea 自由文本而非
                    markdown 源——markdown 渲染会折叠段内单换行，与 txt 文件预览同语义 -->
@@ -816,7 +816,7 @@ function fillActualConflict() {
 
       <!-- 7. 节奏意图正文（统一正文表面：预览/编辑） -->
       <div class="flex min-h-40 flex-1 flex-col">
-        <p class="mb-1 shrink-0 text-[11px] font-medium text-gray-500">节奏意图（本章要什么温度、不要什么）</p>
+        <p class="mb-1 shrink-0 text-xs font-medium text-gray-500">节奏意图（本章要什么温度、不要什么）</p>
         <PlainBodySurface
           v-if="detailMode === 'preview'"
           variant="preview"

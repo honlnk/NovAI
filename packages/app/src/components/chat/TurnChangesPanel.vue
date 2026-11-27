@@ -111,12 +111,12 @@ const changeLabels: Record<string, string> = {
           :class="{ 'cursor-default': diffRecords(file).length === 0 }"
           @click="diffRecords(file).length > 0 && toggleDiff(file.path)"
         >
-          <span class="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[10px] text-gray-500">
+          <span class="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-xs text-gray-500">
             {{ changeLabels[file.status] }}
           </span>
           <span
             v-if="isElementManagerChange(file)"
-            class="shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-[10px] text-emerald-700"
+            class="shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-xs text-emerald-700"
             title="要素管理子智能体的改动"
           >要素管理</span>
           <span class="min-w-0 flex-1 truncate">
@@ -150,13 +150,13 @@ const changeLabels: Record<string, string> = {
           >
             <div
               v-if="diffRecords(file).length > 1"
-              class="px-1 pb-0.5 text-[10px] text-gray-400"
+              class="px-1 pb-0.5 text-xs text-gray-400"
             >
               第 {{ index + 1 }} 处修改
             </div>
             <DiffLines :old-text="record.diff!.oldText" :new-text="record.diff!.newText" />
             <!-- 旧记录无定位坐标（§7）：仍显示片段差异，但明确说明不支持定位，不伪造高亮 -->
-            <div v-if="!record.coords" class="px-1 pt-0.5 text-[10px] text-gray-400">
+            <div v-if="!record.coords" class="px-1 pt-0.5 text-xs text-gray-400">
               此历史记录不支持定位
             </div>
           </div>

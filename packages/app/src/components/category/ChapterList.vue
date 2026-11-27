@@ -108,7 +108,7 @@ function isDirExpanded(path: string) {
             :class="['shrink-0', rhythmCard.status === 'deviated' ? 'text-red-400' : 'text-gray-600']"
           >{{ rhythmCard.status === 'planned' ? '规划' : rhythmCard.status === 'written' ? '已写' : '偏差' }}</span>
         </button>
-        <p class="px-1 pt-0.5 text-[10px] text-gray-600">
+        <p class="px-1 pt-0.5 text-xs text-gray-600">
           计划 冲突 {{ rhythmCard.plannedConflict }} · {{ rhythmCard.plannedMood }} · 钩子 {{ rhythmCard.plannedHook }} · {{ rhythmCard.plannedPayoff }}
         </p>
       </div>

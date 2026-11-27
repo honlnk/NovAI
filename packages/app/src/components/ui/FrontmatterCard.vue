@@ -112,7 +112,7 @@ const snip = computed(() => {
       >
         <path d="M6 4l4 4-4 4" />
       </svg>
-      <span class="shrink-0 text-[13px] font-semibold text-gray-900">{{ title }}</span>
+      <span class="shrink-0 text-sm font-semibold text-gray-900">{{ title }}</span>
       <span v-if="tagList.length > 0" class="flex min-w-0 flex-wrap gap-1">
         <span
           v-for="tag in tagList"

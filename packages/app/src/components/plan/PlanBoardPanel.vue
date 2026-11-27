@@ -117,7 +117,7 @@ function formatTime(iso: string): string {
       <p v-if="card.summary && card.summary !== card.title" class="mt-1 line-clamp-3 text-xs text-gray-500">
         {{ card.summary }}
       </p>
-      <p class="mt-1.5 text-[10px] text-gray-400">{{ formatTime(card.updatedAt) }}</p>
+      <p class="mt-1.5 text-xs text-gray-400">{{ formatTime(card.updatedAt) }}</p>
     </template>
   </BoardPanel>
 </template>

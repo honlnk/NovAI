@@ -289,11 +289,11 @@ function formatRelativeTime(iso: string): string {
                   <p class="truncate text-sm" :class="session.archivedAt !== undefined ? 'text-gray-400' : ''">{{ session.title }}</p>
                   <span
                     v-if="roleLabel(session)"
-                    class="inline-flex shrink-0 items-center rounded bg-violet-500/15 px-1 py-0.5 text-[10px] leading-none text-violet-300"
+                    class="inline-flex shrink-0 items-center rounded bg-violet-500/15 px-1 py-0.5 text-xs leading-none text-violet-300"
                   >{{ roleLabel(session) }}</span>
                   <span
                     v-if="statusBadge(session)"
-                    class="inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] leading-none"
+                    class="inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-xs leading-none"
                     :class="statusBadge(session)!.class"
                     :title="statusBadge(session)!.title"
                   >{{ statusBadge(session)!.label }}</span>

@@ -255,7 +255,7 @@ onUnmounted(() => {
         :id="tooltipId"
         ref="tooltipRef"
         role="tooltip"
-        class="fixed z-50 max-w-[calc(100vw-16px)] rounded-lg bg-gray-800 px-3 py-1.5 text-[11px] leading-snug text-white shadow-lg"
+        class="fixed z-50 max-w-[calc(100vw-16px)] rounded-lg bg-gray-800 px-3 py-1.5 text-xs leading-snug text-white shadow-lg"
         :class="[
           hoverable ? 'pointer-events-auto' : 'pointer-events-none',
           multiline

@@ -340,7 +340,7 @@ async function removeEvent() {
         />
       </label>
       <p v-if="store.actionError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ store.actionError }}</p>
-      <p class="text-[11px] text-gray-400">新事件落在时间轴末尾；需要调整先后顺序时，可以让 AI 帮你移动。</p>
+      <p class="text-xs text-gray-400">新事件落在时间轴末尾；需要调整先后顺序时，可以让 AI 帮你移动。</p>
       <div class="mt-auto flex gap-2">
         <button
           type="button"
@@ -526,7 +526,7 @@ async function removeEvent() {
               >
             </label>
           </div>
-          <p v-else class="text-[11px] text-gray-400">建议填写：时间轴表头按明确时间显示日期，不填只剩列表顺序，事件多了难以分辨发生在何时。</p>
+          <p v-else class="text-xs text-gray-400">建议填写：时间轴表头按明确时间显示日期，不填只剩列表顺序，事件多了难以分辨发生在何时。</p>
         </fieldset>
 
         <!-- 相对时间（锚事件 + 偏移；锚链画在轴下） -->
@@ -738,7 +738,7 @@ async function removeEvent() {
           </ul>
         </fieldset>
 
-        <p class="text-[11px] text-gray-400">
+        <p class="text-xs text-gray-400">
           区间事件在时间轴上显示为横条，从开始位置画到结束位置；中间可以插入其他事件。
         </p>
       </div>

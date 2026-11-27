@@ -249,7 +249,7 @@ function onChapterPick(value: string | string[] | null): void {
     </div>
 
     <!-- 兼容原文：保留展示，作者须明确改为章节/未来位置或清除 -->
-    <p v-if="isRaw" class="mt-1 text-[11px] leading-4 text-amber-600" data-testid="planned-position-raw-hint">
+    <p v-if="isRaw" class="mt-1 text-xs leading-4 text-amber-600" data-testid="planned-position-raw-hint">
       这段文字无法归类为章节或未来章号，按原文保留。请改为明确的计划位置，或清除（未设置）后保存。
     </p>
 
@@ -273,7 +273,7 @@ function onChapterPick(value: string | string[] | null): void {
 
     <!-- 相对位置：基准 + 偏移（默认最新章 + 1），目标保存时确定 -->
     <div v-else-if="mode === 'relative' && !isRaw" class="mt-1 flex flex-wrap items-center gap-2">
-      <label class="flex items-center gap-1 text-[11px] text-gray-500">
+      <label class="flex items-center gap-1 text-xs text-gray-500">
         基准章号
         <input
           type="number"
@@ -285,7 +285,7 @@ function onChapterPick(value: string | string[] | null): void {
           @input="relativeBaseText = ($event.target as HTMLInputElement).value; onRelativeInput()"
         >
       </label>
-      <label class="flex items-center gap-1 text-[11px] text-gray-500">
+      <label class="flex items-center gap-1 text-xs text-gray-500">
         之后
         <input
           type="number"
@@ -298,13 +298,13 @@ function onChapterPick(value: string | string[] | null): void {
         >
         章
       </label>
-      <span class="text-[11px] text-gray-500">{{ relativeInfo }}</span>
-      <p v-if="relativeError" class="w-full text-[11px] text-red-600">{{ relativeError }}</p>
+      <span class="text-xs text-gray-500">{{ relativeInfo }}</span>
+      <p v-if="relativeError" class="w-full text-xs text-red-600">{{ relativeError }}</p>
     </div>
 
     <!-- 指定未来章号：正整数即可；已存在时切换为选择该章节 -->
     <div v-else-if="mode === 'future' && !isRaw" class="mt-1 flex flex-wrap items-center gap-2">
-      <label class="flex items-center gap-1 text-[11px] text-gray-500">
+      <label class="flex items-center gap-1 text-xs text-gray-500">
         第
         <input
           type="number"
@@ -317,10 +317,10 @@ function onChapterPick(value: string | string[] | null): void {
         >
         章
       </label>
-      <span v-if="!futureError" class="text-[11px] text-gray-500">
+      <span v-if="!futureError" class="text-xs text-gray-500">
         {{ futureExistingEntry ? `已存在：${futureExistingEntry.title}` : '尚未创建（合法计划，不需要先建空章节）' }}
       </span>
-      <p v-else class="w-full text-[11px] text-red-600">{{ futureError }}</p>
+      <p v-else class="w-full text-xs text-red-600">{{ futureError }}</p>
     </div>
   </div>
 </template>

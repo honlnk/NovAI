@@ -107,7 +107,7 @@ function compareSummary(card: RhythmCardSummaryView): { ok: boolean; text: strin
   >
     <template #board-hint>
       <div
-        class="flex shrink-0 items-center gap-1.5 border-b border-gray-100 bg-gray-50/60 px-4 py-1.5 text-[11px] leading-relaxed text-gray-500"
+        class="flex shrink-0 items-center gap-1.5 border-b border-gray-100 bg-gray-50/60 px-4 py-1.5 text-xs leading-relaxed text-gray-500"
         data-testid="rhythm-board-hint"
       >
         三列状态默认由回写实际值自动判定（与计划一致 → 已写，走样 → 偏差）。同列拖动即时重排；跨列拖动会打开该卡的作者校正操作态——应用后一次保存判定与落点，看板才会移动。
@@ -119,11 +119,11 @@ function compareSummary(card: RhythmCardSummaryView): { ok: boolean; text: strin
         <p class="min-w-0 flex-1 truncate text-sm font-medium text-gray-800" :title="card.name">{{ card.name }}</p>
         <!-- 计划冲突强度：1~3 绿 / 4~6 黄 / 7~10 红 -->
         <span
-          :class="['shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold', conflictIntensityClass(card.plannedConflict)]"
+          :class="['shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold', conflictIntensityClass(card.plannedConflict)]"
           title="计划冲突强度"
         >{{ card.plannedConflict }}</span>
       </div>
-      <p class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-gray-500">
+      <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500">
         <span class="truncate">{{ card.chapterRef }}</span>
         <span class="rounded bg-gray-100 px-1 py-px">{{ card.plannedMood }}</span>
         <span v-if="card.plannedHook !== '无'" class="rounded bg-gray-100 px-1 py-px">钩子·{{ card.plannedHook }}</span>
@@ -133,7 +133,7 @@ function compareSummary(card: RhythmCardSummaryView): { ok: boolean; text: strin
       <!-- 判定来源标记（阶段 4）：作者校正结论的卡带琥珀徽标 -->
       <p v-if="card.judgmentSource === 'author'" class="mt-1">
         <span
-          class="rounded bg-amber-100 px-1.5 py-px text-[10px] text-amber-700"
+          class="rounded bg-amber-100 px-1.5 py-px text-xs text-amber-700"
           title="判定结论由作者校正设置（详情中可恢复自动判定）"
           data-testid="rhythm-board-card-author-judgment"
         >作者校正</span>
@@ -142,7 +142,7 @@ function compareSummary(card: RhythmCardSummaryView): { ok: boolean; text: strin
       <p
         v-if="compareSummary(card)"
         :class="[
-          'mt-1.5 rounded px-1.5 py-0.5 text-[10px]',
+          'mt-1.5 rounded px-1.5 py-0.5 text-xs',
           compareSummary(card)!.ok ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600',
         ]"
         :title="card.deviationFlag ? '实际值与计划的偏差说明见详情' : '实际值与计划一致'"
@@ -150,7 +150,7 @@ function compareSummary(card: RhythmCardSummaryView): { ok: boolean; text: strin
         {{ compareSummary(card)!.text }}
       </p>
       <!-- 阈值待复核（阶段 4 §五.3）：最近判定阈值与当前不一致的轻量提示 -->
-      <p v-if="card.thresholdPending" class="mt-1 text-[10px] text-amber-600" data-testid="rhythm-board-card-threshold-pending">
+      <p v-if="card.thresholdPending" class="mt-1 text-xs text-amber-600" data-testid="rhythm-board-card-threshold-pending">
         阈值已变化，可重新检查
       </p>
     </template>

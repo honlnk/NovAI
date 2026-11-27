@@ -90,7 +90,7 @@ defineExpose({
       没有匹配的命令
     </div>
     <div class="flex items-center gap-2.5 border-t border-gray-100 px-4 py-3 text-xs font-semibold text-gray-400">
-      <span class="flex h-4 w-4 items-center justify-center rounded-full border border-gray-300 text-[10px] text-gray-500">i</span>
+      <span class="flex h-4 w-4 items-center justify-center rounded-full border border-gray-300 text-xs text-gray-500">i</span>
       <span>输入内容以搜索命令</span>
     </div>
   </div>

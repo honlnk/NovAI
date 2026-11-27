@@ -98,7 +98,7 @@ function cancelEdit() {
       class="flex flex-wrap items-start gap-x-2 gap-y-1 py-1 text-sm"
     >
       <span
-        class="shrink-0 rounded px-1 py-0.5 text-[10px]"
+        class="shrink-0 rounded px-1 py-0.5 text-xs"
         :class="message.placement === 'steering' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'"
       >
         {{ message.placement === 'steering' ? '插话' : '排队' }}

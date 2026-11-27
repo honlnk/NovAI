@@ -499,7 +499,7 @@ function closeImportDialog() {
       <div class="w-full max-w-xs rounded-lg border border-white/10 bg-[#1f1f1f] p-4 shadow-xl">
         <h3 class="mb-2 text-sm font-semibold text-white">删除技能</h3>
         <p class="mb-1 text-xs leading-relaxed text-gray-300">
-          将删除 <span class="rounded bg-white/10 px-1 font-mono text-[11px]">skills/{{ deleteTarget.name }}/</span> 整个文件夹（含全部附属文件），不可撤销。
+          将删除 <span class="rounded bg-white/10 px-1 font-mono text-xs">skills/{{ deleteTarget.name }}/</span> 整个文件夹（含全部附属文件），不可撤销。
         </p>
         <p v-if="deleteError" class="mb-2 text-xs text-red-400" data-testid="skill-delete-error">{{ deleteError }}</p>
         <div class="mt-3 flex justify-end gap-2">
@@ -533,7 +533,7 @@ function closeImportDialog() {
     >
       <div class="w-full max-w-xs rounded-lg border border-white/10 bg-[#1f1f1f] p-4 shadow-xl">
         <h3 class="mb-2 text-sm font-semibold text-white">新建空白技能</h3>
-        <p class="mb-2 text-xs leading-relaxed text-gray-500">将创建 <span class="rounded bg-white/10 px-1 font-mono text-[11px]">skills/&lt;名字&gt;/SKILL.md</span>（含方法步骤模板），创建后立即打开编辑。</p>
+        <p class="mb-2 text-xs leading-relaxed text-gray-500">将创建 <span class="rounded bg-white/10 px-1 font-mono text-xs">skills/&lt;名字&gt;/SKILL.md</span>（含方法步骤模板），创建后立即打开编辑。</p>
         <input
           v-model="createName"
           type="text"

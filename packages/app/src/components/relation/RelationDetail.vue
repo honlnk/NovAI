@@ -326,7 +326,7 @@ async function submitCreate() {
           <option v-for="suggestion in RELATION_TYPE_SUGGESTIONS" :key="suggestion" :value="suggestion" />
         </datalist>
 
-        <p class="text-[11px] text-gray-400">
+        <p class="text-xs text-gray-400">
           登记于 {{ store.selectedEdge.relation.createdAt.slice(0, 10) }}；更新于 {{ store.selectedEdge.relation.updatedAt.slice(0, 10) }}
         </p>
       </div>

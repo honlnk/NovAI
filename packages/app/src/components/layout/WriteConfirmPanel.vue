@@ -508,9 +508,9 @@ const staleExplain = computed(() => {
       <span>{{ props.confirmation.summary }}</span>
       <span
         v-if="props.confirmation.agentLabel"
-        class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-[10px] text-gray-500"
+        class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-xs text-gray-500"
       >{{ props.confirmation.agentLabel }}</span>
-      <span class="ml-1 font-mono text-[10px] text-gray-400">{{ candidate.path }}</span>
+      <span class="ml-1 font-mono text-xs text-gray-400">{{ candidate.path }}</span>
       <span v-if="replaceCount > 1" class="ml-1 text-amber-600">（共 {{ replaceCount }} 处替换）</span>
     </div>
 
@@ -660,7 +660,7 @@ const staleExplain = computed(() => {
       <template v-else-if="draftConflictRows && (draftBranch === 'draft-clean' || draftBranch === 'draft-diverged')">
         <div class="grid grid-cols-2 gap-2 overflow-hidden" :style="{ maxHeight: '100%' }">
           <div class="flex flex-col rounded border border-gray-200 bg-white">
-            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600">人工草稿（未保存）</p>
+            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-600">人工草稿（未保存）</p>
             <div class="overflow-y-auto p-2">
               <div
                 v-for="(row, index) in draftConflictRows"
@@ -671,7 +671,7 @@ const staleExplain = computed(() => {
             </div>
           </div>
           <div class="flex flex-col rounded border border-gray-200 bg-white">
-            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600">AI 写入后的结果（未写盘）</p>
+            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-600">AI 写入后的结果（未写盘）</p>
             <div class="overflow-y-auto p-2">
               <div
                 v-for="(row, index) in draftConflictRows"
@@ -700,7 +700,7 @@ const staleExplain = computed(() => {
 
     <!-- 底部固定操作（§8）：同意写入 / 拒绝；有人工草稿时同意被阻止（§3-5） -->
     <div class="flex shrink-0 items-center justify-between gap-3 border-t border-gray-200 px-4 py-3">
-      <p class="min-w-0 text-[11px] leading-4 text-gray-400">
+      <p class="min-w-0 text-xs leading-4 text-gray-400">
         {{ canDirectConfirm
           ? '拒绝不写入；同意后由 Agent 真实执行写盘，结果以工具返回为准。'
           : '目标文件有你的未保存草稿（或磁盘不可读）：先处理上方草稿分支，才能同意写入。' }}

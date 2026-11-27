@@ -134,7 +134,7 @@ const effortOptions = computed(() => [
         <label for="element-reminder-template" class="block text-sm font-medium text-gray-900">整理提醒模板</label>
         <p class="mt-0.5 text-xs text-gray-500">
           距上次整理新增 2 章及以上时，输入框上方滑入提醒按钮；点击后模板落入输入框，
-          <code class="rounded bg-gray-100 px-1 py-0.5 text-[11px]">{章节名列表}</code> 由代码替换为新增章节名。留空使用默认模板
+          <code class="rounded bg-gray-100 px-1 py-0.5 text-xs">{章节名列表}</code> 由代码替换为新增章节名。留空使用默认模板
         </p>
         <textarea
           id="element-reminder-template"

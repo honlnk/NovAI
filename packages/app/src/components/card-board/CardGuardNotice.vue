@@ -125,8 +125,8 @@ function submitGuardCopy() {
             取消
           </button>
         </div>
-        <p v-if="restoreError" class="text-[11px] text-red-600" data-testid="card-guard-copy-error">{{ restoreError }}</p>
-        <p class="text-[11px] text-gray-400">新卡片是独立创建，不恢复原文件；保存成功后这里的保留现场会关闭。</p>
+        <p v-if="restoreError" class="text-xs text-red-600" data-testid="card-guard-copy-error">{{ restoreError }}</p>
+        <p class="text-xs text-gray-400">新卡片是独立创建，不恢复原文件；保存成功后这里的保留现场会关闭。</p>
       </div>
     </template>
   </GuardBanner>

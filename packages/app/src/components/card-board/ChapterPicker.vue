@@ -471,7 +471,7 @@ watch(() => props.sessionKey, () => {
 
 .chapter-picker-tag-badge {
   color: #92400e;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-tag.tone-danger .chapter-picker-tag-badge {
@@ -579,12 +579,12 @@ watch(() => props.sessionKey, () => {
 
 .chapter-picker-option-directory {
   color: #6b7280;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-option-duplicate {
   color: #b91c1c;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-hint,

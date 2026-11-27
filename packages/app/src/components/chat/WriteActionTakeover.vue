@@ -84,7 +84,7 @@ function handleKeydown(event: KeyboardEvent) {
             {{ props.confirmation.title }}
             <span
               v-if="props.confirmation.agentLabel"
-              class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-[10px] font-normal text-gray-500"
+              class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-xs font-normal text-gray-500"
             >{{ props.confirmation.agentLabel }}</span>
           </p>
           <p class="mt-0.5 text-xs text-gray-500">{{ props.confirmation.summary }}</p>
@@ -121,7 +121,7 @@ function handleKeydown(event: KeyboardEvent) {
             文件 <code class="rounded bg-gray-50 px-1.5 py-0.5 break-all text-gray-700">{{ props.confirmation.confirmation.path }}</code> 将移入回收站（不永久删除），可在回收站恢复。
           </p>
 
-          <p :class="TAKEOVER_HINT_CLASS" class="mt-1.5 text-[11px] text-gray-400">{{ hint }}</p>
+          <p :class="TAKEOVER_HINT_CLASS" class="mt-1.5 text-xs text-gray-400">{{ hint }}</p>
         </div>
 
         <!-- 按钮组：宽屏在右侧；窄屏独占一行靠右（basis-full 强制换行）并吸底——面板限高后，长路径会把
