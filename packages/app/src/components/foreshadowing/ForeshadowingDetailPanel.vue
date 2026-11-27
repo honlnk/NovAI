@@ -227,7 +227,8 @@ const plantedDisplay = computed(() => {
     return '未填'
   }
   const described = describeChapterValue(props.picker.catalog, props.picker.catalogReady, plantedAtValue.value)
-  return described.badge ? `${described.text}（${described.badge}）` : described.text
+  // 徽标是「文案 + 语气」的对象，取它的文案；直接拼进去会显示成 [object Object]
+  return described.badge ? `${described.text}（${described.badge.label}）` : described.text
 })
 
 /** 实际回收章节的状态一致性（§三.3：不隐式清空，就地说明） */
