@@ -5,6 +5,7 @@ import type { PermissionPreset } from '@novai/core/types/project'
 
 import { PERMISSION_PRESET_OPTIONS, permissionPresetLabel } from '../../constants/permission-presets'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PICKER_TRIGGER } from '../ui/touch-target'
 import { PICKER_MENU_MAX_HEIGHT, pickerMenuMaxHeight } from './picker-menu-height'
 
 /**
@@ -73,9 +74,11 @@ onBeforeUnmount(() => {
   <!-- 根节点 shrink-0：工具行放不下时换行，不把档位按钮压窄（标签是 CJK，能被压成一字一行）。
        sm 及以上 relative，菜单锚在按钮上；窄屏改 static，让菜单挂到最近的定位祖先（输入区外壳）上 -->
   <div ref="rootRef" class="relative shrink-0 max-sm:static">
+    <!-- 触屏命中区 44px（视觉高度不变，见 ui/touch-target.ts） -->
     <button
       type="button"
       class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-800"
+      :class="TOUCH_PICKER_TRIGGER"
       :title="`写工具权限：${permissionPresetLabel(preset)}（点击切换档位）`"
       @click="toggle"
     >

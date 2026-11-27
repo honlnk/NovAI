@@ -3,12 +3,18 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ProjectFileNodeView, SkillView } from '@novai/core/services/types'
 import { checkElementReminder, markElementReminderShown } from '@novai/core/services/element-reminder-service'
 import { useChatStore } from '../../stores/chat'
-import { resolveSubmitMode, shouldBlockImeDefault } from '../../composables/keyboard'
+import {
+  isTouchPrimaryInput,
+  resolveSubmitMode,
+  shouldBlockImeDefault,
+  shouldConfirmPopupOnEnter,
+} from '../../composables/keyboard'
 import { useInlineCompletion } from '../../composables/useInlineCompletion'
 import { useComposerBridge } from '../../composables/useComposerBridge'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON } from '../ui/touch-target'
 import MessageItem from '../chat/MessageItem.vue'
 import PermissionPresetPicker from '../chat/PermissionPresetPicker.vue'
 import QueueDock from '../chat/QueueDock.vue'
@@ -40,6 +46,7 @@ import {
 import { expandSkillMentions } from '../../constants/skill-mention'
 import type { ChatRenderItem } from '../../stores/chat-render'
 import { AGENT_ROLE_META } from '../../constants/agent-roles'
+import { composerPlaceholder } from '../../constants/composer-copy'
 import { REPO_URL } from '../../constants/repo'
 import type { PermissionPreset } from '@novai/core/types/project'
 import type { ReasoningEffort } from '@novai/core/types/ai'
@@ -88,13 +95,25 @@ const roleMeta = computed(() =>
     ? AGENT_ROLE_META[chatStore.sessionView.agent]
     : null,
 )
+/** 输入框占位：按「空闲／运行中」与「鼠标键盘／触屏」切换文案（见 constants/composer-copy.ts） */
+const inputPlaceholder = computed(() =>
+  composerPlaceholder({
+    running: chatStore.isRunning,
+    touch: isTouchPrimaryInput(),
+    rolePlaceholder: roleMeta.value?.inputPlaceholder,
+  }),
+)
 /** Lexical 编辑器宿主（contenteditable 根元素；富文本化 W1 起 textarea 退役） */
 const editorHostRef = ref<HTMLDivElement | null>(null)
 
 // 编辑器桥：Lexical 是草稿唯一真值，draft 是纯文本投影（onTextChange 等价旧 @input 回调：
-// 自适应高度 + 指令检测 + 补全调度；selection-only 更新不触发，与旧 textarea 行为一致）
+// 自适应高度 + 指令检测 + 补全调度；selection-only 更新不触发，与旧 textarea 行为一致）。
+// 触屏（主输入设备为触摸，`(pointer: coarse)`，移动端 UI 适配计划 §1.1）上软键盘的回车是换行键：
+// enterInsertsLineBreak 让命令层不再吞掉裸回车（否则换行键按了没反应），放行给编辑器插入换行；
+// 发送、排队发送、插话、停止走工具行按钮，Ctrl/Cmd+Enter 仍是插话（外接键盘照常可用）。
 const composer = useComposerBridge({
   nodes: [TextRefNode],
+  enterInsertsLineBreak: isTouchPrimaryInput,
   onTextChange: () => {
     autoResizeEditor()
     detectCommands()
@@ -462,7 +481,9 @@ function handleKeydown(event: KeyboardEvent) {
       return
     }
   }
-  // 斜杠命令菜单打开时：拦截导航键交给菜单
+  // 斜杠命令菜单 / @大纲 / #技能 弹层打开时：拦截导航键交给菜单。
+  // 回车确认只在鼠标键盘下生效——触屏上这些菜单用点按选择，回车仍是换行键（shouldConfirmPopupOnEnter）
+  const submitOptions = { touch: isTouchPrimaryInput() }
   if (isSlashMenuOpen.value && slashMenuRef.value) {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -474,7 +495,7 @@ function handleKeydown(event: KeyboardEvent) {
       slashMenuRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       slashMenuRef.value.confirm()
       return
@@ -497,7 +518,7 @@ function handleKeydown(event: KeyboardEvent) {
       outlinePopoverRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       outlinePopoverRef.value.confirm()
       return
@@ -520,7 +541,7 @@ function handleKeydown(event: KeyboardEvent) {
       skillPopoverRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       skillPopoverRef.value.confirm()
       return
@@ -533,8 +554,9 @@ function handleKeydown(event: KeyboardEvent) {
   }
   // 发送模式（dsh resolveSubmitMode）：Enter = 发送/排队，Ctrl/Cmd+Enter = 插话，
   // Shift+Enter 换行（contenteditable 的默认行为是产生段落，交给 Lexical）；
+  // 触屏上裸 Enter 同样换行（不发送、不排队），Ctrl/Cmd+Enter 仍是插话；
   // 空草稿 + Ctrl/Cmd+Enter = 全部排队消息逐条插话
-  const submitMode = resolveSubmitMode(event)
+  const submitMode = resolveSubmitMode(event, submitOptions)
   if (submitMode) {
     event.preventDefault()
     if (submitMode === 'steer' && !draft.value.trim()) {
@@ -1051,17 +1073,16 @@ defineExpose({ prefillDraft })
                 v-if="draft === ''"
                 class="chat-input-base pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words text-gray-400"
                 aria-hidden="true"
-              >{{ chatStore.isRunning
-                ? 'Agent 运行中：Enter 排队发送，Ctrl/Cmd+Enter 插话，Shift+Enter 换行'
-                : (roleMeta?.inputPlaceholder
-                  ?? '输入创作指令... (Enter 发送，Shift+Enter 换行；输入 @ 切换大纲)') }}</div>
-              <!-- Lexical 编辑器宿主：contenteditable 由 setRootElement 接管，键入与选区归编辑器管 -->
+              >{{ inputPlaceholder }}</div>
+              <!-- Lexical 编辑器宿主：contenteditable 由 setRootElement 接管，键入与选区归编辑器管。
+                   enterkeyhint="enter"：软键盘的回车键显示成换行样式（触屏下回车就是换行，见 §1.1） -->
               <div
                 ref="editorHostRef"
                 class="chat-input-base chat-input-editable text-gray-800 outline-none"
                 role="textbox"
                 aria-multiline="true"
                 aria-label="聊天输入框"
+                enterkeyhint="enter"
                 @keydown="handleKeydown"
               />
             </div>
@@ -1107,6 +1128,7 @@ defineExpose({ prefillDraft })
               <button
                 v-if="isStopping"
                 class="shrink-0 rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                :class="TOUCH_PRIMARY_BUTTON"
                 title="正在停止…"
                 disabled
               >
@@ -1115,6 +1137,7 @@ defineExpose({ prefillDraft })
               <button
                 v-else-if="chatStore.isRunning"
                 class="shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                :class="TOUCH_PRIMARY_BUTTON"
                 title="停止运行"
                 @click="handleStop"
               >
@@ -1127,6 +1150,7 @@ defineExpose({ prefillDraft })
               <button
                 v-if="chatStore.isRunning && !chatStore.pendingQuestion"
                 class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
+                :class="TOUCH_PRIMARY_BUTTON"
                 :disabled="!draft.trim()"
                 title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
                 @click="handleSend('steer')"
@@ -1142,6 +1166,7 @@ defineExpose({ prefillDraft })
                 />
                 <button
                   class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
+                  :class="TOUCH_PRIMARY_BUTTON"
                   :disabled="!draft.trim()"
                   :title="chatStore.isRunning
                     ? '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'

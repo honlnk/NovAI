@@ -75,6 +75,11 @@ export interface ComposerBridgeOptions {
   onTextChange?: (text: string) => void
   /** 追加注册的节点类（如 W3 的 TextRefNode；Paragraph/Text 默认已注册） */
   nodes?: Klass<LexicalNode>[]
+  /**
+   * 非修饰回车是否换行（触屏主输入为 true，见 composables/keyboard.ts isTouchPrimaryInput）：
+   * 为 true 时命令层不再吞掉回车，放行给 plain-text 插件插入换行。
+   */
+  enterInsertsLineBreak?: () => boolean
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -218,10 +223,11 @@ export function useComposerBridge(options: ComposerBridgeOptions = {}): Composer
   // plain-text 插件仍会在同一次 keydown 里向已清空的编辑器插入换行（发送残行）。
   // CRITICAL 优先级抢在它的 KEY_ENTER_COMMAND fallback 之前返回 true；
   // Shift+Enter 放行保留换行，event 为 null 的内部派发不拦截。
+  // 触屏主输入（enterInsertsLineBreak）下回车本就是换行键，同样放行。
   editor.registerCommand(
     KEY_ENTER_COMMAND,
     (event) => {
-      if (event === null || event.shiftKey) {
+      if (event === null || event.shiftKey || options.enterInsertsLineBreak?.()) {
         return false
       }
       event.preventDefault()

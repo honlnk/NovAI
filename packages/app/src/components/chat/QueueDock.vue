@@ -75,7 +75,7 @@ function cancelEdit() {
 <template>
   <div
     v-if="queue.length > 0"
-    class="mb-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2"
+    class="mb-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 max-sm:max-h-[40dvh] max-sm:overflow-y-auto max-sm:overscroll-contain"
   >
     <!-- 多条：折叠计数头 -->
     <button
@@ -88,11 +88,14 @@ function cancelEdit() {
       {{ headerLabel }}
     </button>
 
-    <!-- 消息行：多条折叠时只显示计数头，展开显示全部 -->
+    <!-- 消息行：多条折叠时只显示计数头，展开显示全部。
+         触屏（移动端 UI 适配计划 §1.4）：动作按钮视觉高度 32px、所在行高 44px、文字不折行。
+         窄屏：消息文字换行最多 3 行，动作按钮组整体落到下一行靠右——留在同一行时三个按钮会把消息
+         挤到每行只有几个字（360 宽实测只剩 88px，补上 44px 触点后更窄） -->
     <div
       v-for="message in visibleMessages"
       :key="message.id"
-      class="flex items-center gap-2 py-1 text-sm"
+      class="flex flex-wrap items-start gap-x-2 gap-y-1 py-1 text-sm"
     >
       <span
         class="shrink-0 rounded px-1 py-0.5 text-[10px]"
@@ -101,7 +104,7 @@ function cancelEdit() {
         {{ message.placement === 'steering' ? '插话' : '排队' }}
       </span>
 
-      <!-- 编辑态：行内 input，Enter 存 Esc 取消 -->
+      <!-- 编辑态：行内 input，Enter 存 Esc 取消（单行输入框的回车提交不在此列，照常生效） -->
       <input
         v-if="editingId === message.id"
         v-model="editingText"
@@ -111,41 +114,44 @@ function cancelEdit() {
         @keydown.esc.prevent="cancelEdit"
         @blur="commitEdit"
       >
+      <!-- 消息文字：桌面单行截断；窄屏直接换行显示，最多 3 行，超出省略 -->
       <span
         v-else
-        class="min-w-0 flex-1 truncate text-gray-700"
+        class="min-w-0 flex-1 truncate break-words text-gray-700 max-sm:whitespace-normal max-sm:line-clamp-3"
         :title="message.displayLabel ?? message.text"
       >{{ message.displayLabel ?? message.text }}</span>
 
-      <!-- 行操作：编辑 / 删除 / 立即插话（仅运行中可用） -->
-      <button
-        v-if="editingId !== message.id"
-        type="button"
-        class="shrink-0 text-xs text-gray-400 transition-colors hover:text-blue-600"
-        title="编辑"
-        @click="startEdit(message)"
-      >
-        编辑
-      </button>
-      <button
-        type="button"
-        class="shrink-0 text-xs text-gray-400 transition-colors hover:text-red-600"
-        title="撤回这条排队消息"
-        @click="emit('remove', message.id)"
-      >
-        删除
-      </button>
-      <button
-        v-if="message.placement === 'queued'"
-        type="button"
-        class="shrink-0 text-xs transition-colors"
-        :class="running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300'"
-        :disabled="!running"
-        title="升级为插话：下一 step 边界生效（仅运行中可用）"
-        @click="running && emit('steer', message.id)"
-      >
-        立即插话
-      </button>
+      <!-- 行操作：编辑 / 删除 / 立即插话（仅运行中可用）。宽屏在消息右侧；窄屏独占一行靠右 -->
+      <div class="flex shrink-0 items-center gap-2 max-sm:basis-full max-sm:justify-end pointer-coarse:min-h-11">
+        <button
+          v-if="editingId !== message.id"
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-blue-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          title="编辑"
+          @click="startEdit(message)"
+        >
+          编辑
+        </button>
+        <button
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-red-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          title="撤回这条排队消息"
+          @click="emit('remove', message.id)"
+        >
+          删除
+        </button>
+        <button
+          v-if="message.placement === 'queued'"
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs transition-colors pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300'"
+          :disabled="!running"
+          title="升级为插话：下一 step 边界生效（仅运行中可用）"
+          @click="running && emit('steer', message.id)"
+        >
+          立即插话
+        </button>
+      </div>
     </div>
   </div>
 </template>
