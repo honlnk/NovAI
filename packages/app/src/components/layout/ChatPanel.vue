@@ -972,13 +972,15 @@ defineExpose({ prefillDraft })
       </button>
     </div>
 
-    <!-- 写入确认分流（§8）：create/edit 确认迁入右侧内容面板，聊天区只留「等待审阅」标记与返回入口 -->
+    <!-- 写入确认分流（§8）：create/edit 确认迁入右侧内容面板，聊天区只留「等待审阅」标记与返回入口。
+         宽度钉在所在列上：只靠自动外边距居中时它按内容撑开，长文件名会把消息列撑破（移动端 UI 适配
+         计划阶段 2 的 360 宽体检发现）。窄屏下说明文字换行显示，文件名不被省略 -->
     <div
       v-if="chatStore.activeWriteConfirmation"
-      class="mx-auto mb-2 flex max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600"
+      class="mx-auto mb-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600"
     >
       <AppIcon name="file-text" :size="14" class="h-3.5 w-3.5 shrink-0 text-gray-400" />
-      <span class="min-w-0 flex-1 truncate">
+      <span class="min-w-0 flex-1 truncate max-sm:whitespace-normal max-sm:break-words">
         等待你审阅「{{ confirmFileName }}」的{{ confirmKindLabel }}请求（待确认 {{ chatStore.pendingConfirmationCount }} 项）
       </span>
       <button

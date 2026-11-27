@@ -491,13 +491,19 @@ const staleExplain = computed(() => {
   <div v-if="candidate" class="flex min-h-0 flex-1 flex-col">
     <PanelHeader @close="emit('close')">
       <template #leading>
-        <h2 class="truncate text-sm font-semibold text-gray-800">
-          {{ isCreate ? '新建文件确认' : '编辑确认' }}
-        </h2>
-        <span class="shrink-0 text-xs text-gray-500">{{ fileName }}</span>
-        <span
-          class="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-700"
-        >待审阅 {{ totalCount }} 项</span>
+        <!-- 文件名允许收缩、换行：不收缩时长文件名会把「待审阅」徽标和关闭按钮推出屏幕（移动端 UI 适配
+             计划阶段 2 的 360 宽体检发现）。窄屏下文件名与徽标另起一行；宽屏放得下时仍与标题同行 -->
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="truncate text-sm font-semibold text-gray-800">
+            {{ isCreate ? '新建文件确认' : '编辑确认' }}
+          </h2>
+          <div class="flex min-w-0 items-center gap-2 max-sm:basis-full">
+            <span class="min-w-0 break-all text-xs text-gray-500">{{ fileName }}</span>
+            <span
+              class="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700"
+            >待审阅 {{ totalCount }} 项</span>
+          </div>
+        </div>
       </template>
     </PanelHeader>
 
@@ -599,10 +605,12 @@ const staleExplain = computed(() => {
       >重新校验</button>
     </div>
 
-    <!-- 文件不存在（与读取失败分开）：沿用版本失配出口 -->
+    <!-- 文件不存在（与读取失败分开）：沿用版本失配出口。
+         窄屏下出口按钮另起一行：两个按钮与说明同行时，说明被挤成每行三四个字的竖条（移动端 UI 适配
+         计划阶段 2 的 360 宽体检发现） -->
     <div
       v-if="draftBranch === 'missing'"
-      class="flex shrink-0 items-start gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800"
+      class="flex shrink-0 flex-wrap items-start gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800"
       role="alert"
     >
       <AppIcon name="triangle-alert" :size="14" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
@@ -611,7 +619,7 @@ const staleExplain = computed(() => {
         <p v-if="isCreate">可拒绝此请求，或等待目标路径释放后重新校验；新建操作不会覆盖已有文件。</p>
         <p v-else>可拒绝此请求，或仍要同意（以真实工具结果为准，工具会自行报错或按实际情况执行）。</p>
       </div>
-      <div class="flex shrink-0 gap-2">
+      <div class="flex shrink-0 gap-2 max-sm:basis-full max-sm:pl-5">
         <button
           type="button"
           class="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
