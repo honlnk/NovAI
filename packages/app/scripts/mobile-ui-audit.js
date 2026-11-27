@@ -21,8 +21,14 @@
  *       豁免：消息正文里的行内链接、表格内的元素、代码块的复制按钮、图形画布里的元素，
  *              以及带 data-audit-exempt 属性的元素及其子孙。
  *     输出不达标清单与命中区相互重叠的相邻目标：上下级嵌套的不算相邻；收起的抽屉里与屏幕两侧之外的不量；
- *     被开着的抽屉或弹窗盖住的不算重叠；
+ *     被开着的抽屉或弹窗盖住的不算重叠（结果对象里单列，记下最上层是谁）；开着的菜单、下拉列表、对话框
+     压在底下的目标上也不算重叠；
  *     命中区有交集还要在其中取样做命中测试——一方确实接到点击、并且压到的是另一方可见盒子的一部分，才记为重叠。
+ *     输入框内嵌的按钮（密码框的显隐、搜索框的清除一类）不算：它贴在输入框里侧，整个落在输入框为它预留的内边距里，
+ *     没盖住可输入的文字区（结果对象里单列）。列表行行尾叠放的动作按钮（会话列表的「更多操作」）同理：
+     整个落在同一个列表项的那一行里，没盖到行里的文字。
+     「可见盒子」指被滚动容器、裁切容器收住之后还看得见的那部分——
+ *     弹窗底栏压着滚出去半截的输入框，不算底栏压到了输入框。
  *
  * 结果对象的 ok：溢出为 0、带滚动条的代码块为 0，且（开启触点检查时）不达标、重叠、间距不足都为 0。
  * ok 按窄屏门禁判定：宽屏下代码块本来就在容器内横向滚动，做桌面回归时只看溢出、页面级溢出与字号三项。
@@ -140,7 +146,21 @@
     return { left: x, top: y, right: x + width, bottom: y + height }
   }
 
-  /** 命中区：元素矩形加上两个伪元素的外扩矩形 */
+  /**
+   * 勾选框、单选框的文字标签：点标签等于点控件本身，标签的矩形算进命中区。
+   * 认两种写法：控件包在 label 里，或者 label 的 for 指向控件的 id
+   */
+  function associatedLabel(element) {
+    if (element.tagName !== 'INPUT') return null
+    const type = (element.getAttribute('type') || 'text').toLowerCase()
+    if (type !== 'checkbox' && type !== 'radio') return null
+    const wrapping = element.closest('label')
+    if (wrapping) return wrapping
+    const id = element.id
+    return id ? document.querySelector(`label[for="${id.replace(/"/g, '\\"')}"]`) : null
+  }
+
+  /** 命中区：元素矩形加上两个伪元素的外扩矩形，勾选框、单选框再加上文字标签 */
   function hitRect(element) {
     const host = element.getBoundingClientRect()
     let hit = {
@@ -152,6 +172,8 @@
     for (const pseudo of ['::before', '::after']) {
       hit = union(hit, pseudoRect(element, host, pseudo))
     }
+    const label = associatedLabel(element)
+    if (label) hit = union(hit, label.getBoundingClientRect())
     return toBox(hit)
   }
 
@@ -180,6 +202,22 @@
     }
   }
 
+  /** 元素被祖先的滚动容器、裁切容器收住之后，还看得见的那部分 */
+  function visibleRect(element) {
+    let rect = element.getBoundingClientRect()
+    for (let node = element.parentElement; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
+      const style = getComputedStyle(node)
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+      const clip = node.getBoundingClientRect()
+      const left = Math.max(rect.left, clip.left)
+      const top = Math.max(rect.top, clip.top)
+      const right = Math.min(rect.right, clip.right)
+      const bottom = Math.min(rect.bottom, clip.bottom)
+      rect = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+    }
+    return rect
+  }
+
   function isVisible(element, rect) {
     if (rect.width <= 0 || rect.height <= 0) return false
     for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
@@ -198,8 +236,78 @@
     return null
   }
 
+  /** 浮层根节点：开着的菜单、下拉列表、对话框（它们盖住底下的目标不算重叠） */
+  const POPOVER = '[role="menu"], [role="listbox"], [role="dialog"], [aria-modal="true"]'
+
   function inside(x, y, box) {
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+  }
+
+  /**
+   * 元素的内容区（去掉边框和内边距）
+   */
+  function contentBox(target) {
+    const box = target.box
+    const style = getComputedStyle(target.element)
+    return {
+      left: box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+      right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight),
+      top: box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop),
+      bottom: box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom),
+    }
+  }
+
+  /** 内框整个落在外框的内容区之外（左右让开，或者上下让开） */
+  function clearsContent(inner, content) {
+    return (
+      inner.right <= content.left + 0.5 ||
+      inner.left >= content.right - 0.5 ||
+      inner.bottom <= content.top + 0.5 ||
+      inner.top >= content.bottom - 0.5
+    )
+  }
+
+  /** 按钮自己绝对定位，或者被包在一个绝对定位的壳里（会话列表的「更多操作」连着它的下拉菜单一起定位） */
+  function isAbsolutelyPositionedButton(target) {
+    if (!target.element.matches('button, [role="button"]')) return false
+    for (let node = target.element; node && node !== document.body; node = node.parentElement) {
+      const position = getComputedStyle(node).position
+      if (position === 'absolute' || position === 'fixed') return true
+      if (node.matches('li, [role="option"], [role="menuitem"], tr')) return false
+    }
+    return false
+  }
+
+  /**
+   * 叠在「宿主」里的动作按钮——两者命中区有交集是有意为之，不算互相压到。两种：
+   * - 输入框内嵌的按钮（密码框的显隐按钮）：按钮绝对定位、整个落在输入框里侧，并且不压到输入框的文字区；
+   * - 列表行行尾的动作按钮（会话列表的「更多操作」）：按钮绝对定位（或包在绝对定位的壳里）、
+   *   整个落在同一个列表项的那一行里，并且不压到行的文字区。
+   * 文字区 = 去掉边框和内边距之后的内容区。返回 { holder, action }，不是这两种关系返回 null。
+   */
+  function embeddedAction(a, b) {
+    const field = a.element.matches('input, textarea') ? a : b.element.matches('input, textarea') ? b : null
+    if (field) {
+      const adornment = field === a ? b : a
+      if (!isAbsolutelyPositionedButton(adornment)) return null
+      const box = field.box
+      const inner = adornment.box
+      if (inner.left < box.left || inner.right > box.right) return null
+      if (clearsContent(inner, contentBox(field))) return { holder: field, action: adornment }
+      return null
+    }
+    const action = isAbsolutelyPositionedButton(a) ? a : isAbsolutelyPositionedButton(b) ? b : null
+    const row = action ? (action === a ? b : a) : null
+    if (!row || isAbsolutelyPositionedButton(row)) return null
+    const item = 'li, [role="option"], [role="menuitem"], tr'
+    const rowItem = row.element.closest(item)
+    if (!rowItem || rowItem !== action.element.closest(item)) return null
+    const inner = action.box
+    const box = row.visible
+    if (inner.left < box.left - 0.5 || inner.right > box.right + 0.5 || inner.top < box.top - 0.5 || inner.bottom > box.bottom + 0.5) {
+      return null
+    }
+    return clearsContent(inner, contentBox(row)) ? { holder: row, action } : null
   }
 
   /** 交集区域里的取样点：中心一个，够大时四角内侧各一个 */
@@ -337,6 +445,7 @@
         compactRoot,
         tier: compactRoot ? settings.compact : settings.standard,
         box: toBox(rect),
+        visible: toBox(visibleRect(element)),
         hit: hitRect(element),
         info: describe(element),
       })
@@ -352,11 +461,17 @@
         cx < 0 || cx > viewportWidth || cy < 0 || cy > viewportHeight
           ? null
           : receiverAt(cx, cy, candidates) === target.element
+      // 被盖住的记下最上层是谁，方便排查（开着的抽屉、弹窗，或者压在上面的浮层）
+      if (target.exposed === false) {
+        const top = document.elementsFromPoint(cx, cy)[0]
+        target.coveredBy = top ? describe(top).path : undefined
+      }
     }
 
     const failed = []
     const overlaps = []
     const spacing = []
+    const embedded = []
     for (const target of targets) {
       const { hit, tier } = target
       if (hit.w < tier || hit.h < tier) {
@@ -378,6 +493,11 @@
         const sideBySide = overlapH > 0
         const stacked = overlapW > 0
         if (sideBySide && stacked) {
+          const pair = embeddedAction(a, b)
+          if (pair) {
+            embedded.push({ holder: pair.holder.info.path, action: pair.action.info.path })
+            continue
+          }
           // 命中区有交集不等于互相干扰：要有一方在交集里确实接到点击，并且压到的是对方可见盒子的一部分
           const left = Math.max(a.hit.left, b.hit.left)
           const right = Math.min(a.hit.right, b.hit.right)
@@ -385,13 +505,15 @@
           const bottom = Math.min(a.hit.bottom, b.hit.bottom)
           const winner = samplePoints(left, right, top, bottom).find(([x, y]) => {
             const receiver = receiverAt(x, y, candidates)
-            if (receiver === a.element) return b.exposed === true && inside(x, y, b.box)
-            if (receiver === b.element) return a.exposed === true && inside(x, y, a.box)
+            if (receiver === a.element) return b.exposed === true && inside(x, y, b.visible)
+            if (receiver === b.element) return a.exposed === true && inside(x, y, a.visible)
             return false
           })
           if (winner) {
             const [wx, wy] = winner
             const aWins = receiverAt(wx, wy, candidates) === a.element
+            // 开着的菜单、下拉列表、对话框压在下面的目标上是有意为之（浮层本来就盖住底下的内容）
+            if ((aWins ? a : b).element.closest(POPOVER)) continue
             overlaps.push({
               winner: (aWins ? a : b).info.path,
               covered: (aWins ? b : a).info.path,
@@ -419,9 +541,17 @@
       exempt: exempt.length,
       covered: targets.filter((target) => target.exposed === false).length,
       offscreen: targets.filter((target) => target.exposed === null).length,
+      coveredTargets: targets
+        .filter((target) => target.exposed === false)
+        .map((target) => ({
+          ...target.info,
+          hit: { w: target.hit.w, h: target.hit.h },
+          coveredBy: target.coveredBy,
+        })),
       failed,
       overlaps,
       spacing,
+      embedded,
       tiers: {
         standard: targets.filter((target) => target.tier === settings.standard).length,
         compact: targets.filter((target) => target.tier === settings.compact).length,
@@ -478,6 +608,7 @@
               failed: touch.failed.length,
               overlaps: touch.overlaps.length,
               spacing: touch.spacing.length,
+              embedded: touch.embedded.length,
             }
           : null,
         fonts: sampleFonts(),
@@ -498,7 +629,7 @@
       lines.push(
         `  触点：量了 ${touch.checked} 个（44 档 ${touch.tiers.standard}、24 档 ${touch.tiers.compact}），豁免 ${touch.exempt} 个，` +
           `被开着的抽屉或弹窗盖住 ${touch.covered} 个、滚出屏幕 ${touch.offscreen} 个；不达标 ${touch.failed.length}、命中区压到邻居 ${touch.overlaps.length}、` +
-          `24 档间距不足 ${touch.spacing.length}`,
+          `24 档间距不足 ${touch.spacing.length}、叠在输入框或列表行里的动作按钮 ${touch.embedded.length} 个（不算重叠）`,
       )
     }
     lines.push(`  字号：Markdown 正文 ${report.summary.fonts.markdownBody.join(' / ') || '—'}，输入框 ${report.summary.fonts.chatInput.join(' / ') || '—'}`)
