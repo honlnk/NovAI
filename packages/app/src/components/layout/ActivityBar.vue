@@ -64,6 +64,14 @@ const actionItems: { key: 'proofread' | 'organize' | 'version' | 'element-manage
 ]
 
 /**
+ * 按钮通用样式。触屏下（移动端 UI 适配计划 §4.4）图标在上、文字在下：按钮 48px 高、与竖条同宽
+ * （竖条 56px 含 1px 分隔线，按钮实占 55px），文字 12px；桌面保持纯图标加悬停提示。标签只取现有文案。
+ * 包着按钮的提示组件外壳默认按内容收缩，统一传 w-full 让按钮撑满竖条宽度。
+ */
+const BUTTON_BASE =
+  'flex h-10 w-10 items-center justify-center rounded-lg transition-colors pointer-coarse:h-12 pointer-coarse:w-full pointer-coarse:flex-col pointer-coarse:gap-0.5'
+
+/**
  * 模板里不能直接动态调 emit（联合类型无法匹配 emit 重载），
  * 在 script 里集中分发。
  */
@@ -129,17 +137,18 @@ onBeforeUnmount(() => {
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div ref="scrollArea" class="flex min-h-0 flex-1 flex-col items-center overflow-y-auto">
         <!-- 顶部分类图标 -->
-        <div class="flex shrink-0 flex-col items-center gap-1">
+        <div class="flex w-full shrink-0 flex-col items-center gap-1">
           <Tooltip
             v-for="item in categoryItems"
             :key="item.key"
             :text="item.label"
             preferred-placement="right"
+            trigger-class="w-full"
           >
             <button
               :aria-label="item.label"
               :class="[
-                'group flex h-10 w-10 items-center justify-center rounded-lg transition-colors',
+                BUTTON_BASE,
                 activeCategory === item.key
                   ? 'bg-white/15 text-white'
                   : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -162,12 +171,13 @@ onBeforeUnmount(() => {
               <AppIcon name="eye-off" :size="20" class="h-5 w-5" v-else-if="item.icon === 'foreshadowing'" />
               <!-- 节奏（心律波纹——全本节奏曲线） -->
               <AppIcon name="activity" :size="20" class="h-5 w-5" v-else />
+              <span data-activity-label class="hidden text-xs leading-none pointer-coarse:block">{{ item.label }}</span>
             </button>
           </Tooltip>
         </div>
 
         <!-- 底部动作项：功能占位（mt-auto：贴底，溢出时自动合拢参与滚动区内滚动） -->
-        <div class="mt-auto flex shrink-0 flex-col items-center gap-1">
+        <div class="mt-auto flex w-full shrink-0 flex-col items-center gap-1">
           <!-- 功能项：已实现的正常态，未实现的灰一档提示「即将推出」 -->
           <Tooltip
             v-for="item in actionItems"
@@ -175,11 +185,12 @@ onBeforeUnmount(() => {
             :text="item.enabled ? item.label : `${item.label}（即将推出）`"
             :delay="300"
             preferred-placement="right"
+            trigger-class="w-full"
           >
             <button
               :aria-label="item.enabled ? item.label : `${item.label}（即将推出）`"
               :class="[
-                'flex h-10 w-10 items-center justify-center rounded-lg transition-colors',
+                BUTTON_BASE,
                 item.enabled
                   ? 'text-gray-400 hover:bg-white/10 hover:text-gray-200'
                   : 'text-gray-600 hover:bg-white/10 hover:text-gray-400',
@@ -200,6 +211,7 @@ onBeforeUnmount(() => {
               <AppIcon name="network" :size="20" class="h-5 w-5" v-else-if="item.icon === 'network'" />
               <!-- 时间线（时钟回溯——故事内时间轴） -->
               <AppIcon name="timeline" :size="20" class="h-5 w-5" v-else />
+              <span data-activity-label class="hidden text-xs leading-none pointer-coarse:block">{{ item.label }}</span>
             </button>
           </Tooltip>
         </div>
@@ -225,26 +237,28 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 固定底座：分隔线 + 设置 + 返回首页（矮屏也始终可见可点） -->
-    <div class="flex shrink-0 flex-col items-center gap-1 pt-1">
+    <div class="flex w-full shrink-0 flex-col items-center gap-1 pt-1">
       <!-- 分隔线 -->
       <div class="my-1 h-px w-6 bg-white/10" />
 
-      <Tooltip text="设置" :delay="300" preferred-placement="right">
+      <Tooltip text="设置" :delay="300" preferred-placement="right" trigger-class="w-full">
         <button
           aria-label="设置"
-          class="flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+          :class="[BUTTON_BASE, 'text-gray-400 hover:bg-white/10 hover:text-gray-200']"
           @click="emit('openSettings')"
         >
           <AppIcon name="settings" :size="20" class="h-5 w-5" />
+          <span data-activity-label class="hidden text-xs leading-none pointer-coarse:block">设置</span>
         </button>
       </Tooltip>
-      <Tooltip text="返回首页" :delay="300" preferred-placement="right">
+      <Tooltip text="返回首页" :delay="300" preferred-placement="right" trigger-class="w-full">
         <button
           aria-label="返回首页"
-          class="flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+          :class="[BUTTON_BASE, 'text-gray-400 hover:bg-white/10 hover:text-gray-200']"
           @click="emit('backToHome')"
         >
           <AppIcon name="home" :size="20" class="h-5 w-5" />
+          <span data-activity-label class="hidden text-xs leading-none pointer-coarse:block">返回首页</span>
         </button>
       </Tooltip>
     </div>

@@ -111,9 +111,10 @@ const emit = defineEmits<{
       // 高度对齐右侧内容面板抽屉（ContentPanel top-0 bottom-7）：底部让出 28px 状态栏
       // z-[45]：高于遮罩(40)、低于 ActivityBar(46)——收起滑过时从工具栏下方经过
       'max-lg:fixed max-lg:top-0 max-lg:bottom-7 max-lg:left-[56px] max-lg:z-[45]',
-      // 宽度折叠只属于桌面端；移动端恒为 w-64，可见性由 translate 控制
-      // （否则桌面收起态泄漏到移动端：汉堡打开一个 0 宽的空抽屉）
-      isOpen ? 'w-64' : 'w-0 overflow-hidden max-lg:w-64',
+      // 宽度折叠只属于桌面端；移动端不折叠（否则桌面收起态泄漏到移动端：汉堡打开一个 0 宽的空抽屉），
+      // 可见性由 translate 控制。移动端抽屉从竖条右侧一直延伸到屏幕右缘（移动端 UI 适配计划 §4.6）：
+      // 不到 640px 宽时取「视口宽 − 56px」（360 宽时 304px），640px 起回到 256px。百分比按视口算（fixed 定位）
+      isOpen ? 'w-64 max-sm:w-[calc(100%-56px)]' : 'w-0 overflow-hidden max-lg:w-64 max-sm:w-[calc(100%-56px)]',
       // 收起位移必须超过自身宽度：面板锚在 left-[56px]，只移 -100% 会在屏幕
       // 左缘留下 56px 宽的残条，恰好盖住 ActivityBar
       isMobileOpen ? 'max-lg:translate-x-0' : 'max-lg:translate-x-[calc(-100%_-_56px)]',

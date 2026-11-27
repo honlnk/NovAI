@@ -46,6 +46,7 @@ import { splitFrontmatter } from '../../utils/frontmatter-display'
 import { parseMarkdownBlocks } from '../../utils/markdown-blocks'
 import { useTransientEdit } from '../../composables/useTransientEdit'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_GLYPH_BUTTON, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 普通文件内容（右侧面板的文件内容类型）：预览/编辑两态、引用选中与保存编排。
@@ -647,12 +648,13 @@ function handlePreviewDblClick(event: MouseEvent) {
       </h2>
     </template>
 
-    <!-- 头部元信息：字数（统计当前阅读版本，编辑模式含未保存草稿）与格式 -->
+    <!-- 头部元信息：字数（统计当前阅读版本，编辑模式含未保存草稿）与格式。
+         触屏下不显示：切换按钮放大到 44px 后窄抽屉的头部放不下，按「空间不足时优先隐藏」处理 -->
     <template #meta>
-      <span v-if="wordCount !== null" class="shrink-0 text-xs text-gray-500">
+      <span v-if="wordCount !== null" class="shrink-0 text-xs text-gray-500 pointer-coarse:hidden">
         正文 {{ wordCount.toLocaleString('zh-CN') }} 字
       </span>
-      <span v-if="file" class="shrink-0 text-xs text-gray-500">
+      <span v-if="file" class="shrink-0 text-xs text-gray-500 pointer-coarse:hidden">
         {{ getLanguageLabel(file.format) }}
       </span>
     </template>
@@ -840,13 +842,13 @@ function handlePreviewDblClick(event: MouseEvent) {
           <!-- 定位反馈条（§7）：多处修改逐处切换；淡出后保留「重新查看本轮差异」 -->
           <div
             v-if="panelJob"
-            class="sticky top-0 z-10 -mx-4 mb-3 flex items-center gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 text-xs text-gray-600 backdrop-blur-sm"
+            class="sticky top-0 z-10 -mx-4 mb-3 flex items-center gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 text-xs text-gray-600 backdrop-blur-sm pointer-coarse:py-0"
           >
             <template v-if="panelJob.phase !== 'settled'">
               <template v-if="panelJob.ranges.length > 1">
                 <button
                   type="button"
-                  class="rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="上一处修改"
                   @click="hl.advanceCursor(-1)"
                 >
@@ -855,7 +857,7 @@ function handlePreviewDblClick(event: MouseEvent) {
                 <span class="shrink-0">第 {{ panelJob.cursor + 1 }} / {{ panelJob.ranges.length }} 处</span>
                 <button
                   type="button"
-                  class="rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="下一处修改"
                   @click="hl.advanceCursor(1)"
                 >
@@ -869,7 +871,7 @@ function handlePreviewDblClick(event: MouseEvent) {
               <span class="shrink-0 text-gray-500">本轮差异已淡出</span>
               <button
                 type="button"
-                class="ml-auto shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                :class="[TOUCH_MIN_HEIGHT, 'ml-auto shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 font-medium text-gray-700 transition-colors hover:bg-gray-100 pointer-coarse:px-3']"
                 @click="hl.replayJob()"
               >
                 重新查看本轮差异
@@ -877,7 +879,7 @@ function handlePreviewDblClick(event: MouseEvent) {
             </template>
             <button
               type="button"
-              class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:text-gray-600"
+              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-400 transition-colors hover:text-gray-600']"
               aria-label="关闭差异反馈"
               @click="hl.dismissJob()"
             >

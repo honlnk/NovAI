@@ -9,6 +9,7 @@ import { hashContent } from '@novai/core'
 import { useProjectStore } from '../../stores/project'
 import PanelHeader from './PanelHeader.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 import {
   buildPendingReplaceSegments,
   type TextHighlightSegment,
@@ -547,6 +548,7 @@ const staleExplain = computed(() => {
         <button
           type="button"
           class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+          :class="TOUCH_MIN_HEIGHT"
           :disabled="draftActionBusy"
           @click="handleSaveDraft"
         >
@@ -556,6 +558,7 @@ const staleExplain = computed(() => {
           v-if="!copyRenameOpen"
           type="button"
           class="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+          :class="TOUCH_MIN_HEIGHT"
           @click="openCopyRename"
         >
           另存副本后放弃当前内容
@@ -570,7 +573,7 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-white transition-colors disabled:opacity-40"
-            :class="copySaveConfirmed ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500'"
+            :class="[copySaveConfirmed ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500', TOUCH_MIN_HEIGHT]"
             :disabled="draftActionBusy || !copyTarget.trim()"
             @click="handleKeepCopyDraft"
           >
@@ -579,6 +582,7 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="shrink-0 rounded-md px-1.5 py-1 text-xs text-amber-700 hover:underline"
+            :class="TOUCH_MIN_HEIGHT"
             @click="copyRenameOpen = false; draftActionError = ''"
           >
             取消
@@ -601,6 +605,7 @@ const staleExplain = computed(() => {
       <button
         type="button"
         class="shrink-0 rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-100"
+        :class="[TOUCH_MIN_HEIGHT, 'pointer-coarse:self-center']"
         @click="loadDisk"
       >重新校验</button>
     </div>
@@ -623,12 +628,14 @@ const staleExplain = computed(() => {
         <button
           type="button"
           class="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+          :class="TOUCH_MIN_HEIGHT"
           @click="loadDisk"
         >重新校验</button>
         <button
           v-if="!isCreate"
           type="button"
           class="rounded px-2 py-0.5 font-medium text-amber-800 underline-offset-2 hover:underline"
+          :class="TOUCH_MIN_HEIGHT"
           @click="handleConfirm"
         >仍要同意（以工具结果为准）</button>
       </div>
@@ -648,11 +655,13 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+            :class="TOUCH_MIN_HEIGHT"
             @click="loadDisk"
           >重新校验</button>
           <button
             type="button"
             class="rounded px-2 py-0.5 font-medium text-amber-800 underline-offset-2 hover:underline"
+            :class="TOUCH_MIN_HEIGHT"
             @click="handleConfirm"
           >仍要同意（以工具结果为准）</button>
         </div>
@@ -717,11 +726,13 @@ const staleExplain = computed(() => {
         <button
           type="button"
           class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50"
+          :class="TOUCH_PRIMARY_BUTTON"
           @click="emit('reject')"
         >拒绝</button>
         <button
           type="button"
           class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+          :class="TOUCH_PRIMARY_BUTTON"
           :disabled="staleState !== 'idle' || deciding || loadingDisk || !canDirectConfirm"
           :title="canDirectConfirm ? undefined : '先处理人工草稿（或等待磁盘可读）才能同意'"
           @click="handleConfirm"

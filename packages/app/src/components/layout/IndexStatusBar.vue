@@ -121,11 +121,14 @@ function formatTime(iso: string) {
 <template>
   <!-- z-[46]：应用骨架层（与 ActivityBar 同级）。高于左右抽屉遮罩（z-40）——
        抽屉/内容面板蒙层不压状态栏；低于全屏弹窗与 toast（z-50） -->
+  <!-- 触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3、§4.5）：栏内目标占满 28px 栏高；
+       大纲名与运行状态点按看全文（通用提示组件长按显示），不再用原生悬停提示 -->
   <div
+    data-touch-tier="compact"
     class="z-[46] flex h-7 shrink-0 items-center gap-3 border-t border-gray-200 bg-gray-50 px-3 text-xs text-gray-600"
   >
     <!-- 左侧：项目层状态（索引 + 大纲） -->
-    <div class="flex min-w-0 items-center gap-3">
+    <div class="flex min-w-0 items-center gap-3 pointer-coarse:self-stretch pointer-coarse:items-stretch">
       <!-- 索引状态 -->
       <Tooltip
         :text="tooltipText"
@@ -134,7 +137,7 @@ function formatTime(iso: string) {
       >
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors"
+          class="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors pointer-coarse:h-full"
           :class="actionable ? 'cursor-pointer hover:bg-gray-200 hover:text-gray-900' : 'cursor-default'"
           :disabled="!actionable"
           @click="handleIndexClick"
@@ -147,30 +150,35 @@ function formatTime(iso: string) {
       <!-- 当前激活大纲（紧凑内联，无壳）：定位图标 名称 × -->
       <div
         v-if="activeOutlineName"
-        class="flex min-w-0 items-center gap-1 text-green-600"
+        class="flex min-w-0 items-center gap-1 text-green-600 pointer-coarse:items-stretch"
         title="当前写作大纲"
       >
-        <AppIcon name="map-pin" :size="12" class="shrink-0" />
-        <span class="truncate font-medium">{{ activeOutlineName }}</span>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-green-500 transition-colors hover:bg-green-200 hover:text-green-800"
-          title="关闭大纲"
-          @click="handleClearOutline"
-        >
-          <AppIcon name="x" :size="12" class="h-3 w-3" />
-        </button>
+        <AppIcon name="map-pin" :size="12" class="shrink-0 self-center" />
+        <Tooltip :text="activeOutlineName" preferred-placement="top" multiline trigger-class="min-w-0">
+          <span class="truncate font-medium">{{ activeOutlineName }}</span>
+        </Tooltip>
+        <Tooltip text="关闭大纲" preferred-placement="top">
+          <button
+            type="button"
+            aria-label="关闭大纲"
+            class="shrink-0 rounded text-green-500 transition-colors hover:bg-green-200 hover:text-green-800 pointer-coarse:p-2"
+            @click="handleClearOutline"
+          >
+            <AppIcon name="x" :size="12" class="h-3 w-3" />
+          </button>
+        </Tooltip>
       </div>
     </div>
 
     <!-- 右侧：会话层执行状态 -->
-    <div class="ml-auto flex items-center gap-2">
-      <span v-if="indexStore.errorMessage" class="text-red-500">{{ indexStore.errorMessage }}</span>
-      <span
-        class="truncate"
-        :class="runStatusClass"
-        :title="runStatus"
-      >{{ runStatus }}</span>
+    <div class="ml-auto flex min-w-0 items-center gap-2 pointer-coarse:self-stretch pointer-coarse:items-stretch">
+      <span v-if="indexStore.errorMessage" class="self-center text-red-500">{{ indexStore.errorMessage }}</span>
+      <Tooltip :text="runStatus" preferred-placement="top" multiline trigger-class="min-w-0">
+        <span
+          class="truncate"
+          :class="runStatusClass"
+        >{{ runStatus }}</span>
+      </Tooltip>
     </div>
   </div>
 </template>

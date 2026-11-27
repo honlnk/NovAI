@@ -14,7 +14,8 @@ import { useComposerBridge } from '../../composables/useComposerBridge'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
 import AppIcon from '../ui/AppIcon.vue'
-import { TOUCH_PRIMARY_BUTTON } from '../ui/touch-target'
+import { TOUCH_PRIMARY_BUTTON, TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
+import Tooltip from '../ui/Tooltip.vue'
 import MessageItem from '../chat/MessageItem.vue'
 import PermissionPresetPicker from '../chat/PermissionPresetPicker.vue'
 import QueueDock from '../chat/QueueDock.vue'
@@ -851,7 +852,8 @@ defineExpose({ prefillDraft })
 <template>
   <section class="relative flex min-w-0 flex-1 flex-col">
     <!-- 头部 -->
-    <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+    <!-- 触屏下图标按钮放大到 44px，上下内边距收一收，头部不至于被撑高 -->
+    <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3 pointer-coarse:py-2">
       <div class="flex items-center gap-2">
         <button
           :aria-label="isSidebarOpen ? '收起侧边栏' : '展开侧边栏'"
@@ -866,25 +868,29 @@ defineExpose({ prefillDraft })
         <h1 class="text-base font-semibold text-gray-800">AI 对话</h1>
       </div>
       <div class="flex items-center gap-1">
-        <a
-          :href="REPO_URL"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub 仓库"
-          title="GitHub 仓库"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-        >
-          <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-          </svg>
-        </a>
-        <button
-          :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-          @click="emit('toggleContentPanel')"
-        >
-          <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
-        </button>
+        <Tooltip text="GitHub 仓库">
+          <a
+            :href="REPO_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 仓库"
+            :class="[TOUCH_ICON_BUTTON_20, 'text-gray-600 transition-colors hover:bg-gray-100']"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+            </svg>
+          </a>
+        </Tooltip>
+        <Tooltip :text="isContentPanelOpen ? '收起内容面板' : '展开内容面板'">
+          <button
+            :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
+            :class="TOUCH_ICON_BUTTON_20"
+            class="text-gray-600 transition-colors hover:bg-gray-100"
+            @click="emit('toggleContentPanel')"
+          >
+            <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
+          </button>
+        </Tooltip>
       </div>
     </header>
 
@@ -961,10 +967,13 @@ defineExpose({ prefillDraft })
         </div>
       </div>
 
-      <!-- 回到底部浮钮：退出跟随后出现；未跟随期间来过新内容时换文案提示 -->
+      <!-- 回到底部浮钮：退出跟随后出现；未跟随期间来过新内容时换文案提示。
+           浮钮本来就盖在消息上方（可滚动避开），触屏体检时不按「压到相邻目标」计 -->
       <button
         v-if="!isFollowing && chatStore.messages.length > 0"
+        data-audit-exempt
         class="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 shadow-md transition-colors hover:bg-gray-50"
+        :class="TOUCH_MIN_HEIGHT"
         @click="followAndScrollToBottom"
       >
         <AppIcon name="arrow-down" :size="14" class="h-3.5 w-3.5" />
@@ -977,7 +986,7 @@ defineExpose({ prefillDraft })
          计划阶段 2 的 360 宽体检发现）。窄屏下说明文字换行显示，文件名不被省略 -->
     <div
       v-if="chatStore.activeWriteConfirmation"
-      class="mx-auto mb-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600"
+      class="mx-auto mb-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 pointer-coarse:py-0"
     >
       <AppIcon name="file-text" :size="14" class="h-3.5 w-3.5 shrink-0 text-gray-400" />
       <span class="min-w-0 flex-1 truncate max-sm:whitespace-normal max-sm:break-words">
@@ -986,6 +995,7 @@ defineExpose({ prefillDraft })
       <button
         type="button"
         class="shrink-0 rounded-md bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700"
+        :class="TOUCH_MIN_HEIGHT"
         @click="emit('openConfirmReview')"
       >去审阅</button>
     </div>
@@ -1103,7 +1113,8 @@ defineExpose({ prefillDraft })
                   @select="handlePermissionPresetSelect"
                 />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
-                     × 忽略（同一批新增不再弹，之后有新章节会再提醒） -->
+                     × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
+                     提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3） -->
                 <Transition
                   enter-active-class="transition duration-300 ease-out"
                   enter-from-class="-translate-x-3 opacity-0"
@@ -1112,44 +1123,51 @@ defineExpose({ prefillDraft })
                   leave-from-class="translate-x-0 opacity-100"
                   leave-to-class="-translate-x-3 opacity-0"
                 >
-                  <button
+                  <div
                     v-if="isReminderVisible"
-                    type="button"
-                    class="flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100"
-                    title="距上次整理已新增多章；点击把整理任务模板落入输入框，可编辑后发送"
-                    @click="handleReminderApply"
+                    class="flex shrink-0 items-stretch rounded-lg border border-amber-300 bg-amber-50 text-amber-700 pointer-coarse:min-h-12"
                   >
-                    <AppIcon name="bell" :size="14" class="h-3.5 w-3.5" />
-                    <span>整理提醒</span>
+                    <button
+                      type="button"
+                      class="flex items-center gap-1.5 py-1.5 pl-2.5 text-xs font-medium transition-colors hover:bg-amber-100"
+                      title="距上次整理已新增多章；点击把整理任务模板落入输入框，可编辑后发送"
+                      @click="handleReminderApply"
+                    >
+                      <AppIcon name="bell" :size="14" class="h-3.5 w-3.5" />
+                      <span>整理提醒</span>
+                    </button>
                     <span
                       role="button"
                       aria-label="忽略本次提醒"
-                      class="ml-0.5 cursor-pointer rounded p-0.5 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700"
+                      class="flex cursor-pointer items-center justify-center rounded py-1.5 pl-0.5 pr-2 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700 pointer-coarse:px-4 pointer-coarse:py-0"
                       @click.stop="dismissReminder"
                     ><AppIcon name="x" :size="12" /></span>
-                  </button>
+                  </div>
                 </Transition>
               </div>
-              <button
-                v-if="isStopping"
-                class="shrink-0 rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
-                :class="TOUCH_PRIMARY_BUTTON"
-                title="正在停止…"
-                disabled
-              >
-                <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
-              </button>
-              <button
-                v-else-if="chatStore.isRunning"
-                class="shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                :class="TOUCH_PRIMARY_BUTTON"
-                title="停止运行"
-                @click="handleStop"
-              >
-                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
-                </svg>
-              </button>
+              <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
+              <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+                <button
+                  class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                  :class="TOUCH_PRIMARY_BUTTON"
+                  aria-label="正在停止…"
+                  disabled
+                >
+                  <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                </button>
+              </Tooltip>
+              <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
+                <button
+                  class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                  :class="TOUCH_PRIMARY_BUTTON"
+                  aria-label="停止运行"
+                  @click="handleStop"
+                >
+                  <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
+                  </svg>
+                </button>
+              </Tooltip>
               <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
                    等待提问期间输入区整体被提问接管，本就不可见 -->
               <button

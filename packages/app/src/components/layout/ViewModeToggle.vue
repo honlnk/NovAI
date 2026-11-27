@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Tooltip from '../ui/Tooltip.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_ICON_BUTTON_16 } from '../ui/touch-target'
 import type { DetailMode } from './detail-mode'
 
 /**
@@ -51,6 +52,7 @@ function ariaLabel(label: string): string {
         :aria-label="ariaLabel(mode.label)"
         :class="[
           'flex items-center justify-center rounded-md p-1.5 transition-colors',
+          TOUCH_ICON_BUTTON_16,
           props.mode === mode.key
             ? 'bg-white text-gray-900 shadow-sm'
             : 'text-gray-500 hover:text-gray-700',
