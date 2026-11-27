@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import type { AskUserQuestionRequestView, FileChangeConfirmationView } from '@novai/core/services/types'
@@ -66,12 +67,12 @@ function mountRename() {
   })
 }
 
-function classesOf(wrapper: ReturnType<typeof mountQuestion>, selector: string): string[] {
+function classesOf(wrapper: VueWrapper, selector: string): string[] {
   return wrapper.find(selector).classes()
 }
 
 /** 面板限高 60dvh + 纵向排列 + 溢出裁切；内滚区可收缩、内部滚动、带滚动约束 */
-function expectTakeoverFrame(wrapper: ReturnType<typeof mountQuestion>) {
+function expectTakeoverFrame(wrapper: VueWrapper) {
   const panel = classesOf(wrapper, '.chat-input-card')
   for (const name of TAKEOVER_PANEL_CLASS.split(' ')) {
     expect(panel).toContain(name)
