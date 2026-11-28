@@ -123,6 +123,7 @@ function formatTime(iso: string) {
        抽屉/内容面板蒙层不压状态栏；低于全屏弹窗与 toast（z-50） -->
   <!-- 触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3、§4.5）：栏内目标占满 28px 栏高；
        大纲名与运行状态点按看全文（通用提示组件长按显示），不再用原生悬停提示 -->
+  <!-- 栏内文案一律单行截断（放不下时省略）：320 宽下文案折成两行会高出定高的栏，把文档撑高 -->
   <!-- 外层负责占位与安全区（移动端 UI 适配计划 §6.2）：底部横条与左右刘海垫成内边距，背景色铺满；
        28px 的栏本身是内层那一行，内容位置不随安全区变化。触屏紧凑档的标记挂在外层，里面的目标照样按 24 档量 -->
   <div
@@ -137,16 +138,17 @@ function formatTime(iso: string) {
         :text="tooltipText"
         preferred-placement="top"
         multiline
+        trigger-class="min-w-0"
       >
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors pointer-coarse:h-full"
+          class="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors pointer-coarse:h-full"
           :class="actionable ? 'cursor-pointer hover:bg-gray-200 hover:text-gray-900' : 'cursor-default'"
           :disabled="!actionable"
           @click="handleIndexClick"
         >
           <span :class="['h-2 w-2 rounded-full', dotClass]" />
-          <span>{{ indexLabel }}</span>
+          <span class="truncate">{{ indexLabel }}</span>
         </button>
       </Tooltip>
 
@@ -175,7 +177,7 @@ function formatTime(iso: string) {
 
     <!-- 右侧：会话层执行状态 -->
     <div class="ml-auto flex min-w-0 items-center gap-2 pointer-coarse:self-stretch pointer-coarse:items-stretch">
-      <span v-if="indexStore.errorMessage" class="self-center text-red-500">{{ indexStore.errorMessage }}</span>
+      <span v-if="indexStore.errorMessage" class="min-w-0 truncate self-center text-red-500">{{ indexStore.errorMessage }}</span>
       <Tooltip :text="runStatus" preferred-placement="top" multiline trigger-class="min-w-0">
         <span
           class="truncate"
