@@ -45,7 +45,11 @@ function handleResize(width: number) {
     :class="[
       'relative flex shrink-0 flex-col border-l border-gray-200 bg-white',
       isResizing ? '' : 'transition-all duration-200',
-      'max-xl:fixed max-xl:top-0 max-xl:bottom-[calc(1.75rem+env(safe-area-inset-bottom))] max-xl:right-0 max-xl:z-50 max-xl:max-w-full',
+      'max-xl:fixed max-xl:top-0 max-xl:bottom-[calc(1.75rem+env(safe-area-inset-bottom))] max-xl:right-0 max-xl:z-50',
+      // 抽屉最宽留出左侧工具栏（3.5rem 加左侧安全区，与分类抽屉的左缘对齐）：面板宽度是持久化的
+      // 桌面设置（240–720），360 宽的屏幕上默认的 320 会盖住工具栏右侧 16px，把较长的文字标签切掉一截
+      //（移动端 UI 适配计划阶段 5 实测发现）
+      'max-xl:max-w-[calc(100%-3.5rem-env(safe-area-inset-left))]',
       // 抽屉模式下的安全区（移动端 UI 适配计划 §6.2）：顶部（刘海、状态栏）与右侧（横屏刘海）垫成内边距
       'max-xl:pt-[env(safe-area-inset-top)] max-xl:pr-[env(safe-area-inset-right)]',
       isOpen ? '' : 'w-0 overflow-hidden',
