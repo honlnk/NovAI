@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CONTENT_PANEL_DRAWER_QUERY,
   panelCloseTarget,
   resolveWorkspacePanel,
+  shouldDismissContentPanelForCategoryPick,
   type WorkspacePanelInput,
 } from './workspace-panel'
 
@@ -206,5 +208,21 @@ describe('panelCloseTarget 关闭收敛目标', () => {
 
   it('写入确认面板关闭只藏确认视图（§8）：不动文件/计划偏好', () => {
     expect(panelCloseTarget('write-confirm')).toBe('write-confirm')
+  })
+})
+
+describe('shouldDismissContentPanelForCategoryPick 工具栏选分类前内容抽屉让位（移动端 UI 适配计划阶段 5 补修）', () => {
+  it('内容面板以抽屉形式盖在页面上：选分类前先收起', () => {
+    expect(shouldDismissContentPanelForCategoryPick({ visible: true }, true)).toBe(true)
+  })
+
+  it('面板本就收起、或并排布局（桌面）下面板不挡分类抽屉：不动', () => {
+    expect(shouldDismissContentPanelForCategoryPick({ visible: false }, true)).toBe(false)
+    expect(shouldDismissContentPanelForCategoryPick({ visible: true }, false)).toBe(false)
+    expect(shouldDismissContentPanelForCategoryPick({ visible: false }, false)).toBe(false)
+  })
+
+  it('抽屉断点与内容面板的并排断点一致（80rem，窄于它走抽屉）', () => {
+    expect(CONTENT_PANEL_DRAWER_QUERY).toBe('(width < 80rem)')
   })
 })

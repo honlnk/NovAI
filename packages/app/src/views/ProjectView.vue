@@ -70,7 +70,12 @@ import { resolveProjectEntryOutcome } from '../utils/project-load-progress'
 import type { ProjectEntryOutcome } from '../utils/project-load-progress'
 import type { ChangedFileView, ForeshadowingStatusView, PlanStatusView, RhythmStatusView } from '@novai/core/services/types'
 import { pickDirectoryChildren } from '../utils/file-tree'
-import { panelCloseTarget, resolveWorkspacePanel } from '../utils/workspace-panel'
+import {
+  CONTENT_PANEL_DRAWER_QUERY,
+  panelCloseTarget,
+  resolveWorkspacePanel,
+  shouldDismissContentPanelForCategoryPick,
+} from '../utils/workspace-panel'
 import { useForeshadowingStore } from '../stores/foreshadowing'
 import { useRhythmStore } from '../stores/rhythm'
 import { useTimelineStore } from '../stores/timeline'
@@ -1713,6 +1718,20 @@ function selectCategory(category: Category) {
   }, 220)
 }
 
+/**
+ * 工具栏选分类。内容面板正以抽屉形式盖在页面上时（窄于 xl）先让它收起——抽屉的层级比分类
+ * 抽屉高、范围又把它盖住，不让开的话分类抽屉开在它底下，看上去就是点了没反应
+ * （规则见 workspace-panel 的 shouldDismissContentPanelForCategoryPick）。走面板自己的关闭入口：
+ * 只收起可见性，待写内容照常收口。并排模式（桌面）下面板不挡分类，照旧不动
+ */
+function handleSelectCategoryFromToolbar(category: Category) {
+  const isDrawerLayout = window.matchMedia(CONTENT_PANEL_DRAWER_QUERY).matches
+  if (shouldDismissContentPanelForCategoryPick(workspacePanel.value, isDrawerLayout)) {
+    handleCloseContentPanel()
+  }
+  selectCategory(category)
+}
+
 function toggleSidebar() {
   isCategoryOpen.value = !isCategoryOpen.value
 }
@@ -1756,10 +1775,10 @@ function handleGoToSettings() {
         />
       </Transition>
 
-      <!-- Activity Bar（最左竖条） -->
+      <!-- Activity Bar（最左竖条）。选分类走 handleSelectCategoryFromToolbar：内容面板抽屉盖着时先让它收起 -->
       <ActivityBar
         :active-category="activeCategory"
-        @select="selectCategory"
+        @select="handleSelectCategoryFromToolbar"
         @open-settings="handleOpenSettings"
         @back-to-home="handleBackToHome"
         @proofread="handleNotImplemented('校对')"
