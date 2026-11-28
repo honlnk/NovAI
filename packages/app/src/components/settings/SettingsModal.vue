@@ -16,6 +16,7 @@ import type { SearchSettingsForm } from '../../utils/search-settings'
 import AppIcon from '../ui/AppIcon.vue'
 import Tooltip from '../ui/Tooltip.vue'
 import { TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
+import { revealActiveTab } from './settings-tab-scroll'
 
 const props = defineProps<{
   projectId: string
@@ -47,6 +48,9 @@ const TAB_STORAGE_KEY = 'novai:settings-tab'
 const AUTO_SAVE_DEBOUNCE_MS = 600
 
 const activeTab = ref<SettingsTab>(props.initialTab ?? restoreTab())
+
+/** 页签条（窄屏下横向排开、可横滑）；切页签与打开弹窗时把当前页签滚进可见范围 */
+const tabBar = ref<HTMLElement | null>(null)
 
 // 表单状态（reactive 引用直接传给面板，字段修改经 watch 触发自动保存）
 const llmForm = reactive({
@@ -127,6 +131,8 @@ let pendingPatch: ProjectConfigPatch | null = null
  */
 onMounted(async () => {
   isInitializing = true
+  // 带着上次记住的（或外部指定的）靠后页签打开：页签条先滚到它可见（移动端 UI 适配计划 §5.3）
+  revealActiveTab(tabBar.value)
   await settingsStore.loadSettings(props.projectId)
 
   const config = settingsStore.config
@@ -216,6 +222,9 @@ watch(activeTab, (tab) => {
     // localStorage 不可用（隐私模式等）时静默降级，仅影响 tab 记忆
   }
 })
+
+// DOM 更新后再量（flush: 'post'）：当前页签的标记已经落到新页签上
+watch(activeTab, () => revealActiveTab(tabBar.value), { flush: 'post' })
 
 /**
  * 要素管理员表单 → 配置覆盖块。开关关闭或模型覆盖残缺（地址/模型未填全）→ 该项不写入
@@ -413,8 +422,7 @@ function restoreTab(): SettingsTab {
 <template>
   <BaseModal
     :is-open="true"
-    backdrop-class="bg-black/50 px-3"
-    content-class="flex h-[min(88vh,44rem)] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+    content-class="flex h-[min(88dvh,44rem)] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
     aria-labelledby="settings-title"
     @close="handleClose"
   >
@@ -424,6 +432,7 @@ function restoreTab(): SettingsTab {
       <Tooltip text="关闭">
         <button
           type="button"
+          aria-label="关闭"
           :class="[TOUCH_ICON_BUTTON_20, 'cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
           @click="handleClose"
         >
@@ -434,8 +443,11 @@ function restoreTab(): SettingsTab {
 
     <!-- 主体：左侧竖排导航 + 右侧滚动内容 -->
     <div class="flex min-h-0 flex-1 flex-col md:flex-row">
+      <!-- 窄屏：横向页签条，超出屏宽可横滑，切页签时自动滚到当前页签（移动端 UI 适配计划 §5.3）；
+           触屏下页签行高 44px（TOUCH_MIN_HEIGHT）。宽屏：左侧竖排 -->
       <nav
-        class="flex shrink-0 gap-1 overflow-x-auto border-b border-gray-200 bg-gray-50 p-2 md:w-44 md:flex-col md:border-r md:border-b-0"
+        ref="tabBar"
+        class="flex shrink-0 gap-1 overflow-x-auto overscroll-contain border-b border-gray-200 bg-gray-50 p-2 md:w-44 md:flex-col md:border-r md:border-b-0"
         aria-label="设置分类"
       >
         <button
@@ -449,14 +461,14 @@ function restoreTab(): SettingsTab {
               ? 'bg-white text-gray-900 shadow-sm'
               : 'text-gray-500 hover:bg-white hover:text-gray-800',
           ]"
+          :aria-current="activeTab === tab.key ? 'true' : undefined"
           @click="activeTab = tab.key"
-
         >
           {{ tab.label }}
         </button>
       </nav>
 
-      <div class="min-h-0 flex-1 overflow-y-auto p-5">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
         <LlmSettingsPanel v-if="activeTab === 'llm'" :form="llmForm" />
         <EmbeddingSettingsPanel v-else-if="activeTab === 'embedding'" :form="embeddingForm" />
         <RerankSettingsPanel
