@@ -108,16 +108,23 @@ const emit = defineEmits<{
   <aside
     :class="[
       'flex shrink-0 flex-col bg-[#171717] text-gray-100 transition-all duration-200',
-      // 高度对齐右侧内容面板抽屉（ContentPanel top-0 bottom-7）：底部让出 28px 状态栏
-      // z-[45]：高于遮罩(40)、低于 ActivityBar(46)——收起滑过时从工具栏下方经过
-      'max-lg:fixed max-lg:top-0 max-lg:bottom-7 max-lg:left-[56px] max-lg:z-[45]',
+      // 高度对齐右侧内容面板抽屉（ContentPanel top-0 bottom-7）：底部让出 28px 状态栏加底部安全区
+      // z-[45]：高于遮罩(40)、低于 ActivityBar(46)——收起滑过时从工具栏下方经过。
+      // 锚点是竖条右沿：56px 加左侧安全区，与 ActivityBar 的宽度同一个式子
+      'max-lg:fixed max-lg:top-0 max-lg:bottom-[calc(1.75rem+env(safe-area-inset-bottom))] max-lg:left-[calc(3.5rem+env(safe-area-inset-left))] max-lg:z-[45]',
+      // 抽屉模式下的安全区（移动端 UI 适配计划 §6.2）：顶部（刘海、状态栏）与右侧（横屏刘海）垫成内边距，背景色铺满
+      'max-lg:pt-[env(safe-area-inset-top)] max-lg:pr-[env(safe-area-inset-right)]',
       // 宽度折叠只属于桌面端；移动端不折叠（否则桌面收起态泄漏到移动端：汉堡打开一个 0 宽的空抽屉），
       // 可见性由 translate 控制。移动端抽屉从竖条右侧一直延伸到屏幕右缘（移动端 UI 适配计划 §4.6）：
-      // 不到 640px 宽时取「视口宽 − 56px」（360 宽时 304px），640px 起回到 256px。百分比按视口算（fixed 定位）
-      isOpen ? 'w-64 max-sm:w-[calc(100%-56px)]' : 'w-0 overflow-hidden max-lg:w-64 max-sm:w-[calc(100%-56px)]',
-      // 收起位移必须超过自身宽度：面板锚在 left-[56px]，只移 -100% 会在屏幕
-      // 左缘留下 56px 宽的残条，恰好盖住 ActivityBar
-      isMobileOpen ? 'max-lg:translate-x-0' : 'max-lg:translate-x-[calc(-100%_-_56px)]',
+      // 不到 640px 宽时取「视口宽 − 竖条宽度」（360 宽、无安全区时 304px），640px 起回到 256px。百分比按视口算（fixed 定位）
+      isOpen
+        ? 'w-64 max-sm:w-[calc(100%-3.5rem-env(safe-area-inset-left))]'
+        : 'w-0 overflow-hidden max-lg:w-64 max-sm:w-[calc(100%-3.5rem-env(safe-area-inset-left))]',
+      // 收起位移必须超过「自身宽度 + 竖条宽度」：面板锚在竖条右沿，只移 -100% 会在屏幕
+      // 左缘留下竖条宽的残条，恰好盖住 ActivityBar
+      isMobileOpen
+        ? 'max-lg:translate-x-0'
+        : 'max-lg:translate-x-[calc(-100%_-_3.5rem_-_env(safe-area-inset-left))]',
     ]"
   >
     <!-- 按分类切换内容：移动端「关旧开新」的动画由抽屉本体承担

@@ -77,7 +77,7 @@ function isDirExpanded(path: string) {
       <slot name="mobile-close" />
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 本章相关伏笔：选中章节后实时反查（frontmatter），不写入章节文件 -->
       <div v-if="relatedForeshadowing.length" class="mb-2 rounded-md bg-white/5 px-2 py-2" data-testid="chapter-related-foreshadowing">
         <p class="px-1 pb-1 text-xs font-medium text-gray-500">本章相关伏笔</p>

@@ -38,14 +38,16 @@ function handleResize(width: number) {
     @click="emit('close')"
   />
 
-  <!-- 内容面板（桌面实际占位可收起，窄屏右侧抽屉；bottom-7 让开底部状态栏）。
+  <!-- 内容面板（桌面实际占位可收起，窄屏右侧抽屉；底部让开状态栏加底部安全区）。
        并排断点为 xl（1280）：1024–1279 若继续并排，聊天主栏会被 240–720px 的
        面板挤到不足 60px（阶段5 视口矩阵确认），故该区间与移动端同样走右侧抽屉。 -->
   <aside
     :class="[
       'relative flex shrink-0 flex-col border-l border-gray-200 bg-white',
       isResizing ? '' : 'transition-all duration-200',
-      'max-xl:fixed max-xl:top-0 max-xl:bottom-7 max-xl:right-0 max-xl:z-50 max-xl:max-w-full',
+      'max-xl:fixed max-xl:top-0 max-xl:bottom-[calc(1.75rem+env(safe-area-inset-bottom))] max-xl:right-0 max-xl:z-50 max-xl:max-w-full',
+      // 抽屉模式下的安全区（移动端 UI 适配计划 §6.2）：顶部（刘海、状态栏）与右侧（横屏刘海）垫成内边距
+      'max-xl:pt-[env(safe-area-inset-top)] max-xl:pr-[env(safe-area-inset-right)]',
       isOpen ? '' : 'w-0 overflow-hidden',
       isOpen ? 'max-xl:translate-x-0' : 'max-xl:translate-x-full',
     ]"

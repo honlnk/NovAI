@@ -29,7 +29,7 @@ const surfaceClass = computed(() => {
     props.variant === 'preview'
       ? warning ? 'border-amber-200 bg-amber-50 p-4' : 'border-gray-200 bg-gray-50 p-4'
       : warning ? 'border-amber-200 bg-white p-2' : 'border-gray-200 bg-white p-2',
-    scroll ? 'overflow-y-auto' : '',
+    scroll ? 'overflow-y-auto overscroll-contain' : '',
   ]
 })
 

@@ -309,7 +309,7 @@ function closeImportDialog() {
       </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 首载提示；已有列表时刷新保留列表（标题行图标转圈即可） -->
       <p v-if="isLoading && skills.length === 0 && broken.length === 0" class="px-2 py-2 text-xs text-gray-600">
         正在读取技能…

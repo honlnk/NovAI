@@ -123,10 +123,13 @@ function formatTime(iso: string) {
        抽屉/内容面板蒙层不压状态栏；低于全屏弹窗与 toast（z-50） -->
   <!-- 触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3、§4.5）：栏内目标占满 28px 栏高；
        大纲名与运行状态点按看全文（通用提示组件长按显示），不再用原生悬停提示 -->
+  <!-- 外层负责占位与安全区（移动端 UI 适配计划 §6.2）：底部横条与左右刘海垫成内边距，背景色铺满；
+       28px 的栏本身是内层那一行，内容位置不随安全区变化。触屏紧凑档的标记挂在外层，里面的目标照样按 24 档量 -->
   <div
     data-touch-tier="compact"
-    class="z-[46] flex h-7 shrink-0 items-center gap-3 border-t border-gray-200 bg-gray-50 px-3 text-xs text-gray-600"
+    class="z-[46] shrink-0 border-t border-gray-200 bg-gray-50 pb-[env(safe-area-inset-bottom)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[env(safe-area-inset-right)]"
   >
+  <div class="flex h-7 items-center gap-3 pr-3 text-xs text-gray-600">
     <!-- 左侧：项目层状态（索引 + 大纲） -->
     <div class="flex min-w-0 items-center gap-3 pointer-coarse:self-stretch pointer-coarse:items-stretch">
       <!-- 索引状态 -->
@@ -180,5 +183,6 @@ function formatTime(iso: string) {
         >{{ runStatus }}</span>
       </Tooltip>
     </div>
+  </div>
   </div>
 </template>

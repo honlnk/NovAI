@@ -67,7 +67,7 @@ function isExpanded(key: string) {
       <slot name="mobile-close" />
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 6 个分组始终展示（这是固定的分类结构，不因内容为空而隐藏） -->
       <div class="space-y-0.5">
         <div v-for="category in ELEMENT_CATEGORIES" :key="category.key">

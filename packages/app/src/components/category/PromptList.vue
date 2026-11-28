@@ -65,7 +65,7 @@ function isOutlineActive(path: string): boolean {
       <slot name="mobile-close" />
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 系统提示词 -->
       <div class="mb-2">
         <p class="px-2 py-1 text-xs font-medium uppercase tracking-wide text-gray-500">系统提示词</p>

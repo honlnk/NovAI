@@ -52,7 +52,7 @@ function statusLabel(status: RhythmCardSummaryView['status']): string {
       </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 入口摘要 -->
       <button
         class="mb-2 flex w-full flex-col gap-1 rounded-md bg-white/5 px-3 py-3 text-left transition-colors hover:bg-white/10"

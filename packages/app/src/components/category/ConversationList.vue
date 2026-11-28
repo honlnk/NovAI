@@ -251,7 +251,7 @@ function formatRelativeTime(iso: string): string {
       </button>
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 空状态（区分无对话 / 筛选无结果 / 归档区为空） -->
       <div v-if="filteredSessions.length === 0" class="px-2 py-8 text-center">
         <AppIcon name="message-circle-more" :size="40" class="mx-auto mb-3 h-10 w-10 text-gray-600" />

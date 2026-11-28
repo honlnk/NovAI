@@ -104,7 +104,7 @@ function isSkipped(folderName: string): boolean {
       </p>
 
       <!-- 候选列表：勾选 + 同名已存在不可选 -->
-      <div class="min-h-0 flex-1 overflow-y-auto px-2" data-testid="skill-import-candidates">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2" data-testid="skill-import-candidates">
         <label
           v-for="candidate in candidates"
           :key="candidate.folderName"

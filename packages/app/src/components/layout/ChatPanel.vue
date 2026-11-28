@@ -850,7 +850,11 @@ defineExpose({ prefillDraft })
 </script>
 
 <template>
-  <section class="relative flex min-w-0 flex-1 flex-col">
+  <!-- 安全区（移动端 UI 适配计划 §6.2）：顶部与右侧（刘海机全屏或横屏时）垫成内边距，
+       头部与消息右缘不上到刘海下面；左侧由工具栏自己让开。安全区为 0 时无变化 -->
+  <section
+    class="relative flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]"
+  >
     <!-- 头部 -->
     <!-- 触屏下图标按钮放大到 44px，上下内边距收一收，头部不至于被撑高 -->
     <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3 pointer-coarse:py-2">
@@ -907,7 +911,7 @@ defineExpose({ prefillDraft })
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div
         ref="messagesContainer"
-        class="flex-1 overflow-y-auto"
+        class="flex-1 overflow-y-auto overscroll-contain"
         @scroll="handleMessagesScroll"
       >
         <div class="mx-auto max-w-3xl px-4 py-6">

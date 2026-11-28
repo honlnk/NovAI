@@ -65,7 +65,8 @@ const actionItems: { key: 'proofread' | 'organize' | 'version' | 'element-manage
 
 /**
  * 按钮通用样式。触屏下（移动端 UI 适配计划 §4.4）图标在上、文字在下：按钮 48px 高、与竖条同宽
- * （竖条 56px 含 1px 分隔线，按钮实占 55px），文字 12px；桌面保持纯图标加悬停提示。标签只取现有文案。
+ * （竖条 56px 含 1px 分隔线，按钮实占 55px；有左侧安全区时竖条加宽，按钮宽度不变），文字 12px；
+ * 桌面保持纯图标加悬停提示。标签只取现有文案。
  * 包着按钮的提示组件外壳默认按内容收缩，统一传 w-full 让按钮撑满竖条宽度。
  */
 const BUTTON_BASE =
@@ -131,11 +132,19 @@ onBeforeUnmount(() => {
        不用 justify-between（负剩余空间下起点侧溢出不可达），动作组用 mt-auto：
        规范规定 auto margin 在剩余空间为负时按 0 处理，空间充裕时动作组贴底
        （视觉同 justify-between），溢出时与分类组合拢、区内滚动。 -->
-  <nav class="z-[46] flex w-14 shrink-0 flex-col border-r border-white/10 bg-[#171717] py-2">
+  <!-- 安全区（移动端 UI 适配计划 §6.2）：刘海机横屏时左侧垫成内边距，竖条相应加宽——只加内边距会把
+       按钮挤扁；分类抽屉的锚点与宽度按同一个式子算（见 CategoryPanel）。顶部内边距取「原有留白与安全区的
+       较大值」。普通浏览器标签页里安全区是 0，竖条仍是 56px -->
+  <nav
+    class="z-[46] flex w-[calc(3.5rem+env(safe-area-inset-left))] shrink-0 flex-col border-r border-white/10 bg-[#171717] pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 pl-[env(safe-area-inset-left)]"
+  >
     <!-- 中部滚动区：外包 relative 壳挂发光提示层——提示层不能放进滚动容器，
          否则 absolute bottom-0 会锚到内容末端、随内容一起滚走 -->
     <div class="relative flex min-h-0 flex-1 flex-col">
-      <div ref="scrollArea" class="flex min-h-0 flex-1 flex-col items-center overflow-y-auto">
+      <div
+        ref="scrollArea"
+        class="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain"
+      >
         <!-- 顶部分类图标 -->
         <div class="flex w-full shrink-0 flex-col items-center gap-1">
           <Tooltip
