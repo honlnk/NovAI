@@ -63,14 +63,26 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
+/** 菜单打开期间视口或可视区变了（软键盘收起 / 弹出、转屏）就重量。手机上点按钮本身会让软键盘收起：
+ *  开菜单那一刻量到的是键盘弹出时的余量，不重量的话键盘收起后菜单仍按矮视口限高，整张放得下也要滚动 */
+function remeasureMenu() {
+  if (isOpen.value) {
+    menuMaxHeight.value = pickerMenuMaxHeight(menuRef.value)
+  }
+}
+
 onMounted(() => {
   document.addEventListener('pointerdown', handlePointerDown)
   document.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', remeasureMenu)
+  window.visualViewport?.addEventListener('resize', remeasureMenu)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handlePointerDown)
   document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', remeasureMenu)
+  window.visualViewport?.removeEventListener('resize', remeasureMenu)
 })
 </script>
 
