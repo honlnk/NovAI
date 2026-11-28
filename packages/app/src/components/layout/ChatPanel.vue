@@ -10,6 +10,7 @@ import {
   shouldConfirmPopupOnEnter,
 } from '../../composables/keyboard'
 import { useInlineCompletion } from '../../composables/useInlineCompletion'
+import { useChatFollow } from '../../composables/useChatFollow'
 import { useComposerBridge } from '../../composables/useComposerBridge'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
@@ -278,41 +279,10 @@ const inlineSuggestion = computed(
   () => bareSlashCommandHint(draft.value) || (isCompletionVisible.value ? completionSuggestion.value : ''),
 )
 
-// 自动滚动到底部
-async function scrollToBottom() {
-  await nextTick()
-  if (messagesContainer.value) {
-    messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
-  }
-}
-
-// ===== 跟随语义（借鉴 duet 的严格贴底判定）：仅当用户停留在底部时才自动吸底 =====
-/** 是否跟随：上翻读历史即退出跟随，此后运行期新输出不再拽人 */
-const isFollowing = ref(true)
-/** 未跟随期间是否有新内容到达底部（驱动浮钮「有新内容」文案） */
-const hasNewBelow = ref(false)
-
-/**
- * 依真实滚动位置刷新跟随状态；回到底部时顺带清掉「有新内容」标记。
- * 跟随判定必须完全贴底（distance <= 0），上翻任意 1px 即退出——阈值式判定
- * （距底 N px 内算跟随）会在流式贴底与用户小幅上翻之间制造拉扯带，上翻被
- * 下一次自动吸底覆盖，表现为抖动（duet 的实践经验）。
- * distance < 0 的情况：内容不足一页、未出现滚动条，同样视为贴底。
- */
-function updateFollowState(container: HTMLDivElement) {
-  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 0
-  isFollowing.value = atBottom
-  if (atBottom) {
-    hasNewBelow.value = false
-  }
-}
-
-/** 用户主动表达「要看最新」时（发送/切会话/点浮钮）恢复跟随并吸底 */
-function followAndScrollToBottom() {
-  isFollowing.value = true
-  hasNewBelow.value = false
-  void scrollToBottom()
-}
+// ===== 跟随语义：仅当用户停留在底部时才自动吸底；上翻读历史即退出跟随，此后新输出不再拽人。
+// 贴底判定的容差、挂载后回到底部都收在 useChatFollow =====
+const { isFollowing, hasNewBelow, syncFollowState, scrollToBottom, followAndScrollToBottom } =
+  useChatFollow(messagesContainer)
 
 // ===== 历史翻页（借鉴 dsh：滚动到顶自动加载 + 位置锚定） =====
 /** 距顶多少 px 内触发向前翻页 */
@@ -331,7 +301,7 @@ const isPrepending = ref(false)
 async function handleMessagesScroll() {
   const container = messagesContainer.value
   if (!container) return
-  updateFollowState(container)
+  syncFollowState()
   if (container.scrollTop >= OLDER_LOAD_THRESHOLD_PX) return
   if (!chatStore.hasMoreHistory || chatStore.loadingOlder || isPrepending.value) return
 
