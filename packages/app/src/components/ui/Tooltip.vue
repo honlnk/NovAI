@@ -189,7 +189,19 @@ function handleTouchMove(event: TouchEvent) {
   ) {
     touchHeld = false
     clearHoldTimer()
+    // 提示已经长按出来了：挪走等同松手。随后的松手事件不再处理，这里不排收起的话提示会一直挂着
+    if (touchShown) keepTooltipThenHide()
   }
+}
+
+/** 长按出过提示后手指离开（松手，或出提示后挪走）：提示保留一小段时间再收起 */
+function keepTooltipThenHide() {
+  clearKeepTimer()
+  keepTimer = setTimeout(() => {
+    keepTimer = null
+    touchShown = false
+    isVisible.value = false
+  }, TOUCH_KEEP_MS)
 }
 
 function handleTouchEnd() {
@@ -198,11 +210,7 @@ function handleTouchEnd() {
   touchHeld = false
   clearHoldTimer()
   if (!touchShown) return
-  keepTimer = setTimeout(() => {
-    keepTimer = null
-    touchShown = false
-    isVisible.value = false
-  }, TOUCH_KEEP_MS)
+  keepTooltipThenHide()
 }
 
 function handleTouchCancel() {

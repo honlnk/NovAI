@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * 通用提示组件的触屏长按（移动端 UI 适配计划 §4.2）：按住满 400ms 显示、松手后保留 1 秒；
- * 没按满就松手是普通点按，不显示；手指挪动（滚动）长按作废；长按出提示后松手不触发包裹按钮的动作；
+ * 没按满就松手是普通点按，不显示；手指挪动（滚动）长按作废，出提示之后才挪走的按松手处理；长按出提示后松手不触发包裹按钮的动作；
  * 点按带来的兼容悬停、聚焦事件不当真。鼠标悬停与键盘聚焦的行为不变。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,6 +140,24 @@ describe('Tooltip 触屏长按', () => {
     touchMove(wrapper, 100 + SLOP_PX - 1, 100)
     await vi.advanceTimersByTimeAsync(HOLD_MS / 2)
     expect(tooltipEl()).not.toBeNull()
+  })
+
+  it('长按出提示后手指挪走（按着不放去滚动）：提示同样保留 1 秒再消失，不会一直挂着', async () => {
+    const wrapper = mountTooltip()
+    touchStart(wrapper)
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(tooltipText()).toBe('提示文字')
+    touchMove(wrapper, 100 + SLOP_PX + 1, 100 + 4)
+    touchEnd(wrapper)
+    await vi.advanceTimersByTimeAsync(KEEP_MS - 10)
+    expect(tooltipEl()).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(10)
+    await nextTick()
+    expect(tooltipEl()).toBeNull()
+
+    // 收起之后包裹按钮的点按照常生效（拦点按的标记已清掉）
+    wrapper.find('.trigger').trigger('click')
+    expect(onClick).toHaveBeenCalledTimes(1)
   })
 
   it('系统打断触摸（touchcancel）：提示立即收起', async () => {
