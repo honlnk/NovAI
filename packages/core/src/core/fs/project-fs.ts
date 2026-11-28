@@ -1,4 +1,14 @@
 import { createDefaultConfig, createDefaultManifest, DEFAULT_CONFIG, DEFAULT_ELEMENT_SCHEMA, DEFAULT_OUTLINE_TEMPLATE, DEFAULT_SYSTEM_PROMPT, isElementManagerPermissionPreset, isForeshadowingStatusMode, isModelProtocol, isPermissionPreset, isReasoningEffort, isSearchProvider } from '../project/defaults'
+import {
+  cloneTree,
+  dropCachedProjectHandle,
+  getCachedDirectoryHandle,
+  getCachedFileHandle,
+  recordProjectRemoval,
+  recordProjectWrite,
+  rescanProjectTree,
+  scanProjectTree,
+} from './project-tree-cache'
 
 import type {
   ProjectInspection,
@@ -12,7 +22,6 @@ import type {
 } from '../../types/project'
 
 const TEXT_FILE_EXTENSIONS = ['.md', '.json', '.txt']
-const ROOT_DIRECTORY_ORDER = ['chapters', 'elements', 'prompts', 'plans', '.novel']
 const REQUIRED_DIRECTORY_PATHS = [
   'chapters',
   'elements',
@@ -312,7 +321,7 @@ export async function loadProjectFromHandle(
   structure.step('novel.config.json')
   const manifest = await readJson<ProjectManifest>(rootHandle, '.novel/manifest.json')
   structure.step('.novel/manifest.json')
-  const tree = await scanDirectory(rootHandle, '', onProgress)
+  const tree = cloneTree(await scanProjectTree(rootHandle, onProgress))
 
   return {
     id: manifest.projectId,
@@ -360,15 +369,14 @@ async function migrateScenesToOutlines(rootHandle: FileSystemDirectoryHandle): P
  * 读取项目中的单个文本文件，并补充格式与更新时间信息，方便页面直接预览。
  */
 export async function readProjectFile(snapshot: ProjectSnapshot, path: string): Promise<ProjectFileContent> {
-  const fileHandle = await resolveFileHandle(snapshot.handle, path)
-  const file = await fileHandle.getFile()
+  const file = await openFile(snapshot.handle, path)
   const content = await file.text()
 
   return {
     path,
-    name: fileHandle.name,
+    name: file.name,
     content,
-    format: inferFormat(fileHandle.name),
+    format: inferFormat(file.name),
     updatedAt: new Date(file.lastModified).toISOString(),
   }
 }
@@ -376,9 +384,15 @@ export async function readProjectFile(snapshot: ProjectSnapshot, path: string): 
 /**
  * 重新扫描当前项目目录，返回最新文件树。
  * 适合在保存章节、修复目录后刷新测试页列表。
+ *
+ * 快存储上每次都读磁盘。慢存储（如安卓上经系统「选择文件夹」选中的真实目录）上留用打开
+ * 项目时的树，应用自己的改动只补扫受影响的目录；要确认外部改动时传 `fresh`。
  */
-export async function rescanProject(snapshot: ProjectSnapshot): Promise<TreeNode[]> {
-  return scanDirectory(snapshot.handle)
+export async function rescanProject(
+  snapshot: ProjectSnapshot,
+  options: { fresh?: boolean } = {},
+): Promise<TreeNode[]> {
+  return rescanProjectTree(snapshot.handle, options)
 }
 
 /**
@@ -402,11 +416,20 @@ export async function listFilesInDirectory(
 
   const paths: string[] = []
   const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
-  for await (const entry of directory.values()) {
-    if (entry.kind === 'file') {
-      paths.push(`${prefix}${entry.name}`)
+  try {
+    for await (const entry of directory.values()) {
+      if (entry.kind === 'file') {
+        paths.push(`${prefix}${entry.name}`)
+      }
     }
+  } catch (error) {
+    // 留用的目录句柄读不到目录了（外部删除）：丢弃它，下一次调用才会重新查找；这一次同样按「不存在」处理
+    if (!isNotFound(error) || !getCachedDirectoryHandle(rootHandle, dirPath)) {
+      throw error
+    }
+    dropCachedProjectHandle(rootHandle, dirPath)
   }
+
   return paths
 }
 
@@ -645,8 +668,7 @@ export async function readProjectTextFile(rootHandle: FileSystemDirectoryHandle,
 }
 
 export async function getProjectTextFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const fileHandle = await resolveFileHandle(rootHandle, path)
-  return fileHandle.getFile()
+  return openFile(rootHandle, path)
 }
 
 /**
@@ -772,74 +794,6 @@ function inferFormat(name: string): ProjectFileContent['format'] {
   return 'text'
 }
 
-async function scanDirectory(
-  rootHandle: FileSystemDirectoryHandle,
-  parentPath = '',
-  onProgress?: ProjectLoadReporter,
-  // 跨目录递归累加的计数，由最外层调用方传入同一个对象
-  tally: { files: number; directories: number } = { files: 0, directories: 0 },
-): Promise<TreeNode[]> {
-  const entries: TreeNode[] = []
-
-  for await (const entry of rootHandle.values()) {
-    const path = parentPath ? `${parentPath}/${entry.name}` : entry.name
-
-    if (isDirectoryHandle(entry)) {
-      tally.directories += 1
-      onProgress?.({ phase: 'scan', ...tally, currentPath: path })
-      entries.push({
-        name: entry.name,
-        path,
-        kind: 'directory',
-        // 文件树在这里一次性递归展开，测试页后面就只负责展示和选择。
-        children: await scanDirectory(entry, path, onProgress, tally),
-      })
-      continue
-    }
-
-    tally.files += 1
-    onProgress?.({ phase: 'scan', ...tally, currentPath: parentPath })
-    entries.push({
-      name: entry.name,
-      path,
-      kind: 'file',
-    })
-  }
-
-  return sortTree(entries)
-}
-
-function isDirectoryHandle(entry: FileSystemHandle): entry is FileSystemDirectoryHandle {
-  return entry.kind === 'directory'
-}
-
-function sortTree(entries: TreeNode[]) {
-  return entries.sort((left, right) => {
-    const leftRootOrder = ROOT_DIRECTORY_ORDER.indexOf(left.name)
-    const rightRootOrder = ROOT_DIRECTORY_ORDER.indexOf(right.name)
-
-    if (leftRootOrder !== -1 || rightRootOrder !== -1) {
-      if (leftRootOrder === -1) {
-        return 1
-      }
-
-      if (rightRootOrder === -1) {
-        return -1
-      }
-
-      if (leftRootOrder !== rightRootOrder) {
-        return leftRootOrder - rightRootOrder
-      }
-    }
-
-    if (left.kind !== right.kind) {
-      return left.kind === 'directory' ? -1 : 1
-    }
-
-    return left.name.localeCompare(right.name, 'zh-Hans-CN')
-  })
-}
-
 async function ensureDirectory(rootHandle: FileSystemDirectoryHandle, path: string) {
   const segments = path.split('/').filter(Boolean)
   let current = rootHandle
@@ -896,6 +850,7 @@ async function writeText(rootHandle: FileSystemDirectoryHandle, path: string, co
   const writable = await fileHandle.createWritable()
   await writable.write(content)
   await writable.close()
+  recordProjectWrite(rootHandle, path, fileHandle)
 }
 
 async function writeJson(rootHandle: FileSystemDirectoryHandle, path: string, value: unknown) {
@@ -908,9 +863,34 @@ async function readJson<T>(rootHandle: FileSystemDirectoryHandle, path: string):
 }
 
 async function readText(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const fileHandle = await resolveFileHandle(rootHandle, path)
-  const file = await fileHandle.getFile()
+  const file = await openFile(rootHandle, path)
   return file.text()
+}
+
+/**
+ * 打开文件。慢存储上直接用留用的句柄；留用的句柄已经读不到文件（外部删除后重建）时
+ * 丢弃它，照旧逐级查找。
+ */
+async function openFile(rootHandle: FileSystemDirectoryHandle, path: string): Promise<File> {
+  const fileHandle = await resolveFileHandle(rootHandle, path)
+
+  if (!getCachedFileHandle(rootHandle, path)) {
+    return fileHandle.getFile()
+  }
+
+  try {
+    return await fileHandle.getFile()
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error
+    }
+    dropCachedProjectHandle(rootHandle, path)
+    return (await resolveFileHandle(rootHandle, path)).getFile()
+  }
+}
+
+function isNotFound(error: unknown) {
+  return error instanceof DOMException && error.name === 'NotFoundError'
 }
 
 async function removeFile(rootHandle: FileSystemDirectoryHandle, path: string) {
@@ -923,6 +903,7 @@ async function removeFile(rootHandle: FileSystemDirectoryHandle, path: string) {
 
   const parentHandle = await resolveDirectoryHandle(rootHandle, segments.join('/'))
   await parentHandle.removeEntry(fileName)
+  recordProjectRemoval(rootHandle, path)
 }
 
 async function ensureFileHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
@@ -935,6 +916,19 @@ async function ensureFileHandle(rootHandle: FileSystemDirectoryHandle, path: str
 
   let current = rootHandle
 
+  // 慢存储上父目录的句柄留用着：直接用，省掉逐级查找；目录已被外部挪走时照旧逐级创建
+  const cachedParent = getCachedDirectoryHandle(rootHandle, segments.join('/'))
+  if (cachedParent) {
+    try {
+      return await cachedParent.getFileHandle(fileName, { create: true })
+    } catch (error) {
+      if (!isNotFound(error)) {
+        throw error
+      }
+      dropCachedProjectHandle(rootHandle, segments.join('/'))
+    }
+  }
+
   for (const segment of segments) {
     current = await current.getDirectoryHandle(segment, { create: true })
   }
@@ -943,6 +937,11 @@ async function ensureFileHandle(rootHandle: FileSystemDirectoryHandle, path: str
 }
 
 async function resolveFileHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
+  const cached = getCachedFileHandle(rootHandle, path)
+  if (cached) {
+    return cached
+  }
+
   const segments = path.split('/').filter(Boolean)
   const fileName = segments.pop()
 
@@ -961,6 +960,15 @@ async function resolveFileHandle(rootHandle: FileSystemDirectoryHandle, path: st
 
 async function resolveDirectoryHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
   const segments = path.split('/').filter(Boolean)
+  if (segments.length === 0) {
+    return rootHandle
+  }
+
+  const cached = getCachedDirectoryHandle(rootHandle, path)
+  if (cached) {
+    return cached
+  }
+
   let current = rootHandle
 
   for (const segment of segments) {

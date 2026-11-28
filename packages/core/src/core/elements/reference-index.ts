@@ -1,5 +1,6 @@
 import { parseElementFile } from './parser'
 import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
+import { getProjectContentStamp, isProjectStorageSlow } from '../fs/project-tree-cache'
 
 import type { ProjectSnapshot, TreeNode } from '../../types/project'
 import type { ElementType } from '../../types/rag'
@@ -46,25 +47,31 @@ export type ElementReferenceIndex = {
 }
 
 /**
+ * 慢存储上按文件留用的解析结果（路径 → 内容戳与条目）。慢存储上读一个要素文件要几百毫秒，
+ * 关系图谱、时间轴与它们的写入校验每次都要整份索引；文件没被应用改过、其间也没有全量扫描
+ * （全量扫描才会发现外部改动），就不必重读。快存储上不留用，每次照常读盘。
+ */
+const parsedEntries = new WeakMap<FileSystemDirectoryHandle, Map<string, { stamp: number; entry: ElementReferenceEntry }>>()
+
+/**
  * 扫描六类要素目录构建引用索引。逐文件读取解析 frontmatter；单个文件读取失败
  * 进 issues（不阻塞整个索引）；重复非空 id 报 issue 且条目全部保留（不静默合并）。
  */
 export async function buildElementReferenceIndex(project: ProjectSnapshot): Promise<ElementReferenceIndex> {
   const paths = collectReferencePaths(project.tree)
+  const keepParsed = isProjectStorageSlow(project.handle)
+  const kept = keepParsed ? parsedEntries.get(project.handle) : undefined
+  const parsed = new Map<string, { stamp: number; entry: ElementReferenceEntry }>()
   const entries: ElementReferenceEntry[] = []
   const issues: ElementReferenceIssue[] = []
 
   for (const path of paths) {
     try {
-      const content = await readProjectTextFile(project.handle, path)
-      const parsed = parseElementFile(path, content)
-      entries.push({
-        id: parsed.frontmatter.id.trim(),
-        type: parsed.frontmatter.type,
-        name: parsed.frontmatter.name.trim() || inferNameFromPath(path),
-        summary: parsed.frontmatter.summary.trim(),
-        sourcePath: path,
-      })
+      const stamp = getProjectContentStamp(project.handle, path)
+      const hit = kept?.get(path)
+      const entry = hit && hit.stamp === stamp ? hit.entry : await parseReferenceEntry(project.handle, path)
+      parsed.set(path, { stamp, entry })
+      entries.push(entry)
     } catch (error) {
       issues.push({
         kind: 'unreadable-file',
@@ -72,6 +79,10 @@ export async function buildElementReferenceIndex(project: ProjectSnapshot): Prom
         reason: error instanceof Error ? error.message : '读取失败',
       })
     }
+  }
+
+  if (keepParsed) {
+    parsedEntries.set(project.handle, parsed)
   }
 
   // 重复 id 检测：同 id 的全部条目保留展示，引用解析按 ambiguous 处理
@@ -91,6 +102,22 @@ export async function buildElementReferenceIndex(project: ProjectSnapshot): Prom
   }
 
   return { entries: sortReferenceEntries(entries), issues }
+}
+
+/** 读一个要素文件并解析成索引条目。 */
+async function parseReferenceEntry(
+  handle: FileSystemDirectoryHandle,
+  path: string,
+): Promise<ElementReferenceEntry> {
+  const content = await readProjectTextFile(handle, path)
+  const parsed = parseElementFile(path, content)
+  return {
+    id: parsed.frontmatter.id.trim(),
+    type: parsed.frontmatter.type,
+    name: parsed.frontmatter.name.trim() || inferNameFromPath(path),
+    summary: parsed.frontmatter.summary.trim(),
+    sourcePath: path,
+  }
 }
 
 export type ElementIdResolution =

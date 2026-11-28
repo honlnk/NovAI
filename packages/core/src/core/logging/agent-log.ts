@@ -1,3 +1,4 @@
+import { recordProjectWrite } from "../fs/project-tree-cache";
 import type { ProjectSnapshot } from "../../types/project";
 
 export const AGENT_LOG_PATH = ".novel/logs/agent.log.jsonl";
@@ -159,6 +160,7 @@ async function appendText(
   await writable.seek(file.size);
   await writable.write(content);
   await writable.close();
+  recordProjectWrite(rootHandle, path, fileHandle);
 }
 
 async function ensureFileHandle(

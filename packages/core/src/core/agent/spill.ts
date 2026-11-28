@@ -1,4 +1,5 @@
 import { writeProjectTextFile } from '../fs/project-fs'
+import { recordProjectRemoval } from '../fs/project-tree-cache'
 import type { ProjectSnapshot } from '../../types/project'
 
 /**
@@ -102,6 +103,7 @@ export async function sweepExpiredSpillFiles(
         const file = await (entry as FileSystemFileHandle).getFile()
         if (file.lastModified < cutoff) {
           await spillDir.removeEntry(entry.name)
+          recordProjectRemoval(project.handle, `${SPILL_DIR}/${entry.name}`)
           removed += 1
         }
       } catch {

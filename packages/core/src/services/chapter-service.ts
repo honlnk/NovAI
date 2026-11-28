@@ -72,7 +72,7 @@ export async function createProjectChapter(
     throw new InvalidChapterNumberError(input.chapterNumber)
   }
 
-  // 全树扫描真实磁盘判定占用与落点，不吃运行时树的陈旧状态
+  // 重扫目录判定占用与落点，不吃运行时树的陈旧状态
   const tree = await rescanProject(project)
   const catalog = buildChapterCatalog(tree)
 

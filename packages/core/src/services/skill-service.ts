@@ -7,6 +7,7 @@ import {
 } from '../core/skills/types'
 import { removeDirectoryEntry } from '../core/fs/remove-directory'
 import { writeProjectTextFile } from '../core/fs/project-fs'
+import { recordProjectDirectoryCreated, recordProjectRemoval } from '../core/fs/project-tree-cache'
 
 import { requireRuntimeProject } from './project-runtime'
 import type {
@@ -214,6 +215,7 @@ export async function importSkills(
 
   const rootIsSkill = await hasSkillFile(sourceHandle)
   const skillsDir = await project.handle.getDirectoryHandle(SKILLS_DIRECTORY, { create: true })
+  recordProjectDirectoryCreated(project.handle, SKILLS_DIRECTORY)
 
   const outcome: SkillImportOutcomeView = { imported: [], skipped: [] }
   for (const folderName of folderNames) {
@@ -228,6 +230,7 @@ export async function importSkills(
     }
     const target = await skillsDir.getDirectoryHandle(folderName, { create: true })
     await copyDirectoryTree(source, target)
+    recordProjectDirectoryCreated(project.handle, `${SKILLS_DIRECTORY}/${folderName}`)
     outcome.imported.push(folderName)
   }
   return outcome
@@ -244,6 +247,7 @@ export async function deleteSkill(projectId: string, name: string): Promise<void
   }
   try {
     await removeDirectoryEntry(skillsDir, folderName)
+    recordProjectRemoval(project.handle, `${SKILLS_DIRECTORY}/${folderName}`)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'NotFoundError') {
       throw new SkillNotFoundError(folderName)
