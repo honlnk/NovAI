@@ -130,7 +130,7 @@ function onSelectEvent(eventId: string) {
     title="时间轴"
     :subtitle="`${store.eventCount} 个事件 · 按故事内顺序排列`"
     width-class="max-w-6xl"
-    height-class="h-[min(90vh,48rem)]"
+    height-class="h-[min(90dvh,48rem)]"
     :loading="store.isLoading"
     :error="store.loadState === 'error' ? store.actionError || '加载时间线失败' : null"
     :empty="store.isReady && store.eventCount === 0 && !store.createOpen"

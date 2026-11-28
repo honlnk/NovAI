@@ -82,11 +82,12 @@ function formatDate(value?: string) {
 <template>
   <!-- 遮罩层 -->
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
     @click.self="emit('close')"
   >
-    <!-- 模态框主体。窄屏内边距 24px 收到 16px（移动端 UI 适配计划 §2.4） -->
-    <div class="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+    <!-- 模态框主体。窄屏内边距 24px 收到 16px（移动端 UI 适配计划 §2.4）；
+         限高按动态视口算并封顶到遮罩内边（§5.2），内容区滚到头不带出底下的页面 -->
+    <div class="flex max-h-[min(85dvh,100%)] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
       <!-- 顶栏 -->
       <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-6 py-4 max-sm:px-4">
         <div class="min-w-0">
@@ -110,7 +111,7 @@ function formatDate(value?: string) {
       </header>
 
       <!-- 内容区 -->
-      <div class="flex-1 overflow-y-auto px-6 py-4 max-sm:px-4">
+      <div class="flex-1 overflow-y-auto overscroll-contain px-6 py-4 max-sm:px-4">
         <!-- 状态与操作：宽屏左右并排；窄屏下标题、徽标、说明占满一行，「刷新」「构建索引」落到下一行靠右 -->
         <div class="rounded-lg border border-gray-200 bg-white p-4">
           <div class="flex items-start justify-between gap-3 max-sm:flex-wrap">

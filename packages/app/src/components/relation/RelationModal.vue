@@ -121,7 +121,7 @@ function onSearchBlur() {
     title="关系图谱"
     :subtitle="`${store.relationCount} 条关系 · ${store.canvasNodes.length} 个节点`"
     width-class="max-w-6xl"
-    height-class="h-[min(90vh,48rem)]"
+    height-class="h-[min(90dvh,48rem)]"
     :loading="store.isLoading"
     :error="store.loadState === 'error' ? store.actionError || '加载关系图谱失败' : null"
     :empty="store.isReady && store.relationCount === 0 && store.canvasNodes.length === 0 && !store.createOpen"
