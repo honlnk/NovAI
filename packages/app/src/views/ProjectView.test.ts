@@ -33,3 +33,15 @@ describe('ProjectView 工具栏选分类', () => {
     expect(selectAt).toBeGreaterThan(closeAt)
   })
 })
+
+describe('ProjectView 内容面板宽度', () => {
+  it('读取与恢复都走 resolveContentPanelWidth（没有记录时给默认宽度，不再被夹到最小值）', () => {
+    // 缺陷回归：此前把存储接口的返回值直接转数字，没有记录时得到 0、被夹到 240，默认宽度 320 从未生效
+    expect(functionBody('loadContentPanelWidth')).toContain(
+      'resolveContentPanelWidth(localStorage.getItem(CONTENT_PANEL_WIDTH_KEY))',
+    )
+    expect(source).not.toMatch(/Number\(localStorage\.getItem\(/)
+    expect(source).toContain('contentPanelWidth.value = resolveContentPanelWidth(String(width))')
+    expect(source).toContain('@reset-width="contentPanelWidth = CONTENT_PANEL_DEFAULT_WIDTH"')
+  })
+})

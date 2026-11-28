@@ -62,8 +62,11 @@ import { TOUCH_TOAST } from '../components/ui/touch-target'
 import FirstTimeGuide from '../components/ui/FirstTimeGuide.vue'
 import type { Category } from '../constants/category'
 import {
+  CONTENT_PANEL_DEFAULT_WIDTH,
+  LEGACY_CONTENT_PANEL_WIDTH_KEY,
   loadLegacyContentPanelWidth,
   loadWorkspaceState,
+  resolveContentPanelWidth,
   saveWorkspaceState,
 } from '../utils/workspace-state'
 import { resolveProjectEntryOutcome } from '../utils/project-load-progress'
@@ -137,18 +140,14 @@ setEditorProbeHandler(editorProbeService)
 setAutosaveInputEnabled(true)
 
 /**
- * 内容面板宽度（R7）：从 localStorage 读取，clamp 到 240~720，无记录时默认 320。
+ * 内容面板宽度（R7）：从 localStorage 读取，clamp 到 240~720，无记录时默认 320
+ *（换算规则见 workspace-state 的 resolveContentPanelWidth）。
  * 持久化到 localStorage（界面偏好），不进 config（项目数据）。
  */
-const CONTENT_PANEL_MIN = 240
-const CONTENT_PANEL_MAX = 720
-const CONTENT_PANEL_DEFAULT = 320
-const CONTENT_PANEL_WIDTH_KEY = 'novai:contentPanelWidth'
+const CONTENT_PANEL_WIDTH_KEY = LEGACY_CONTENT_PANEL_WIDTH_KEY
 
 function loadContentPanelWidth(): number {
-  const raw = Number(localStorage.getItem(CONTENT_PANEL_WIDTH_KEY))
-  if (!Number.isFinite(raw)) return CONTENT_PANEL_DEFAULT
-  return Math.max(CONTENT_PANEL_MIN, Math.min(CONTENT_PANEL_MAX, raw))
+  return resolveContentPanelWidth(localStorage.getItem(CONTENT_PANEL_WIDTH_KEY))
 }
 
 const contentPanelWidth = ref(loadContentPanelWidth())
@@ -210,7 +209,7 @@ async function restoreWorkspaceState() {
     // 面板宽度：项目记录优先，回退旧全局 key（历史 installations 只有全局一份）
     const width = record.contentPanelWidth ?? loadLegacyContentPanelWidth()
     if (width !== null) {
-      contentPanelWidth.value = Math.max(CONTENT_PANEL_MIN, Math.min(CONTENT_PANEL_MAX, width))
+      contentPanelWidth.value = resolveContentPanelWidth(String(width))
     }
   }
 
@@ -1927,7 +1926,7 @@ function handleGoToSettings() {
         :width="contentPanelWidth"
         @close="handleCloseContentPanel"
         @resize="contentPanelWidth = $event"
-        @reset-width="contentPanelWidth = CONTENT_PANEL_DEFAULT"
+        @reset-width="contentPanelWidth = CONTENT_PANEL_DEFAULT_WIDTH"
       >
         <!-- 普通文件：v-show 保挂载——编辑会话与草稿状态跨分类切换不得丢失（D12 §2.6-4）；
              kind 互斥由 workspacePanel 规则保证，计划两侧各自 v-if -->

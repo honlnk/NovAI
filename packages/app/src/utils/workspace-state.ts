@@ -122,3 +122,22 @@ export function loadLegacyContentPanelWidth(): number | null {
     return null
   }
 }
+
+/** 内容面板宽度的取值范围与默认宽度 */
+export const CONTENT_PANEL_MIN_WIDTH = 240
+export const CONTENT_PANEL_MAX_WIDTH = 720
+export const CONTENT_PANEL_DEFAULT_WIDTH = 320
+
+/**
+ * 把存下来的内容面板宽度换算成可用宽度，超出范围的夹回范围内。
+ * 没有记录或记录不是数字时给默认宽度。存储接口在没有记录时给的是 null，直接转数字会得到 0，
+ * 再被夹到最小宽度，默认宽度就从来没生效过——全新环境（换一台手机、清过站点数据）上
+ * 内容面板一律是最窄的 240（移动端 UI 适配计划阶段 5 真机验收发现）。
+ */
+export function resolveContentPanelWidth(raw: string | null): number {
+  const parsed = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN
+  if (!Number.isFinite(parsed)) {
+    return CONTENT_PANEL_DEFAULT_WIDTH
+  }
+  return Math.max(CONTENT_PANEL_MIN_WIDTH, Math.min(CONTENT_PANEL_MAX_WIDTH, parsed))
+}
