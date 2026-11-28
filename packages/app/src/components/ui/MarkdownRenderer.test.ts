@@ -145,7 +145,7 @@ describe('MarkdownRenderer 移动端适配', () => {
     wrapper.unmount()
   })
 
-  it('样式声明：表格容器、链接与行内代码断行、窄屏 16px 与代码折行、桌面横向滚动', () => {
+  it('样式声明：表格容器、链接与行内代码断行、窄屏 16px 与代码折行、窄屏表格、桌面横向滚动', () => {
     // 表格滚动容器
     expect(source).toContain('.markdown-body .md-table-scroll {')
     expect(source).toMatch(/\.markdown-body \.md-table-scroll \{[^}]*overflow-x: auto;/)
@@ -157,6 +157,14 @@ describe('MarkdownRenderer 移动端适配', () => {
     expect(narrow).toMatch(/\.markdown-body \{[^}]*font-size: 16px;/)
     expect(narrow).toMatch(/\.markdown-body pre \{[^}]*white-space: pre-wrap;/)
     expect(narrow).toMatch(/\.markdown-body pre \{[^}]*overflow-wrap: anywhere;/)
+    // 窄屏：表格左右内边距收窄；五列以上的表格每个单元格至少 4em 宽（放不下就在容器里横向滑动）
+    expect(narrow).toMatch(/\.markdown-body th,\n\s*\.markdown-body td \{[^}]*padding-inline: 0\.5em;/)
+    expect(narrow).toMatch(
+      /\.md-table-scroll:has\(tr > :nth-child\(5\)\) th,\n\s*\.markdown-body \.md-table-scroll:has\(tr > :nth-child\(5\)\) td \{[^}]*min-width: 4em;/,
+    )
+    // 桌面：单元格内边距不变，没有最小宽度
+    expect(source).toMatch(/^\.markdown-body th,\n\.markdown-body td \{\n  padding: 0\.5em 1em;/m)
+    expect(source).not.toMatch(/\.markdown-body th,\n\.markdown-body td \{[^}]*min-width/)
     // 链接与行内代码允许在任意位置断行
     expect(source).toMatch(/\.markdown-body a \{[^}]*overflow-wrap: anywhere;/)
     expect(source).toMatch(

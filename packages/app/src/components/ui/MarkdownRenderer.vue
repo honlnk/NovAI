@@ -221,5 +221,17 @@ const blocks = computed(() =>
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  /* 表格：左右内边距收窄，把宽度让给内容；列数达到五列的表格不再被挤成一两个字一行——
+     每个单元格至少 4em 宽，放不下就在容器里横向滑动（列少的表格照旧铺满消息列） */
+  .markdown-body th,
+  .markdown-body td {
+    padding-inline: 0.5em;
+  }
+
+  .markdown-body .md-table-scroll:has(tr > :nth-child(5)) th,
+  .markdown-body .md-table-scroll:has(tr > :nth-child(5)) td {
+    min-width: 4em;
+  }
 }
 </style>
