@@ -227,7 +227,7 @@ function closeImportDialog() {
       <div class="flex items-center gap-1">
         <Tooltip text="刷新技能" :delay="300" preferred-placement="bottom">
           <button
-            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
             :disabled="isLoading"
             aria-label="刷新技能"
             data-testid="skill-refresh-button"
@@ -238,7 +238,7 @@ function closeImportDialog() {
         </Tooltip>
         <Tooltip text="导入本地技能" :delay="300" preferred-placement="bottom">
           <button
-            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200']"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200']"
             aria-label="导入本地技能"
             data-testid="skill-import-button"
             @click="handleImport"

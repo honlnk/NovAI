@@ -56,7 +56,7 @@ function statusShortLabel(status: PlanStatusView): string {
           preferred-placement="bottom"
         >
           <button
-            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40']"
             :disabled="isLoading"
             aria-label="刷新计划"
             data-testid="plan-refresh-button"

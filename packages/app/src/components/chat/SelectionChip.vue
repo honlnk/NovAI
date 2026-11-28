@@ -28,7 +28,7 @@ const emit = defineEmits<{
     <Tooltip text="移除引用" trigger-class="shrink-0">
       <button
         type="button"
-        :class="[TOUCH_GLYPH_BUTTON, 'rounded text-blue-400 transition-colors hover:bg-blue-100 hover:text-blue-600']"
+        :class="[TOUCH_GLYPH_BUTTON, 'flex shrink-0 items-center justify-center rounded p-0.5 text-blue-400 transition-colors hover:bg-blue-100 hover:text-blue-600']"
         aria-label="移除引用"
         @click="emit('remove')"
       >

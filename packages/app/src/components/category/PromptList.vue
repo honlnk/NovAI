@@ -176,7 +176,7 @@ function isOutlineActive(path: string): boolean {
                   aria-label="设为当前大纲"
                   :class="[
                     TOUCH_GLYPH_BUTTON,
-                    'shrink-0 rounded text-gray-600 opacity-0 transition-opacity hover:text-gray-300 group-hover:opacity-100 max-lg:opacity-100',
+                    'shrink-0 rounded px-1 text-gray-600 opacity-0 transition-opacity hover:text-gray-300 group-hover:opacity-100 max-lg:opacity-100',
                   ]"
                   @click.stop="emit('changeOutline', node.path)"
                 ><AppIcon name="circle" :size="12" /></button>

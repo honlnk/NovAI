@@ -97,7 +97,7 @@ function cancelEdit() {
     <div
       v-for="message in visibleMessages"
       :key="message.id"
-      class="flex flex-wrap items-start gap-x-2 gap-y-1 py-1 text-sm"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm max-sm:items-start pointer-coarse:items-start"
     >
       <span
         class="shrink-0 rounded px-1 py-0.5 text-xs"

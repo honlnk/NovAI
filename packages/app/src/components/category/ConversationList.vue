@@ -321,7 +321,7 @@ function formatRelativeTime(iso: string): string {
                 :aria-expanded="openMenuId === session.sessionId"
                 :class="[
                   TOUCH_ICON_BUTTON_16,
-                  'rounded text-gray-400 transition-opacity hover:bg-white/15 hover:text-white',
+                  'rounded p-1 text-gray-400 transition-opacity hover:bg-white/15 hover:text-white',
                   openMenuId === session.sessionId ? 'opacity-100' : 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100',
                 ]"
                 @click.stop="toggleMenu(session.sessionId)"
