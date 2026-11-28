@@ -2,12 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import type { ProjectFileNodeView } from '@novai/core/services/types'
 import AppIcon from '../ui/AppIcon.vue'
+import { useCommandPopoverMaxHeight } from './command-popover-height'
 
 /**
  * 大纲指令弹层（R4）。
  *
  * 输入框输入 @ 后弹出，列出 prompts/outlines/ 下的写作大纲供单选激活。
  * 专用组件（单选锚定弹层；多选形态已由要素管理员任务弹窗承接，要素整理参数化 W4）。
+ * 限高按输入区外壳上方的实际余量收紧（手机横屏、软键盘弹出时不出视口顶边），
+ * 限高生效时收缩的是列表，与斜杠命令菜单同一做法（见 command-popover-height）。
  *
  * 键盘导航由父组件（ChatPanel）在 keydown 时调用 moveUp/moveDown/confirm/cancel；
  * 鼠标点击直接选中。
@@ -37,6 +40,10 @@ const filteredOutlines = computed(() => {
 
 /** 当前高亮项索引（仅键盘导航用） */
 const highlightIndex = ref(0)
+
+/** 限高变量：挂在根节点的类名里，与像素上限、视口比例再取小（见 command-popover-height） */
+const popoverRef = ref<HTMLElement | null>(null)
+const popoverStyle = useCommandPopoverMaxHeight(popoverRef)
 
 /** query 或列表变化时重置高亮到第一项 */
 watch(
@@ -77,9 +84,13 @@ function displayDirectory(path: string): string {
 
 <template>
   <div
-    class="absolute bottom-full left-0 right-0 z-50 mb-2 max-h-[min(360px,56vh)] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg shadow-gray-900/10 ring-1 ring-gray-900/5"
+    ref="popoverRef"
+    class="absolute bottom-full left-0 right-0 z-50 mb-2 flex max-h-[min(360px,56dvh,var(--popover-room,100dvh))] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg shadow-gray-900/10 ring-1 ring-gray-900/5"
+    :style="popoverStyle"
   >
-    <ul v-if="filteredOutlines.length > 0" class="max-h-72 overflow-y-auto px-1.5 py-1.5">
+    <!-- 纵向弹性布局：限高（像素上限、视口比例、输入区外壳上方的余量三者取小）生效时收缩的是列表，
+         列表自己滚动，底部提示不动 -->
+    <ul v-if="filteredOutlines.length > 0" class="max-h-72 min-h-0 overflow-y-auto px-1.5 py-1.5">
       <li v-for="(outline, index) in filteredOutlines" :key="outline.path">
         <button
           type="button"
@@ -107,7 +118,7 @@ function displayDirectory(path: string): string {
     <div v-else class="px-4 py-6 text-center text-xs font-medium text-gray-400">
       {{ query ? '没有匹配的大纲' : '暂无写作大纲' }}
     </div>
-    <div class="flex items-center gap-2.5 border-t border-gray-100 px-4 py-3 text-xs font-semibold text-gray-400">
+    <div class="flex shrink-0 items-center gap-2.5 border-t border-gray-100 px-4 py-3 text-xs font-semibold text-gray-400">
       <AppIcon name="info" :size="14" class="text-gray-500" />
       <span>输入内容以搜索大纲</span>
     </div>
