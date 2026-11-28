@@ -185,12 +185,19 @@ async function handleConfirmDeleteProject() {
 
 <template>
   <BrowserUnsupportedView v-if="!environmentReport.usable" :report="environmentReport" />
-  <div v-else class="flex h-dvh flex-col bg-gray-50">
+  <div v-else class="flex h-dvh touch-manipulation flex-col bg-gray-50">
     <!-- 顶栏 -->
-    <header class="flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
-      <div class="flex items-center gap-3">
+    <!-- 顶栏。内边距取「原有留白与安全区的较大值」（移动端 UI 适配计划 §6.2）：刘海机横屏、全屏时
+         标题不上到刘海下面；普通浏览器标签页里安全区是 0，留白不变 -->
+    <header
+      class="flex items-center justify-between border-b border-gray-200 bg-white pb-4 pt-[max(1rem,env(safe-area-inset-top))] pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))]"
+    >
+      <!-- 左侧品牌区：图标 +「标题、副标题」这组可换行的文字。手机窄屏一行放不下时，副标题整体换到
+           标题下一行（左缘与标题对齐），不在词中间折行（移动端 UI 适配计划 §6.4）；放得下时仍是一行。
+           图标顶对齐：与标题行同高（28px），副标题换行后图标仍对着标题 -->
+      <div class="flex items-start gap-3">
         <!-- 品牌 mark：翻开的书 + 灯泡（与 assets/logo.svg 同款几何） -->
-        <svg class="h-7 w-7" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <svg class="h-7 w-7 shrink-0" viewBox="0 0 48 48" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id="home-mark-acc" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stop-color="#6366F1" />
@@ -209,8 +216,10 @@ async function handleConfirmDeleteProject() {
           <path fill="#18181B" d="M 22.6 26 C 18 22.4, 10.5 21.4, 5 23.2 L 5 41 C 10.5 39.2, 18 40.2, 22.6 43.8 Z" />
           <path fill="#18181B" d="M 25.4 26 C 30 22.4, 37.5 21.4, 43 23.2 L 43 41 C 37.5 39.2, 30 40.2, 25.4 43.8 Z" />
         </svg>
-        <h1 class="shrink-0 whitespace-nowrap text-xl font-bold text-gray-900">NovAI（诺艾）</h1>
-        <span class="text-sm text-gray-500">AI 小说创作助手</span>
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+          <h1 class="shrink-0 whitespace-nowrap text-xl font-bold text-gray-900">NovAI（诺艾）</h1>
+          <span class="shrink-0 whitespace-nowrap text-sm text-gray-500">AI 小说创作助手</span>
+        </div>
       </div>
       <Tooltip text="GitHub 仓库">
         <a
@@ -228,7 +237,9 @@ async function handleConfirmDeleteProject() {
     </header>
 
     <!-- 主体 -->
-    <main class="flex-1 overflow-y-auto p-6">
+    <main
+      class="flex-1 overflow-y-auto overscroll-contain py-6 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))]"
+    >
       <div class="mx-auto max-w-4xl">
         <div
           v-if="projectStore.errorMessage"
@@ -372,10 +383,10 @@ async function handleConfirmDeleteProject() {
     <!-- 新建项目对话框 -->
     <div
       v-if="showCreateDialog"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       @click.self="closeCreateDialog"
     >
-      <div class="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+      <div class="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-lg bg-white p-6 shadow-xl">
         <h2 class="mb-4 text-lg font-semibold text-gray-900">新建项目</h2>
         <div class="mb-4">
           <label class="mb-1 block text-sm font-medium text-gray-700">项目名称</label>
@@ -417,10 +428,10 @@ async function handleConfirmDeleteProject() {
     <!-- 删除最近项目对话框 -->
     <div
       v-if="projectPendingDelete"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       @click.self="handleCancelDeleteProject"
     >
-      <div class="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+      <div class="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-lg bg-white p-6 shadow-xl">
         <h2 class="mb-2 text-lg font-semibold text-gray-900">移除最近项目</h2>
         <p class="mb-4 text-sm text-gray-600">
           要从最近项目中移除「{{ projectPendingDelete.name }}」吗？
