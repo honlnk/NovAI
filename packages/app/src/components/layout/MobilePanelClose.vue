@@ -12,10 +12,12 @@ const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <Tooltip text="关闭分类面板">
+  <!-- 隐藏要连提示组件的外壳一起（trigger-class）：只藏里面的按钮时，外壳仍是标题行里
+       一个零宽的弹性项，桌面端会白白多出一格间距 -->
+  <Tooltip text="关闭分类面板" trigger-class="lg:hidden">
     <button
       aria-label="关闭分类面板"
-      :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg text-gray-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden']"
+      :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden']"
       @click="emit('close')"
     >
       <AppIcon name="x" :size="16" class="h-4 w-4" />

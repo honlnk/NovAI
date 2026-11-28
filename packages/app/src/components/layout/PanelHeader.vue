@@ -24,10 +24,11 @@ const emit = defineEmits<{
     </div>
     <div class="ml-auto flex shrink-0 items-center gap-1">
       <slot name="actions" />
-      <Tooltip text="关闭内容面板">
+      <!-- 提示组件的外壳跟着按钮一起在 xl 隐藏：否则并排时它还是按钮组里一个零宽的弹性项 -->
+      <Tooltip text="关闭内容面板" trigger-class="xl:hidden">
         <button
           aria-label="关闭内容面板"
-          :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 xl:hidden']"
+          :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 xl:hidden']"
           @click="emit('close')"
         >
           <AppIcon name="x" :size="16" class="h-4 w-4" />

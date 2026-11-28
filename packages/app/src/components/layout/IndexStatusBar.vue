@@ -125,12 +125,14 @@ function formatTime(iso: string) {
        大纲名与运行状态点按看全文（通用提示组件长按显示），不再用原生悬停提示 -->
   <!-- 栏内文案一律单行截断（放不下时省略）：320 宽下文案折成两行会高出定高的栏，把文档撑高 -->
   <!-- 外层负责占位与安全区（移动端 UI 适配计划 §6.2）：底部横条与左右刘海垫成内边距，背景色铺满；
-       28px 的栏本身是内层那一行，内容位置不随安全区变化。触屏紧凑档的标记挂在外层，里面的目标照样按 24 档量 -->
+       栏本身是内层那一行，内容位置不随安全区变化。触屏紧凑档的标记挂在外层，里面的目标照样按 24 档量。
+       栏高按「分隔线 + 内层」合计算：鼠标环境 1 + 27 = 28px（与拆层前同一个高度，页面其余部分不挪动）；
+       触屏下内层自己就占满 28px，栏内目标连同分隔线那 1px 一起撑到 28 档 -->
   <div
     data-touch-tier="compact"
     class="z-[46] shrink-0 border-t border-gray-200 bg-gray-50 pb-[env(safe-area-inset-bottom)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[env(safe-area-inset-right)]"
   >
-  <div class="flex h-7 items-center gap-3 pr-3 text-xs text-gray-600">
+  <div class="flex h-[27px] items-center gap-3 pr-3 text-xs text-gray-600 pointer-coarse:h-7">
     <!-- 左侧：项目层状态（索引 + 大纲） -->
     <div class="flex min-w-0 items-center gap-3 pointer-coarse:self-stretch pointer-coarse:items-stretch">
       <!-- 索引状态 -->
@@ -166,7 +168,7 @@ function formatTime(iso: string) {
           <button
             type="button"
             aria-label="关闭大纲"
-            class="shrink-0 rounded text-green-500 transition-colors hover:bg-green-200 hover:text-green-800 pointer-coarse:p-2"
+            class="shrink-0 rounded p-0.5 text-green-500 transition-colors hover:bg-green-200 hover:text-green-800 pointer-coarse:p-2"
             @click="handleClearOutline"
           >
             <AppIcon name="x" :size="12" class="h-3 w-3" />

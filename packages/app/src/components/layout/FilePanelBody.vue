@@ -848,7 +848,7 @@ function handlePreviewDblClick(event: MouseEvent) {
               <template v-if="panelJob.ranges.length > 1">
                 <button
                   type="button"
-                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="上一处修改"
                   @click="hl.advanceCursor(-1)"
                 >
@@ -857,7 +857,7 @@ function handlePreviewDblClick(event: MouseEvent) {
                 <span class="shrink-0">第 {{ panelJob.cursor + 1 }} / {{ panelJob.ranges.length }} 处</span>
                 <button
                   type="button"
-                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="下一处修改"
                   @click="hl.advanceCursor(1)"
                 >
@@ -879,7 +879,7 @@ function handlePreviewDblClick(event: MouseEvent) {
             </template>
             <button
               type="button"
-              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded text-gray-400 transition-colors hover:text-gray-600']"
+              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:text-gray-600']"
               aria-label="关闭差异反馈"
               @click="hl.dismissJob()"
             >

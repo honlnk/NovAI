@@ -101,3 +101,25 @@ describe('ActivityBar 触屏文字标签', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 })
+
+describe('ActivityBar 桌面排布', () => {
+  it('桌面保持 40×40 的纯图标按钮：触屏的尺寸只挂在 pointer-coarse 上', () => {
+    for (const button of mountBar().findAll('nav button')) {
+      const classes = button.classes()
+      expect(classes).toContain('h-10')
+      expect(classes).toContain('w-10')
+      expect(classes).toContain('items-center')
+      expect(classes).toContain('justify-center')
+    }
+  })
+
+  it('提示组件的外壳只在触屏下撑满竖条宽度：桌面按内容收缩，按钮由分组的中线对齐', () => {
+    // 外壳不分输入设备地撑满时，按钮被挤到竖条左缘、右侧空出一截（桌面回归，2026-11-28）
+    const wrappers = mountBar().findAll('nav button').map((button) => button.element.parentElement!)
+    expect(wrappers).toHaveLength(17)
+    for (const wrapper of wrappers) {
+      expect(wrapper.classList.contains('pointer-coarse:w-full')).toBe(true)
+      expect(wrapper.classList.contains('w-full')).toBe(false)
+    }
+  })
+})

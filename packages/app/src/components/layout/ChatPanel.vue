@@ -878,7 +878,7 @@ defineExpose({ prefillDraft })
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub 仓库"
-            :class="[TOUCH_ICON_BUTTON_20, 'text-gray-600 transition-colors hover:bg-gray-100']"
+            :class="[TOUCH_ICON_BUTTON_20, 'rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100']"
           >
             <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
@@ -889,7 +889,7 @@ defineExpose({ prefillDraft })
           <button
             :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
             :class="TOUCH_ICON_BUTTON_20"
-            class="text-gray-600 transition-colors hover:bg-gray-100"
+            class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
             @click="emit('toggleContentPanel')"
           >
             <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
@@ -1118,7 +1118,9 @@ defineExpose({ prefillDraft })
                 />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
                      × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
-                     提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3） -->
+                     提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3）。
+                     鼠标环境照拆分前的尺寸排：提醒右侧留 6px，× 是垂直居中的 16×16（外边距让出间距），
+                     右缘到边框 12px -->
                 <Transition
                   enter-active-class="transition duration-300 ease-out"
                   enter-from-class="-translate-x-3 opacity-0"
@@ -1133,7 +1135,7 @@ defineExpose({ prefillDraft })
                   >
                     <button
                       type="button"
-                      class="flex items-center gap-1.5 py-1.5 pl-2.5 text-xs font-medium transition-colors hover:bg-amber-100"
+                      class="flex items-center gap-1.5 py-1.5 pl-2.5 pr-1.5 text-xs font-medium transition-colors hover:bg-amber-100 pointer-coarse:pr-0"
                       title="距上次整理已新增多章；点击把整理任务模板落入输入框，可编辑后发送"
                       @click="handleReminderApply"
                     >
@@ -1143,7 +1145,7 @@ defineExpose({ prefillDraft })
                     <span
                       role="button"
                       aria-label="忽略本次提醒"
-                      class="flex cursor-pointer items-center justify-center rounded py-1.5 pl-0.5 pr-2 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700 pointer-coarse:px-4 pointer-coarse:py-0"
+                      class="flex cursor-pointer items-center justify-center rounded p-0.5 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700 self-center ml-0.5 mr-2.5 pointer-coarse:self-stretch pointer-coarse:ml-0 pointer-coarse:mr-0 pointer-coarse:px-4 pointer-coarse:py-0"
                       @click.stop="dismissReminder"
                     ><AppIcon name="x" :size="12" /></span>
                   </div>

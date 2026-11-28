@@ -28,6 +28,17 @@ describe('PanelHeader 关闭按钮', () => {
     wrapper.unmount()
   })
 
+  it('鼠标环境下保留内边距与圆角，提示组件的外壳跟着按钮一起在 xl 隐藏', () => {
+    const wrapper = mount(PanelHeader, { attachTo: document.body })
+    const button = wrapper.find('button[aria-label="关闭内容面板"]')
+    // 触屏触点常量只带 pointer-coarse: 的内边距：按钮自己不留 p-1.5，鼠标环境下就缩成图标本身大小
+    expect(button.classes()).toContain('p-1.5')
+    expect(button.classes()).toContain('rounded-lg')
+    // 外壳不跟着隐藏时，并排布局下它还是按钮组里一个零宽的弹性项，多占一格间距
+    expect(button.element.parentElement!.classList.contains('xl:hidden')).toBe(true)
+    wrapper.unmount()
+  })
+
   it('隐藏断点与内容面板的抽屉断点一致：抽屉样式只挂在 max-xl 上', () => {
     expect(source).toContain('max-xl:fixed')
     expect(source).toContain('max-xl:translate-x-full')

@@ -74,7 +74,7 @@ const emit = defineEmits<{
         <Tooltip text="关闭弹窗">
           <button
             aria-label="关闭弹窗"
-            :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600']"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600']"
             @click="emit('close')"
           >
             <AppIcon name="x" :size="18" class="h-[18px] w-[18px]" />
