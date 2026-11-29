@@ -28,6 +28,7 @@ NovAI 的目标是演进为一个智能体化（agentic）的小说创作工具�
 
 pnpm monorepo（`packageManager` 固定为 pnpm@10.21.0，workspace glob 为 `packages/*`）：
 
+- `packages/storage`（`@novai/storage`）—— 存储层，与界面、引擎都无关：对一个目录按相对路径读写、列举、移动、复制、删除，选目录、查权限、记住最近项目。同样以 TypeScript 源码形式被消费（无构建步骤）；自带测试用的内存实现与浏览器后端。引擎只有接缝模块 `packages/core/src/core/fs/storage.ts` 可以导入它。
 - `packages/core`（`@novai/core`）—— 与框架无关的引擎，直接以 TypeScript 源码形式被消费（其 `exports` 指向 `src/`，无构建步骤）。关键区域：Agent 循环（`src/core/agent`）、工具系统（`src/core/tools`）、LLM/embedding 客户端（`src/core/llm`、`src/core/embedding`）、RAG（`src/core/rag`，基于 Orama 构建）、要素（`src/core/elements`），以及服务层（`src/services/` —— agent-service、completion-service、file-service、project-runtime、project-service、rag-service、settings-service）。
 - `packages/app`（`@novai/app`）—— Vue 3 + Pinia + vue-router + Tailwind CSS 4 前端。聊天输入框是 Lexical 富文本编辑器（计划见 `docs/plans/输入框富文本化施工计划.md`）—— 优先扩展其现有的 node/decorator 体系，而不是临时摆弄 `contenteditable`。store 在 `src/stores`，视图在 `src/views`，组件按领域分组（`chat`、`settings`、`rag`、`file-tree`、`category`、`layout`、`ui`）。
 - `docs/` —— 存放文档中心的 git 子模块（见下方「文档地图」）。
@@ -39,7 +40,7 @@ pnpm monorepo（`packageManager` 固定为 pnpm@10.21.0，workspace glob 为 `pa
 
 - `pnpm dev` —— `@novai/app` 的 Vite 开发服务器（用户自己常驻一个在 http://localhost:5173；没在跑时可以临时起一个、用完关掉 —— 见「本地开发环境」）。
 - `pnpm test` —— 全 workspace 跑 `vitest run`。测试以 `*.test.ts` 形式与源码同目录，位于 `packages/**/src/**` 下（include 规则见根目录 `vitest.config.ts`）。
-- `pnpm typecheck` —— 全项目 `tsc --build`。按包单独跑：`pnpm --filter @novai/app typecheck`（vue-tsc）、`pnpm --filter @novai/core typecheck`。
+- `pnpm typecheck` —— 全项目 `tsc --build`。按包单独跑：`pnpm --filter @novai/app typecheck`（vue-tsc）、`pnpm --filter @novai/core typecheck`、`pnpm --filter @novai/storage typecheck`。
 - `pnpm build` —— app 的 vue-tsc + vite build。
 - 跑单个测试文件：`pnpm exec vitest run <路径>`（例如 `pnpm exec vitest run packages/core/src/services/agent-service.session-cache.test.ts`）。
 - 未配置 lint/format 脚本；commitlint + husky 只在提交时运行。
@@ -48,7 +49,8 @@ pnpm monorepo（`packageManager` 固定为 pnpm@10.21.0，workspace glob 为 `pa
 
 - `@novai/core` 必须保持 UI 无关：不许引入 Vue、DOM、store。它只暴露根入口、`./services/*` 和 `./types/*` 子路径（见 `packages/core/package.json`）。
 - `@novai/app` 只能通过该服务层访问 core；UI↔core 契约见 `docs/architecture/UI协作接口契约设计.md`。
-- 本 app 是纯浏览器/Vue SPA（没有 Electron/Tauri 壳）。所有对项目文件的访问都经过 core 的 fs/project 服务 —— 绝不要在 UI 层直接读写用户的小说项目，也不要在 app 代码里使用 Node fs。
+- 目录句柄、目录选择器、权限查询只能出现在 `@novai/storage` 里。core 只有接缝模块 `packages/core/src/core/fs/storage.ts` 可以导入存储包（core 的测试文件同样只能从存储包的唯一入口导入）；`@novai/app` 不依赖存储包 —— 不拿目录句柄、不弹选择器。这几条边界由守卫测试 `packages/core/src/core/fs/storage-boundary.test.ts` 按源码文本守住。
+- 本 app 是纯浏览器/Vue SPA（没有 Electron/Tauri 壳）。所有对项目文件的访问都经过 core 的服务层、最终由存储包落盘 —— 绝不要在 UI 层直接读写用户的小说项目，也不要在 app 代码里使用 Node fs。
 - Agent Loop 的术语和结构以 DeepSeek Harness 为参照（决策 `docs/decisions/0005`）：compaction、spill、scope permissions、turn/step loop、StreamChunk。
 
 ## 参考仓库
