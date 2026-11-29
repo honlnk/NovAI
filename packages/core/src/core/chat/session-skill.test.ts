@@ -4,6 +4,7 @@ import { createChatSession, runChatDriver } from './session'
 import { enqueueToInbox } from './inbox'
 import type { ChatSessionState } from '../../types/chat'
 import type { ProjectConfig, ProjectSnapshot, TreeNode } from '../../types/project'
+import { toTestDirectory } from '../fs/test-support'
 
 /**
  * 技能目录会话接线测试（《技能包底层能力施工计划》阶段 2）：
@@ -155,7 +156,7 @@ function project(withSkills: boolean): ProjectSnapshot {
     id: 'proj-skill-wiring',
     name: '技能接线测试项目',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree,

@@ -21,8 +21,13 @@ import {
   updateTimelineEvent,
 } from './store'
 import { TIMELINE_LEDGER_PATH } from '../../types/timeline'
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
 import type { ProjectSnapshot } from '../../types/project'
+import {
+  readProjectTextFile,
+  removeProjectFile,
+  toTestDirectory,
+  writeProjectTextFile,
+} from '../fs/test-support'
 
 /* ---------- 内存文件系统（与其他 core 测试同款内联实现） ---------- */
 
@@ -161,12 +166,12 @@ function endMarker(options: { id?: string; startId?: string; eventId?: string } 
 }
 
 async function seedLedger(markers: unknown[], version: unknown = 1): Promise<void> {
-  await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({ version, markers }, null, 2))
+  await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({ version, markers }, null, 2))
 }
 
 beforeEach(() => {
   root = createMemoryDirectory('novel')
-  project = { id: 'proj-timeline', handle: root } as unknown as ProjectSnapshot
+  project = { id: 'proj-timeline', fs: toTestDirectory(root) } as unknown as ProjectSnapshot
 })
 
 /* ---------- 载入与损坏 ---------- */
@@ -202,9 +207,9 @@ describe('loadTimelineLedger', () => {
     ['版本不识别', null],
   ])('结构性损坏（%s）→ TimelineCorruptError 携带原始内容', async (_name, version) => {
     if (version === null) {
-      await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({ version: 99, markers: [] }))
+      await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({ version: 99, markers: [] }))
     } else {
-      await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, version)
+      await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, version)
     }
 
     const error = await loadTimelineLedger(project).catch((caught: unknown) => caught)
@@ -213,7 +218,7 @@ describe('loadTimelineLedger', () => {
   })
 
   it('markers 整体不是数组 → 结构性 issue（写入全阻止），不是损坏', async () => {
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: 'nope' }))
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: 'nope' }))
 
     const document = await loadTimelineLedger(project)
 
@@ -314,7 +319,7 @@ describe('非法条目隔离', () => {
     const good = pointMarker({ id: 'TM-x4y5z6a7b8', eventId: 'EVT-h1j2k3l4z5' })
     const orphan = endMarker({ id: 'TM-y5z6a7b8c9', startId: 'TM-zzzzzzzzzz', eventId: 'EVT-g1h2j3k4l5' })
     const raw = JSON.stringify({ version: 1, markers: [good, orphan] }, null, 2)
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, raw)
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, raw)
 
     const document = await loadTimelineLedger(project)
     const preserved = serializeTimelineLedger(document, { preserveIssues: true })
@@ -360,11 +365,11 @@ function elementFile(options: { id?: string; type?: string; name: string }): str
 }
 
 async function seedElement(path: string, options: { id?: string; type?: string; name: string }): Promise<void> {
-  await writeProjectTextFile(root, path, elementFile(options))
+  await writeProjectTextFile(toTestDirectory(root), path, elementFile(options))
 }
 
 async function seedChapter(fileName: string): Promise<void> {
-  await writeProjectTextFile(root, `chapters/${fileName}`, '正文')
+  await writeProjectTextFile(toTestDirectory(root), `chapters/${fileName}`, '正文')
 }
 
 describe('createTimelinePoint', () => {
@@ -404,7 +409,7 @@ describe('createTimelinePoint', () => {
     expect(result.assignedElementIds).toHaveLength(2)
     expect(result.marker.kind === 'point' && result.marker.event.participants[0]).toMatchObject({ role: '主谋' })
     // 懒分配已写回要素文件
-    const content = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const content = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
     expect(content).toMatch(/^id: ELM-[0-9a-z]{10}$/m)
 
     // 参与者引用情节 → 类型不符拒绝
@@ -802,8 +807,8 @@ describe('updateTimelineEvent 基线透传（阶段 3）', () => {
 
     // 外部删掉参与者要素与锚事件、再删章节 → 引用悬空
     await deleteTimelineEvent(project, { eventId: anchor.marker.eventId })
-    await writeProjectTextFile(root, 'chapters/第001章-开端.txt', '__deleted__')
-    await (await import('../fs/project-fs')).removeProjectFile(root, 'chapters/第001章-开端.txt')
+    await writeProjectTextFile(toTestDirectory(root), 'chapters/第001章-开端.txt', '__deleted__')
+    await (await import('../fs/test-support')).removeProjectFile(toTestDirectory(root), 'chapters/第001章-开端.txt')
 
     // 只改标题：悬空参与者 + 失效锚 + 已删章号全部原样保留，保存成功
     const result = await updateTimelineEvent(project, {

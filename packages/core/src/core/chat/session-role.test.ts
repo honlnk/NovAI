@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChatSession, runChatDriver } from './session'
 import { enqueueToInbox } from './inbox'
 import { AGENT_ROLES } from '../agent/roles'
+import { toTestDirectory } from '../fs/test-support'
 import type { ChatSessionState } from '../../types/chat'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
 
@@ -20,12 +21,12 @@ vi.mock('../logging/agent-log', () => ({
 
 const ELEMENT_SCHEMA_CONTENT = '# 要素规范\n一人一文件，文件名即要素名。'
 
-/** 假项目句柄：支持 prompts/ELEMENT.md 读取（约束文档注入路径）。 */
+/** 假项目目录：支持 prompts/ELEMENT.md 读取（约束文档注入路径）。 */
 const stubProject = {
   id: 'proj-direct-chat',
   name: '直聊测试项目',
   config: {} as ProjectConfig,
-  handle: {
+  fs: toTestDirectory({
     async getDirectoryHandle(name: string) {
       if (name !== 'prompts') {
         throw new DOMException(`Not found: ${name}`, 'NotFoundError')
@@ -45,7 +46,7 @@ const stubProject = {
         },
       }
     },
-  },
+  }),
 } as unknown as ProjectSnapshot
 
 const stubConfig = {

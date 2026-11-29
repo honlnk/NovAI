@@ -9,12 +9,15 @@ import type {
 } from '../types'
 import { createDirectoryFromHandle } from './directory'
 import { hasDirectoryPicker, rethrow, showDirectoryPicker } from './platform'
+import { createBrowserRegistry } from './registry'
 
 /**
  * 浏览器后端的环境级对象：目录选择器，以及最近项目登记簿。
  * 环境里没有目录选择器时自检报不支持，由 `createStorage()` 跳过它。
  */
 export function createBrowserStorage(): Storage {
+  const registry = createBrowserRegistry()
+
   return {
     kind: 'browser',
 
@@ -37,21 +40,20 @@ export function createBrowserStorage(): Storage {
       return createDirectoryFromHandle(handle)
     },
 
-    // 登记簿在第 2 期从引擎的最近项目模块迁入；在那之前这几个动作不可用，引擎也还不调用它们
-    async rememberProject(_entry: ProjectEntry, _directory: Directory): Promise<void> {
-      throw unsupported('最近项目登记簿还没有接入存储包')
+    rememberProject(entry, directory) {
+      return registry.rememberProject(entry, directory)
     },
 
-    async listProjects(): Promise<ProjectEntry[]> {
-      throw unsupported('最近项目登记簿还没有接入存储包')
+    listProjects() {
+      return registry.listProjects()
     },
 
-    async forgetProject(_key: string): Promise<void> {
-      throw unsupported('最近项目登记簿还没有接入存储包')
+    forgetProject(key) {
+      return registry.forgetProject(key)
     },
 
-    async openProject(_entry: ProjectEntry, _options: OpenProjectOptions): Promise<Directory | null> {
-      throw unsupported('最近项目登记簿还没有接入存储包')
+    openProject(entry, options) {
+      return registry.openProject(entry, options)
     },
   }
 }

@@ -8,7 +8,6 @@ import {
   updatePlanTool,
 } from './plan-tools'
 import { executeCoreTool, getCoreTools } from './index'
-import { writeProjectTextFile, readProjectTextFile, removeProjectFile } from '../fs/project-fs'
 import { readFileTool } from './file-tools/read-file'
 import { decideWriteToolPermission } from '../agent/permission'
 import { createElementManagerTools } from '../agent/element-manager'
@@ -16,6 +15,12 @@ import { isAgentToolName } from '../agent/tools'
 import type { ProjectSnapshot } from '../../types/project'
 import type { PermissionPreset } from '../../types/project'
 import type { ToolRuntime } from './types'
+import {
+  readProjectTextFile,
+  removeProjectFile,
+  toTestDirectory,
+  writeProjectTextFile,
+} from '../fs/test-support'
 
 /* ---------- 内存文件系统 ---------- */
 
@@ -67,7 +72,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
       let nextContent = ''
       return {
         async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string' ? data : data instanceof Blob ? await data.text() : String(data)
+          nextContent = typeof data === 'string' ? data : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -87,7 +92,7 @@ function fakeProject(): ProjectSnapshot {
     id: 'proj-plans',
     name: '计划工具测试项目',
     rootName: 'test',
-    handle: rootHandle,
+    fs: toTestDirectory(rootHandle),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -147,7 +152,7 @@ describe('CreatePlan', () => {
     expect(createPlanTool.extractChangeDiff?.(output)?.oldText).toBe('')
 
     // 文件真实落盘（普通文件工具读到同一份内容）
-    const raw = await readProjectTextFile(rootHandle, output.sourcePath)
+    const raw = await readProjectTextFile(toTestDirectory(rootHandle), output.sourcePath)
     expect(raw).toBe(output.content)
   })
 
@@ -187,8 +192,8 @@ describe('UpdatePlan', () => {
     const hash = 'contentHash' in read ? read.contentHash : ''
 
     // 外部修改后用旧 hash 替换正文 → 冲突
-    const raw = await readProjectTextFile(rootHandle, created.sourcePath)
-    await writeProjectTextFile(rootHandle, created.sourcePath, raw.replace('原正文', '外部正文'))
+    const raw = await readProjectTextFile(toTestDirectory(rootHandle), created.sourcePath)
+    await writeProjectTextFile(toTestDirectory(rootHandle), created.sourcePath, raw.replace('原正文', '外部正文'))
 
     await expect(
       updatePlanTool.run({ id: created.id, body: '我的正文', expectedContentHash: hash }, runtime()),
@@ -219,7 +224,7 @@ describe('DeletePlan', () => {
     expect(change && 'linesRemoved' in change && change.linesRemoved).toBeGreaterThan(0)
 
     // 原位置已删除
-    await expect(readProjectTextFile(rootHandle, created.sourcePath)).rejects.toThrow()
+    await expect(readProjectTextFile(toTestDirectory(rootHandle), created.sourcePath)).rejects.toThrow()
   })
 
   it('删除不存在的计划报错', async () => {
@@ -231,7 +236,7 @@ describe('DeletePlan', () => {
 
 function makeProject(preset: PermissionPreset): ProjectSnapshot {
   return {
-    handle: {},
+    fs: {},
     config: { settings: { permissionPreset: preset } },
   } as unknown as ProjectSnapshot
 }
@@ -311,7 +316,7 @@ describe('普通文件工具与计划工具的一致性', () => {
     expect(readViaFileTool.content).toContain('原始正文')
 
     // 通用工具直接编辑计划文件（普通文件工具仍可读写计划文件）
-    await writeProjectTextFile(rootHandle, created.sourcePath, readViaFileTool.content.replace('原始正文', '通用工具改的正文'))
+    await writeProjectTextFile(toTestDirectory(rootHandle), created.sourcePath, readViaFileTool.content.replace('原始正文', '通用工具改的正文'))
 
     // 专用工具读到同一份最新内容
     const read = await readPlanTool.run({ id: created.id }, runtime())
@@ -320,7 +325,7 @@ describe('普通文件工具与计划工具的一致性', () => {
 
   it('外部删除计划文件后 ReadPlan 返回 notFound（不残留幽灵卡片）', async () => {
     const created = await createPlanTool.run({ body: 'x' }, runtime())
-    await removeProjectFile(rootHandle, created.sourcePath)
+    await removeProjectFile(toTestDirectory(rootHandle), created.sourcePath)
 
     const read = await readPlanTool.run({ id: created.id }, runtime())
     expect(read).toEqual({ id: created.id, notFound: true })

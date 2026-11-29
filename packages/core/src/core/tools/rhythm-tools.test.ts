@@ -12,6 +12,7 @@ import {
 } from './rhythm-tools'
 import type { ToolRuntime } from './types'
 import { updateRhythmCard } from '../rhythm'
+import { toTestDirectory } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
 
@@ -97,7 +98,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 let root: MemoryDirectoryHandle
 
 function runtime(): ToolRuntime {
-  return { project: { handle: root } as never }
+  return { project: { fs: toTestDirectory(root) } as never }
 }
 
 beforeEach(() => {
@@ -353,7 +354,7 @@ describe('RhythmCheck / RhythmSync / RhythmCurve', () => {
 
     // 收紧到 1：|3-4|=1 ≥ 1 判偏差（一章一卡：第二张样本用另一章）
     const strictRuntime = (): ToolRuntime => ({
-      project: { handle: root, config: { settings: { rhythmDeviationThreshold: 1 } } } as never,
+      project: { fs: toTestDirectory(root), config: { settings: { rhythmDeviationThreshold: 1 } } } as never,
     })
     await rhythmCreateTool.run(
       rhythmCreateTool.validateInput({

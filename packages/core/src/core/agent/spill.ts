@@ -1,5 +1,4 @@
-import { createDirectoryFromHandle, type FileEntry } from '../fs/storage'
-import { writeProjectTextFile } from '../fs/project-fs'
+import type { FileEntry } from '../fs/storage'
 import type { ProjectSnapshot } from '../../types/project'
 
 /**
@@ -63,7 +62,7 @@ export async function maybeSpill(
   const path = `${SPILL_DIR}/${createSpillFileId()}.txt`
 
   try {
-    await writeProjectTextFile(project.handle, path, content)
+    await project.fs.writeText(path, content)
   } catch {
     return content
   }
@@ -92,7 +91,7 @@ export async function sweepExpiredSpillFiles(
   try {
     let entries: FileEntry[]
     try {
-      entries = await createDirectoryFromHandle(project.handle).list(SPILL_DIR)
+      entries = await project.fs.list(SPILL_DIR)
     } catch {
       // 没有溢写目录（或读不到）：没有可清理的
       return 0
@@ -103,7 +102,7 @@ export async function sweepExpiredSpillFiles(
         continue
       }
       try {
-        const fs = createDirectoryFromHandle(project.handle)
+        const fs = project.fs
         const path = `${SPILL_DIR}/${entry.name}`
         const info = await fs.stat(path)
         // 读不到修改时间（个别环境不带）：当作新文件，不删

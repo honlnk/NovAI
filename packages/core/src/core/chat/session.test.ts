@@ -39,7 +39,7 @@ const mockedStream = vi.mocked(streamAgentCompletion)
 const stubProject = {
   id: 'proj-test',
   name: '测试项目',
-  handle: {},
+  fs: {},
   // 空树：要素目录扫描返回空集，不注入目录 reminder
   tree: [],
 } as unknown as ProjectSnapshot

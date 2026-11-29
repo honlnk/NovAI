@@ -18,6 +18,7 @@ import {
 } from './rhythm-service'
 import { RhythmConflictError } from '../types/rhythm'
 import type { ProjectSnapshot } from '../types/project'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
 
@@ -126,7 +127,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -148,7 +149,7 @@ function createProjectSnapshot(id: string, threshold?: number): ProjectSnapshot 
     id,
     name: id,
     rootName: root.name,
-    handle: root as FileSystemDirectoryHandle,
+    fs: toTestDirectory(root),
     config: (threshold !== undefined
       ? { settings: { rhythmDeviationThreshold: threshold } }
       : {}) as ProjectSnapshot['config'],

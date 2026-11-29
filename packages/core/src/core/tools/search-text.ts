@@ -1,6 +1,5 @@
 import { createSpillFileId, SPILL_DIR } from '../agent/spill'
-import { writeProjectTextFile } from '../fs/project-fs'
-import { createDirectoryFromHandle, type Directory } from '../fs/storage'
+import type { Directory } from '../fs/storage'
 import { isNotFoundError, normalizeProjectDirectoryPath } from './path'
 import { createGlobMatcher, walkFiles } from './directory-tools'
 import { assertReadableDirectoryPath } from './file-tools/common'
@@ -70,7 +69,7 @@ export const searchFilesTool: ToolDefinition<'SearchFiles', SearchFilesInput, Se
   },
   async run(input, runtime) {
     const searchPath = input.path ?? ''
-    const fs = createDirectoryFromHandle(runtime.project.handle)
+    const fs = runtime.project.fs
 
     if (searchPath) {
       let exists: boolean
@@ -238,7 +237,7 @@ async function writeSearchSpill(
   ].join('\n')
 
   try {
-    await writeProjectTextFile(runtime.project.handle, path, content)
+    await runtime.project.fs.writeText(path, content)
     return path
   } catch {
     return undefined

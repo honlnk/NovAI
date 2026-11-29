@@ -12,6 +12,7 @@ import { loadSession } from '../core/chat/session-store'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 会话归档（交互优化计划 §3.3）：archivedAt 只增删不改 updatedAt；
@@ -130,7 +131,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-arc',
     name: 'Archive Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-arc',
@@ -215,7 +216,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

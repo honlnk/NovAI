@@ -7,9 +7,9 @@ import {
   createMemoryDirectory,
   createStorage,
   isStorageError,
-  toBrowserHandle,
   type StorageErrorCode,
 } from './index'
+import { toBrowserHandle } from './browser/directory'
 import {
   createFakeDirectory,
   readFakeFile,
@@ -116,9 +116,9 @@ describe('浏览器后端专属', () => {
     vi.unstubAllGlobals()
   })
 
-  /* ---------- 句柄桥接与过渡出口 ---------- */
+  /* ---------- 句柄桥接 ---------- */
 
-  it('同一个句柄总是得到同一个目录对象；过渡出口取回的就是那个句柄', () => {
+  it('同一个句柄总是得到同一个目录对象；登记簿存句柄时取回的就是那个句柄', () => {
     const root = createFakeDirectory()
     const directory = createDirectoryFromHandle(root)
 
@@ -286,6 +286,129 @@ describe('浏览器后端专属', () => {
     removeFakeEntry(root, 'gone')
 
     expect(await rejectionCode(child.removeSelf())).toBe('not-found')
+  })
+
+  /*
+   * 迁自引擎的目录删除模块（第 2 期随模块一起迁入，场景与断言照搬）。
+   * 「删除父目录下的子目录」对应 `remove(name, { recursive: true })`，「删除整个目录（含自身）」对应 `removeSelf()`。
+   */
+
+  it('迁入·桌面：一次性递归删除整个子目录', async () => {
+    const { fs } = seeded({ 'skills/SKILL.md': 's', 'skills/references/词表.md': '词' })
+
+    await fs.remove('skills', { recursive: true })
+
+    expect(await fs.list()).toEqual([])
+  })
+
+  it('迁入·手机版 Chrome：回退逐项删除，子目录层层清空后删除自身', async () => {
+    const { fs } = seeded(
+      {
+        'skills/去AI味/SKILL.md': 's',
+        'skills/去AI味/references/词表.md': '词',
+        'skills/去AI味/references/deep/笔记.md': '笔',
+        'skills/保留/SKILL.md': 'k',
+      },
+      { remove: 'phone' },
+    )
+    await fs.ensureDirectory('skills/去AI味/空目录')
+
+    await fs.remove('skills/去AI味', { recursive: true })
+
+    const remaining: string[] = []
+    for await (const entry of fs.walk('skills')) {
+      remaining.push(entry.path)
+    }
+    expect(remaining).toEqual(['skills/保留', 'skills/保留/SKILL.md'])
+  })
+
+  it('迁入·手机版 Chrome：空文件夹一次删掉，不需要回退', async () => {
+    const { root, fs } = seeded({ 'skills/保留/SKILL.md': 'k' }, { remove: 'phone' })
+    await fs.ensureDirectory('skills/空')
+    root.__ops.length = 0
+
+    await fs.remove('skills/空', { recursive: true })
+
+    expect(types(root)).toEqual(['getDirectoryHandle', 'removeEntry'])
+
+    const remaining: string[] = []
+    for await (const entry of fs.walk('skills')) {
+      remaining.push(entry.path)
+    }
+    expect(remaining).toEqual(['skills/保留', 'skills/保留/SKILL.md'])
+  })
+
+  it('迁入·目录不存在：报 not-found（桌面与手机一致）', async () => {
+    for (const remove of ['desktop', 'phone'] as const) {
+      const { fs } = seeded({}, { remove })
+
+      expect(await rejectionCode(fs.remove('不存在', { recursive: true }))).toBe('not-found')
+    }
+  })
+
+  it('迁入·回退途中发现目录已不存在：同样报 not-found', async () => {
+    const { fs } = seeded({}, { remove: 'always-fails' })
+
+    expect(await rejectionCode(fs.remove('不存在', { recursive: true }))).toBe('not-found')
+  })
+
+  it('迁入·桌面：删除整个目录（含自身）一次做成，旁边的目录不动', async () => {
+    const { root, fs } = seeded({ 'projects/第一本/chapters/第一章.md': '一', 'projects/第二本/.novel/logs/2026.log': '日' })
+    const first = await fs.ensureSubdirectory('projects/第一本')
+    root.__ops.length = 0
+
+    await first.removeSelf()
+
+    expect(root.__ops.filter((op) => op.type === 'remove')).toHaveLength(1)
+    const remaining: string[] = []
+    for await (const entry of fs.walk('projects')) {
+      remaining.push(entry.path)
+    }
+    expect(remaining).toEqual(['projects/第二本', 'projects/第二本/.novel', 'projects/第二本/.novel/logs', 'projects/第二本/.novel/logs/2026.log'])
+  })
+
+  it('迁入·手机版 Chrome：先逐项清空，再删除目录自身，旁边的目录不动', async () => {
+    const { fs } = seeded(
+      { 'projects/第一本/chapters/第一章.md': '一', 'projects/第二本/chapters/第一章.md': '二' },
+      { remove: 'phone' },
+    )
+    const first = await fs.ensureSubdirectory('projects/第一本')
+
+    await first.removeSelf()
+
+    const remaining: string[] = []
+    for await (const entry of fs.walk('projects')) {
+      remaining.push(entry.path)
+    }
+    expect(remaining).toEqual(['projects/第二本', 'projects/第二本/chapters', 'projects/第二本/chapters/第一章.md'])
+  })
+
+  it('迁入·手机版 Chrome 且不带参数的删除自身不接受目录：清空后再试一次递归删除', async () => {
+    const { fs } = seeded({ 'projects/第一本/chapters/第一章.md': '一' }, { remove: 'phone', plainRemoveRejectsDirectory: true })
+    const first = await fs.ensureSubdirectory('projects/第一本')
+
+    await first.removeSelf()
+
+    expect(await fs.list('projects')).toEqual([])
+  })
+
+  it('迁入·浏览器没有删除能力：报不支持，不动任何文件', async () => {
+    const { fs } = seeded({ 'projects/第一本/chapters/第一章.md': '一' }, { remove: 'none' })
+    const first = await fs.ensureSubdirectory('projects/第一本')
+
+    const error = await first.removeSelf().catch((caught: unknown) => caught)
+
+    expect(isStorageError(error)).toBe(true)
+    expect((error as StorageError).code).toBe('unsupported')
+    expect(await fs.readText('projects/第一本/chapters/第一章.md')).toBe('一')
+  })
+
+  it('迁入·目录已不存在：删除自身报 not-found', async () => {
+    const { root, fs } = seeded({ 'projects/第一本/chapters/第一章.md': '一' }, { remove: 'phone' })
+    const first = await fs.ensureSubdirectory('projects/第一本')
+    removeFakeEntry(root, 'projects/第一本')
+
+    expect(await rejectionCode(first.removeSelf())).toBe('not-found')
   })
 
   /* ---------- 追加写 ---------- */

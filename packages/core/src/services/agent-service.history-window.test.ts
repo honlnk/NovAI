@@ -9,6 +9,7 @@ import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { buildSessionFilePath } from '../core/chat/session-store'
 import type { ChatMessage, ChatSessionState, FileChangeRecord } from '../types/chat'
 import type { ProjectSnapshot } from '../types/project'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 历史分页窗口（historyStart / loadOlderMessages）测试：
@@ -153,7 +154,7 @@ function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
     id: 'proj-history',
     name: 'History Test',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {
       project: { name: 'History Test', createdAt: '', updatedAt: '' },
     } as ProjectSnapshot['config'],
@@ -240,7 +241,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

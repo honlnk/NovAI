@@ -5,7 +5,7 @@ import type { AgentRunnableTool, AgentRunnableToolMap } from './tools'
 import type { AgentToolCall } from './messages'
 import type { ProjectSnapshot } from '../../types/project'
 
-const stubProject = { handle: {} } as unknown as ProjectSnapshot
+const stubProject = { fs: {} } as unknown as ProjectSnapshot
 
 function createStubTool(name: string): AgentRunnableTool {
   return {

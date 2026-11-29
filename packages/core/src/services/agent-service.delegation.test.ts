@@ -10,6 +10,7 @@ import {
   _clearSessionCacheForTest,
 } from './agent-service'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
+import { toTestDirectory } from '../core/fs/test-support'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, RunAgentTurnResult } from './types'
 
@@ -22,7 +23,7 @@ import type { AgentUiEvent, RunAgentTurnResult } from './types'
  * confirmations-updated 携委派 sessionId，不穿透主会话）。
  *
  * 全链只 stub fetch（SSE 编排）；session/driver/委派工具/确认链/配置合成全真实。
- * 文件系统用内存 handle（会话落盘/提示词读取/真实写文件走它）。
+ * 文件系统用内存句柄包成的目录对象（会话落盘/提示词读取/真实写文件走它）。
  */
 
 let logIdCounter = 0
@@ -137,16 +138,15 @@ const stubConfig = {
   },
 } as unknown as ProjectConfig
 
-function buildProject(): ProjectSnapshot {
-  const handle = createMemoryDirectory('novel')
+function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
   // readSystemPrompt 不容缺省：预置 prompts/system.md；ELEMENT.md 供要素管理员 reminder 注入
-  seedFile(handle, 'prompts/system.md', '系统提示')
-  seedFile(handle, 'prompts/ELEMENT.md', '# 测试要素规范\n\n一人一文件。')
+  seedFile(root, 'prompts/system.md', '系统提示')
+  seedFile(root, 'prompts/ELEMENT.md', '# 测试要素规范\n\n一人一文件。')
   return {
     id: 'proj-delegate',
     name: 'Delegation Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(root),
     config: stubConfig,
     manifest: {
       projectId: 'proj-delegate',
@@ -231,7 +231,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -278,11 +278,8 @@ describe('委派会话化（service 层端到端）', () => {
   beforeEach(async () => {
     _clearSessionCacheForTest()
     clearRuntimeProjects()
-    projectRoot = buildProject().handle as MemoryDirectoryHandle
-    setRuntimeProject({
-      ...buildProject(),
-      handle: projectRoot,
-    })
+    projectRoot = createMemoryDirectory('novel')
+    setRuntimeProject(buildProject(projectRoot))
     const main = await createSession('proj-delegate')
     mainSessionId = main.sessionId
   })

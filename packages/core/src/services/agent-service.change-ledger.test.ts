@@ -11,6 +11,7 @@ import { query } from '../core/agent/query'
 import type { AgentQueryEvent } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, ChatMessageView, RunAgentTurnResult } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 改动账本（changeLedger）service 层测试：
@@ -480,7 +481,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-ledger',
     name: 'Ledger Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-ledger',
@@ -565,7 +566,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

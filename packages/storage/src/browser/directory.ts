@@ -37,12 +37,12 @@ type PlatformFile = FileSystemFileHandle
 /** 句柄 → 目录对象。同一个句柄总是得到同一个对象，留用的句柄、计时与订阅才能跨调用延续。 */
 const bound = new WeakMap<FileSystemDirectoryHandle, Directory>()
 
-/** 目录对象 → 它背后的句柄，只给过渡出口 `toBrowserHandle` 用。 */
+/** 目录对象 → 它背后的句柄，只给登记簿存句柄用。 */
 const roots = new WeakMap<Directory, FileSystemDirectoryHandle>()
 
 /**
  * 把一个浏览器目录句柄包成目录对象。同一个句柄得到的是同一个对象。
- * 引擎在第 1 期经接缝模块调用它；第 2 期起只有存储包内部（选择器、登记簿）经手句柄。
+ * 只有存储包内部（选择器、登记簿）和引擎的测试辅助模块经手句柄。
  */
 export function createDirectoryFromHandle(handle: FileSystemDirectoryHandle): Directory {
   let directory = bound.get(handle)
@@ -54,19 +54,16 @@ export function createDirectoryFromHandle(handle: FileSystemDirectoryHandle): Di
   return directory
 }
 
-/**
- * 过渡出口（只在第 1 期存在）：取回目录对象背后的浏览器句柄。
- * 第 1 期的项目快照里放的还是句柄，项目根是从目录对象得来的，项目文件层要用它交进快照。
- */
+/** 取回目录对象背后的浏览器句柄。只有登记簿用它：记住一个项目，存进数据库的正是这个句柄。 */
 export function toBrowserHandle(directory: Directory): FileSystemDirectoryHandle {
   const handle = roots.get(directory)
   if (!handle) {
-    throw unsupported('这个目录对象不是浏览器后端的，取不出浏览器句柄')
+    throw unsupported('这个目录对象不是浏览器后端的，存不进登记簿')
   }
   return handle
 }
 
-function fileStat(file: File): FileStat {
+function fileStat(file: File): Omit<TextFile, 'text'> {
   return { name: file.name, kind: 'file', size: file.size, lastModified: file.lastModified }
 }
 

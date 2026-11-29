@@ -1,4 +1,4 @@
-import { createDirectoryFromHandle, isNotFoundError, type Directory, type FileEntry } from '../fs/storage'
+import { isNotFoundError, type Directory, type FileEntry } from '../fs/storage'
 import { parseSkillFile } from './frontmatter'
 import {
   SKILL_DESCRIPTION_MAX_LENGTH,
@@ -26,7 +26,7 @@ import type { ProjectSnapshot } from '../../types/project'
 export async function discoverSkills(project: ProjectSnapshot): Promise<SkillDiscoveryOutcome> {
   const skills: SkillMetadata[] = []
   const diagnostics: SkillDiagnostic[] = []
-  const fs = createDirectoryFromHandle(project.handle)
+  const fs = project.fs
 
   let entries: FileEntry[]
   try {

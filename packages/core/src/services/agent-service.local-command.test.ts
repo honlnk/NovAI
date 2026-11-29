@@ -10,6 +10,7 @@ import { loadSession } from '../core/chat/session-store'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ChatMessage, ProjectConfig, ProjectSnapshot } from '../types/project'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 本地命令紧凑状态行（交互优化计划 §3.2）：/压缩上下文 执行后落一条
@@ -136,7 +137,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-cc',
     name: 'Compact Command Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-cc',
@@ -221,7 +222,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

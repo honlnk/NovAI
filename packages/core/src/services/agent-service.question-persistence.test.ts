@@ -15,6 +15,7 @@ import { loadSession, saveSession } from '../core/chat/session-store'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { AgentUiEvent, ProjectConfig, ProjectSnapshot } from './types'
 import type { ChatSessionState } from '../types/chat'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 提问/回答链路的持久化事件序回归（数据安全计划 §3-4，fetch 真链路版）：
@@ -264,7 +265,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-q',
     name: 'QPersist Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-q',
@@ -349,7 +350,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

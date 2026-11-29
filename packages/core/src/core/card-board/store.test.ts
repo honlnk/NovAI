@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { locateCardContent, nextCardSequence, trashCardFile, writeCardFile } from './store'
-import { writeProjectTextFile } from '../fs/project-fs'
+import { toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 plans store 测试同款内联实现） ---------- */
 
@@ -115,7 +115,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 let root: MemoryDirectoryHandle
 
 function project() {
-  return { handle: root }
+  return { fs: toTestDirectory(root) }
 }
 
 const errors = {
@@ -142,7 +142,7 @@ describe('writeCardFile', () => {
   })
 
   it('同路径覆盖写（no-op 重命名）', async () => {
-    await writeProjectTextFile(root, 'cards/a.md', 'old')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/a.md', 'old')
     await writeCardFile(project(), {
       currentPath: 'cards/a.md',
       nextPath: 'cards/a.md',
@@ -156,8 +156,8 @@ describe('writeCardFile', () => {
   })
 
   it('重命名 = 写新删旧；目标被已有卡片占用时报错', async () => {
-    await writeProjectTextFile(root, 'cards/a.md', 'A')
-    await writeProjectTextFile(root, 'cards/b.md', 'B')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/a.md', 'A')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/b.md', 'B')
 
     await expect(writeCardFile(project(), {
       currentPath: 'cards/a.md',
@@ -173,8 +173,8 @@ describe('writeCardFile', () => {
   })
 
   it('目标被未知文件（不在卡片清单）占用时同样报错', async () => {
-    await writeProjectTextFile(root, 'cards/a.md', 'A')
-    await writeProjectTextFile(root, 'cards/外部手建.md', 'X')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/a.md', 'A')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/外部手建.md', 'X')
 
     await expect(writeCardFile(project(), {
       currentPath: 'cards/a.md',
@@ -186,7 +186,7 @@ describe('writeCardFile', () => {
   })
 
   it('删旧失败时回滚：删掉刚写入的新文件再报错', async () => {
-    await writeProjectTextFile(root, 'foreshadowing/F-001-旧.md', 'OLD')
+    await writeProjectTextFile(toTestDirectory(root), 'foreshadowing/F-001-旧.md', 'OLD')
 
     // 让 foreshadowing 目录删除「旧文件」抛错（getDirectoryHandle 每次返回新包装，
     // 只能从内存 entry 的 entries Map 下手：delete 指定键时抛错）。
@@ -216,7 +216,7 @@ describe('writeCardFile', () => {
 
 describe('trashCardFile', () => {
   it('写 trash 副本后删原文件', async () => {
-    await writeProjectTextFile(root, 'cards/a.md', 'A')
+    await writeProjectTextFile(toTestDirectory(root), 'cards/a.md', 'A')
     const trashPath = await trashCardFile(project(), 'cards/a.md', 'A')
 
     expect(trashPath.startsWith('.novel/trash/')).toBe(true)

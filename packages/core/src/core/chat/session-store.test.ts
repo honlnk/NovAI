@@ -10,6 +10,7 @@ import {
   SESSIONS_DIR,
 } from './session-store'
 import type { ProjectSnapshot } from '../../types/project'
+import { toTestDirectory } from '../fs/test-support'
 
 describe('chat session-store', () => {
   it('saveSession 落盘到 .novel/sessions/<sessionId>.json，刷新 updatedAt', async () => {
@@ -170,7 +171,7 @@ function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
     id: 'test-project',
     name: 'Test Novel',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {
       project: { name: 'Test Novel', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
     } as ProjectSnapshot['config'],
@@ -190,25 +191,9 @@ async function writeSessionRaw(project: ProjectSnapshot, session: ReturnType<typ
   await writeRawText(project, buildSessionFilePath(session.sessionId), JSON.stringify(session, null, 2))
 }
 
+/** 直接往项目目录里写一个文本文件：绕开 saveSession 等引擎入口，但走的仍是目录对象。 */
 async function writeRawText(project: ProjectSnapshot, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()!
-  let current = project.handle as unknown as MemoryDirectoryHandle
-  for (const segment of segments) {
-    let next = current.__entry.entries.get(segment)
-    if (!next) {
-      const dir: MemoryDirectoryEntry = { kind: 'directory', name: segment, entries: new Map() }
-      current.__entry.entries.set(segment, dir)
-      next = dir
-    }
-    current = createDirectoryHandle(next as MemoryDirectoryEntry)
-  }
-  current.__entry.entries.set(fileName, {
-    kind: 'file',
-    name: fileName,
-    content,
-    lastModified: Date.now(),
-  })
+  await project.fs.writeText(path, content)
 }
 
 type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
@@ -267,7 +252,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

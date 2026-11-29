@@ -15,6 +15,7 @@ import {
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, AskUserQuestionRequestView, RunAgentTurnResult } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 主动提问工具（《Agent 主动提问工具计划》第一阶段）service 层端到端：
@@ -168,7 +169,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -200,7 +201,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-ask',
     name: 'Ask Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-ask',

@@ -1,4 +1,3 @@
-import { getProjectTextFile, readProjectTextFile, writeProjectTextFile } from '../../fs/project-fs'
 import { hashContent } from '../../util/hash'
 import { isNotFoundError } from '../path'
 import { assertChapterNumberAvailable, isChapterPath } from '../chapter-name'
@@ -27,11 +26,11 @@ export const createFileTool: ToolDefinition<'CreateFile', CreateFileInput, Creat
 
     // chapters/ 下检测章节编号是否已被占用
     if (isChapterPath(input.path)) {
-      await assertChapterNumberAvailable(runtime.project.handle, input.path)
+      await assertChapterNumberAvailable(runtime.project.fs, input.path)
     }
 
     try {
-      await readProjectTextFile(runtime.project.handle, input.path)
+      await runtime.project.fs.readText(input.path)
       throw new Error(`文件已存在：${input.path}；CreateFile 只用于新建文件。修改已有文件请先用 ReadFile 读取原文，再使用 EditFile 精确替换`)
     } catch (error) {
       if (!isNotFoundError(error)) {
@@ -39,10 +38,10 @@ export const createFileTool: ToolDefinition<'CreateFile', CreateFileInput, Creat
       }
     }
 
-    await writeProjectTextFile(runtime.project.handle, input.path, input.content)
+    await runtime.project.fs.writeText(input.path, input.content)
 
-    // 写盘后取真实 mtime 组 afterVersion（新建无 beforeVersion）；只读句柄，不进读取状态注册表
-    const written = await getProjectTextFile(runtime.project.handle, input.path)
+    // 写盘后重读一次取真实 mtime 组 afterVersion（新建无 beforeVersion）；不进读取状态注册表
+    const written = await runtime.project.fs.readTextWithStat(input.path)
 
     return {
       path: input.path,

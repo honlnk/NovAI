@@ -1,16 +1,21 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory, createMemoryStorage } from '@novai/storage'
 
 import {
   createBlankSkill,
   deleteSkill,
   importSkills,
   listSkills,
-  scanImportSource,
+  prepareSkillImport,
+  releaseSkillImport,
   SkillFolderExistsError,
   SkillImportScanError,
+  SkillImportSourceExpiredError,
   SkillNotFoundError,
 } from './skill-service'
 import { setRuntimeProject } from './project-runtime'
+import { setStorage, type Directory } from '../core/fs/storage'
+import { toTestDirectory } from '../core/fs/test-support'
 import type { ProjectSnapshot } from '../types/project'
 
 /* ---------- 内存文件系统（与 discovery.test.ts 同款内联实现，补 removeEntry recursive） ---------- */
@@ -134,7 +139,7 @@ function project(): ProjectSnapshot {
     id: PROJECT_ID,
     name: 'Test Project',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -191,6 +196,11 @@ function skillMd(description: string, name?: string): string {
 beforeEach(() => {
   root = createDirectoryHandle({ kind: 'directory', name: 'novel', entries: new Map() })
   setRuntimeProject(project())
+  setStorage(createMemoryStorage())
+})
+
+afterEach(() => {
+  setStorage(undefined)
 })
 
 /* ---------- listSkills ---------- */
@@ -296,69 +306,107 @@ describe('createBlankSkill', () => {
   })
 })
 
-/* ---------- scanImportSource / importSkills ---------- */
+/* ---------- prepareSkillImport / importSkills ---------- */
 
-describe('scanImportSource 与 importSkills', () => {
-  function makeSource(): MemoryDirectoryHandle {
-    return createDirectoryHandle({ kind: 'directory', name: '外部技能集', entries: new Map() })
+describe('prepareSkillImport 与 importSkills', () => {
+  /** 让目录选择器交出这个来源。 */
+  function pickSource(source: Directory): void {
+    setStorage(createMemoryStorage({ pick: () => source }))
   }
 
-  it('单技能来源：根下有 SKILL.md，mode single、候选为根名', async () => {
-    const source = makeSource()
-    seedFile('SKILL.md', skillMd('单技能'), source)
+  /** 作者选中的外部文件夹。 */
+  function makeSource(files: Record<string, string> = {}): Directory {
+    return createMemoryDirectory({ name: '外部技能集', files })
+  }
 
-    const scan = await scanImportSource(PROJECT_ID, source)
+  /** 准备一个单技能来源，返回来源编号。 */
+  async function prepareSingle(files: Record<string, string>): Promise<string> {
+    pickSource(makeSource(files))
+    return (await prepareSkillImport(PROJECT_ID))!.sourceId
+  }
 
-    expect(scan.mode).toBe('single')
-    expect(scan.candidates).toEqual([{ folderName: '外部技能集', hasConflict: false }])
+  it('单技能来源：根下有 SKILL.md，mode single、候选为根名；界面只拿到编号', async () => {
+    pickSource(makeSource({ 'SKILL.md': skillMd('单技能') }))
+
+    const preparation = await prepareSkillImport(PROJECT_ID)
+
+    expect(preparation).toMatchObject({
+      sourceName: '外部技能集',
+      mode: 'single',
+      candidates: [{ folderName: '外部技能集', hasConflict: false }],
+    })
+    expect(preparation!.sourceId).toMatch(/^skill-import-/)
+    // 目录留在引擎里，不随结果外泄
+    expect(Object.keys(preparation!)).toEqual(['sourceId', 'sourceName', 'mode', 'candidates'])
   })
 
-  it('合集来源：列出全部含 SKILL.md 的一级子文件夹，已存在的标冲突', async () => {
+  it('用户在目录选择器里点了取消：返回 null', async () => {
+    expect(await prepareSkillImport(PROJECT_ID)).toBeNull()
+  })
+
+  it('目录选择器自己出错（不是取消）：原样抛出，不当成取消吞掉', async () => {
+    setStorage(createMemoryStorage({
+      pick: () => {
+        throw new Error('选择器打不开')
+      },
+    }))
+
+    await expect(prepareSkillImport(PROJECT_ID)).rejects.toThrow('选择器打不开')
+  })
+
+  it('合集来源：列出全部含 SKILL.md 的一级子文件夹，已存在的标冲突，隐藏文件夹不算', async () => {
     seedFile('skills/去AI味/SKILL.md', skillMd('已有'))
-    const source = makeSource()
-    seedFile('去AI味/SKILL.md', skillMd('外部同名'), source)
-    seedFile('文风仿写/SKILL.md', skillMd('外部新技能'), source)
-    seedFile('不是技能/说明.txt', '没有 SKILL.md 的子文件夹', source)
+    pickSource(makeSource({
+      '去AI味/SKILL.md': skillMd('外部同名'),
+      '文风仿写/SKILL.md': skillMd('外部新技能'),
+      '不是技能/说明.txt': '没有 SKILL.md 的子文件夹',
+      '.git/SKILL.md': skillMd('隐藏文件夹里的不算'),
+    }))
 
-    const scan = await scanImportSource(PROJECT_ID, source)
+    const preparation = await prepareSkillImport(PROJECT_ID)
 
-    expect(scan.mode).toBe('collection')
-    const byName = new Map(scan.candidates.map((c) => [c.folderName, c]))
+    expect(preparation!.mode).toBe('collection')
+    const byName = new Map(preparation!.candidates.map((c) => [c.folderName, c]))
     expect(byName.get('去AI味')?.hasConflict).toBe(true)
     expect(byName.get('文风仿写')?.hasConflict).toBe(false)
     expect(byName.has('不是技能')).toBe(false)
+    expect(byName.has('.git')).toBe(false)
   })
 
   it('缺 SKILL.md 导入：报「没有找到技能包」', async () => {
-    const source = makeSource()
-    seedFile('空文件夹/其他.md', '内容', source)
+    pickSource(makeSource({ '空文件夹/其他.md': '内容' }))
 
-    await expect(scanImportSource(PROJECT_ID, source)).rejects.toBeInstanceOf(SkillImportScanError)
+    await expect(prepareSkillImport(PROJECT_ID)).rejects.toBeInstanceOf(SkillImportScanError)
   })
 
-  it('单技能导入：整体复制为 skills/<根名>/，子目录与脚本原样复制', async () => {
-    const source = makeSource()
-    seedFile('SKILL.md', skillMd('单技能'), source)
-    seedFile('references/词表.md', '词表', source)
-    seedFile('scripts/run.py', 'print(1)', source)
+  it('单技能导入：整体复制为 skills/<根名>/，子目录与脚本原样复制，点开头的文件不带进来', async () => {
+    const sourceId = await prepareSingle({
+      'SKILL.md': skillMd('单技能'),
+      'references/词表.md': '词表',
+      'scripts/run.py': 'print(1)',
+      '.DS_Store': '系统垃圾',
+    })
 
-    const outcome = await importSkills(PROJECT_ID, source, ['外部技能集'])
+    const outcome = await importSkills(PROJECT_ID, sourceId, ['外部技能集'])
 
     expect(outcome.imported).toEqual(['外部技能集'])
     expect(outcome.skipped).toEqual([])
     expect(await readFile('skills/外部技能集/SKILL.md')).toContain('单技能')
     expect(await readFile('skills/外部技能集/references/词表.md')).toBe('词表')
     expect(await readFile('skills/外部技能集/scripts/run.py')).toBe('print(1)')
+    expect(await readFile('skills/外部技能集/.DS_Store')).toBeNull()
   })
 
   it('合集导入：勾选项逐个复制，同名跳过不覆盖，未勾选不复制', async () => {
     seedFile('skills/去AI味/SKILL.md', skillMd('项目原有'))
-    const source = makeSource()
-    seedFile('去AI味/SKILL.md', skillMd('外部同名'), source)
-    seedFile('文风仿写/SKILL.md', skillMd('新技能'), source)
-    seedFile('节奏控制/SKILL.md', skillMd('未勾选'), source)
+    pickSource(makeSource({
+      '去AI味/SKILL.md': skillMd('外部同名'),
+      '文风仿写/SKILL.md': skillMd('新技能'),
+      '节奏控制/SKILL.md': skillMd('未勾选'),
+    }))
+    const { sourceId } = (await prepareSkillImport(PROJECT_ID))!
 
-    const outcome = await importSkills(PROJECT_ID, source, ['去AI味', '文风仿写'])
+    const outcome = await importSkills(PROJECT_ID, sourceId, ['去AI味', '文风仿写'])
 
     expect(outcome.imported).toEqual(['文风仿写'])
     expect(outcome.skipped).toEqual([{ folderName: '去AI味', reason: 'exists' }])
@@ -368,13 +416,56 @@ describe('scanImportSource 与 importSkills', () => {
   })
 
   it('导入后 listSkills 能看到导入的技能', async () => {
-    const source = makeSource()
-    seedFile('SKILL.md', skillMd('导入即生效'), source)
+    const sourceId = await prepareSingle({ 'SKILL.md': skillMd('导入即生效') })
 
-    await importSkills(PROJECT_ID, source, ['外部技能集'])
+    await importSkills(PROJECT_ID, sourceId, ['外部技能集'])
     const view = await listSkills(PROJECT_ID)
 
     expect(view.skills.map((s) => s.name)).toEqual(['外部技能集'])
+  })
+
+  it('没有勾选任何候选：什么都不做，也不建 skills/ 目录', async () => {
+    const sourceId = await prepareSingle({ 'SKILL.md': skillMd('单技能') })
+
+    const outcome = await importSkills(PROJECT_ID, sourceId, [])
+
+    expect(outcome).toEqual({ imported: [], skipped: [] })
+    expect([...root.__entry.entries.keys()]).toEqual([])
+  })
+
+  it('来源编号失效（没登记过 / 已释放 / 别的项目的）：报 SkillImportSourceExpiredError，不复制', async () => {
+    const sourceId = await prepareSingle({ 'SKILL.md': skillMd('单技能') })
+
+    await expect(importSkills(PROJECT_ID, 'skill-import-没登记过', ['外部技能集']))
+      .rejects.toBeInstanceOf(SkillImportSourceExpiredError)
+
+    releaseSkillImport(sourceId)
+    await expect(importSkills(PROJECT_ID, sourceId, ['外部技能集']))
+      .rejects.toBeInstanceOf(SkillImportSourceExpiredError)
+
+    const otherSourceId = await prepareSingle({ 'SKILL.md': skillMd('单技能') })
+    setRuntimeProject({ ...project(), id: 'another-project' })
+    await expect(importSkills('another-project', otherSourceId, ['外部技能集']))
+      .rejects.toBeInstanceOf(SkillImportSourceExpiredError)
+
+    expect(await readFile('skills/外部技能集/SKILL.md')).toBeNull()
+  })
+
+  it('同一个项目重新准备：上一个没释放的来源作废', async () => {
+    const first = await prepareSingle({ 'SKILL.md': skillMd('第一份') })
+    const second = await prepareSingle({ 'SKILL.md': skillMd('第二份') })
+    expect(second).not.toBe(first)
+
+    await expect(importSkills(PROJECT_ID, first, ['外部技能集']))
+      .rejects.toBeInstanceOf(SkillImportSourceExpiredError)
+    const outcome = await importSkills(PROJECT_ID, second, ['外部技能集'])
+
+    expect(outcome.imported).toEqual(['外部技能集'])
+    expect(await readFile('skills/外部技能集/SKILL.md')).toContain('第二份')
+  })
+
+  it('释放过的编号重复释放：无事发生', () => {
+    expect(() => releaseSkillImport('skill-import-没登记过')).not.toThrow()
   })
 })
 

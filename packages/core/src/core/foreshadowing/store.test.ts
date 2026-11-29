@@ -5,7 +5,7 @@ import { parseForeshadowingFile } from './parser'
 import { createForeshadowingCard, deleteForeshadowingCard, readForeshadowingCard, updateForeshadowingCard } from './store'
 import { hashContent } from '../util/hash'
 import { ForeshadowingConflictError, ForeshadowingError } from '../../types/foreshadowing'
-import { writeProjectTextFile } from '../fs/project-fs'
+import { toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
 
@@ -93,7 +93,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 let root: MemoryDirectoryHandle
 
 function project() {
-  return { handle: root }
+  return { fs: toTestDirectory(root) }
 }
 
 function collectFiles(): Record<string, string> {
@@ -243,7 +243,7 @@ describe('updateForeshadowingCard', () => {
 
     // 外部编辑器改文件
     const raw = collectFiles()[card.sourcePath]!
-    await writeProjectTextFile(root, card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
+    await writeProjectTextFile(toTestDirectory(root), card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
 
     await expect(updateForeshadowingCard(project(), {
       id: card.id,
@@ -261,7 +261,7 @@ describe('updateForeshadowingCard', () => {
   it('改名目标被占用时报错且原文件无损', async () => {
     const a = await createForeshadowingCard(project(), { name: '旧名', readerView: 'r', plantedAt: '第一卷/第001章' })
     // 手建一个同 ID 前缀的目标文件构造占用（应用创建的卡片 ID 各自不同，不会互相占用）
-    await writeProjectTextFile(root, 'foreshadowing/F-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
+    await writeProjectTextFile(toTestDirectory(root), 'foreshadowing/F-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
 
     await expect(updateForeshadowingCard(project(), { id: a.id, name: '占用名' }))
       .rejects.toThrow('目标文件已存在')
@@ -285,7 +285,7 @@ describe('deleteForeshadowingCard', () => {
 
 describe('scanForeshadowingCards', () => {
   it('手建文件缺 id 时兜底展示；损坏文件进 issues', async () => {
-    await writeProjectTextFile(root, 'foreshadowing/手建.md', '---\nname: 手建伏笔\n---\n\n正文')
+    await writeProjectTextFile(toTestDirectory(root), 'foreshadowing/手建.md', '---\nname: 手建伏笔\n---\n\n正文')
     const scan = await scanForeshadowingCards(project())
 
     expect(scan.cards).toHaveLength(1)
@@ -295,8 +295,8 @@ describe('scanForeshadowingCards', () => {
 
   it('同一 id 的重复文件报告不合并', async () => {
     const content = '---\nid: F-001\nname: A\nplanted_at: 第一卷/第001章\n---\n\n## 读者视角（当时可见事实）\n\nr'
-    await writeProjectTextFile(root, 'foreshadowing/F-001-甲.md', content)
-    await writeProjectTextFile(root, 'foreshadowing/F-001-乙.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'foreshadowing/F-001-甲.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'foreshadowing/F-001-乙.md', content)
 
     const scan = await scanForeshadowingCards(project())
     expect(scan.cards).toHaveLength(2)
@@ -443,7 +443,7 @@ describe('updateForeshadowingCard（作者字段控制权计划阶段 2）', () 
     const legacy = files[seed.sourcePath]!
       .replace(/^payoff_start: .*\n/m, '')
       .replace(/^payoff_end: .*\n/m, '')
-    await writeProjectTextFile(project().handle, seed.sourcePath, legacy)
+    await writeProjectTextFile(project().fs, seed.sourcePath, legacy)
 
     // 保存一个与窗口无关的字段（isRedHerring，不改名避免文件移动）
     await updateForeshadowingCard(project(), { id: seed.id, isRedHerring: true })

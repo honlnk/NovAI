@@ -1,6 +1,6 @@
 import { parseElementFile } from './parser'
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
-import { getProjectContentStamp, isProjectStorageSlow } from '../fs/project-tree-cache'
+import { getProjectContentStamp } from '../fs/project-tree-cache'
+import type { Directory } from '../fs/storage'
 
 import type { ProjectSnapshot, TreeNode } from '../../types/project'
 import type { ElementType } from '../../types/rag'
@@ -51,7 +51,7 @@ export type ElementReferenceIndex = {
  * 关系图谱、时间轴与它们的写入校验每次都要整份索引；文件没被应用改过、其间也没有全量扫描
  * （全量扫描才会发现外部改动），就不必重读。快存储上不留用，每次照常读盘。
  */
-const parsedEntries = new WeakMap<FileSystemDirectoryHandle, Map<string, { stamp: number; entry: ElementReferenceEntry }>>()
+const parsedEntries = new WeakMap<Directory, Map<string, { stamp: number; entry: ElementReferenceEntry }>>()
 
 /**
  * 扫描六类要素目录构建引用索引。逐文件读取解析 frontmatter；单个文件读取失败
@@ -59,17 +59,18 @@ const parsedEntries = new WeakMap<FileSystemDirectoryHandle, Map<string, { stamp
  */
 export async function buildElementReferenceIndex(project: ProjectSnapshot): Promise<ElementReferenceIndex> {
   const paths = collectReferencePaths(project.tree)
-  const keepParsed = isProjectStorageSlow(project.handle)
-  const kept = keepParsed ? parsedEntries.get(project.handle) : undefined
+  // 快慢问目录对象（存储包判定）
+  const keepParsed = project.fs.isSlow()
+  const kept = keepParsed ? parsedEntries.get(project.fs) : undefined
   const parsed = new Map<string, { stamp: number; entry: ElementReferenceEntry }>()
   const entries: ElementReferenceEntry[] = []
   const issues: ElementReferenceIssue[] = []
 
   for (const path of paths) {
     try {
-      const stamp = getProjectContentStamp(project.handle, path)
+      const stamp = getProjectContentStamp(project.fs, path)
       const hit = kept?.get(path)
-      const entry = hit && hit.stamp === stamp ? hit.entry : await parseReferenceEntry(project.handle, path)
+      const entry = hit && hit.stamp === stamp ? hit.entry : await parseReferenceEntry(project.fs, path)
       parsed.set(path, { stamp, entry })
       entries.push(entry)
     } catch (error) {
@@ -82,7 +83,7 @@ export async function buildElementReferenceIndex(project: ProjectSnapshot): Prom
   }
 
   if (keepParsed) {
-    parsedEntries.set(project.handle, parsed)
+    parsedEntries.set(project.fs, parsed)
   }
 
   // 重复 id 检测：同 id 的全部条目保留展示，引用解析按 ambiguous 处理
@@ -106,10 +107,10 @@ export async function buildElementReferenceIndex(project: ProjectSnapshot): Prom
 
 /** 读一个要素文件并解析成索引条目。 */
 async function parseReferenceEntry(
-  handle: FileSystemDirectoryHandle,
+  fs: Directory,
   path: string,
 ): Promise<ElementReferenceEntry> {
-  const content = await readProjectTextFile(handle, path)
+  const content = await fs.readText(path)
   const parsed = parseElementFile(path, content)
   return {
     id: parsed.frontmatter.id.trim(),
@@ -184,7 +185,7 @@ export async function ensureElementId(
   project: ProjectSnapshot,
   sourcePath: string,
 ): Promise<{ id: string; assigned: boolean }> {
-  const original = await readProjectTextFile(project.handle, sourcePath)
+  const original = await project.fs.readText(sourcePath)
   const parsed = parseElementFile(sourcePath, original)
   const existing = parsed.frontmatter.id.trim()
 
@@ -197,7 +198,7 @@ export async function ensureElementId(
   const next = insertIdLine(normalized, id)
   const output = original.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next
 
-  await writeProjectTextFile(project.handle, sourcePath, output)
+  await project.fs.writeText(sourcePath, output)
   return { id, assigned: true }
 }
 

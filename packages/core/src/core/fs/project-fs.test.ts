@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+
+import { createMemoryStorage } from '@novai/storage'
 
 import { createDefaultConfig, DEFAULT_ELEMENT_SCHEMA } from '../project/defaults'
 import {
   createProject,
   inspectProject,
-  loadProjectFromHandle,
+  loadProject,
   readElementSchema,
   readOutlinePrompt,
   readProjectConfig,
@@ -12,6 +14,8 @@ import {
   STRUCTURE_STEP_COUNTS,
   writeProjectConfig,
 } from './project-fs'
+import { setStorage } from './storage'
+import { toTestDirectory } from './test-support'
 import type { ProjectLoadProgress, ProjectLoadReporter, TreeNode } from '../../types/project'
 
 describe('project fs repair', () => {
@@ -34,7 +38,7 @@ describe('project fs repair', () => {
     writeProjectTextSync(rootHandle, 'prompts/system.md', '# System Prompt')
     writeProjectTextSync(rootHandle, 'prompts/scenes/renamed-scene.md', '# Renamed Scene Prompt')
 
-    const project = await repairProject(rootHandle)
+    const project = await repairProject(toTestDirectory(rootHandle))
 
     expect(project.tree).toContainEqual(expect.objectContaining({
       kind: 'directory',
@@ -56,19 +60,19 @@ describe('project fs repair', () => {
     writeProjectTextSync(rootHandle, 'prompts/system.md', '# System Prompt')
 
     // 缺失 → 修复补齐默认规范
-    await repairProject(rootHandle)
+    await repairProject(toTestDirectory(rootHandle))
     await expect(readProjectText(rootHandle, 'prompts/ELEMENT.md')).resolves.toBe(DEFAULT_ELEMENT_SCHEMA)
-    await expect(readElementSchema(rootHandle)).resolves.toBe(DEFAULT_ELEMENT_SCHEMA)
+    await expect(readElementSchema(toTestDirectory(rootHandle))).resolves.toBe(DEFAULT_ELEMENT_SCHEMA)
 
     // 已有（用户改过）→ 不覆盖
     writeProjectTextSync(rootHandle, 'prompts/ELEMENT.md', '# 我自己定的规范')
-    await repairProject(rootHandle)
-    await expect(readElementSchema(rootHandle)).resolves.toBe('# 我自己定的规范')
+    await repairProject(toTestDirectory(rootHandle))
+    await expect(readElementSchema(toTestDirectory(rootHandle))).resolves.toBe('# 我自己定的规范')
   })
 
   it('readElementSchema：文件不存在返回空串不抛错', async () => {
     const rootHandle = createMemoryDirectory('novel')
-    await expect(readElementSchema(rootHandle)).resolves.toBe('')
+    await expect(readElementSchema(toTestDirectory(rootHandle))).resolves.toBe('')
   })
 })
 
@@ -76,7 +80,7 @@ describe('project config 数值钳制', () => {
   it('越界值钳到 UI 边界，非法值回退默认；agentMaxTurns 钳 0-50', async () => {
     const rootHandle = createMemoryDirectory('novel')
     const config = createDefaultConfig('novel')
-    const saved = await writeProjectConfig(rootHandle, {
+    const saved = await writeProjectConfig(toTestDirectory(rootHandle), {
       ...config,
       rerank: { ...config.rerank, topN: 0 },
       completion: { ...config.completion, debounceMs: 10, maxTokens: 9999 },
@@ -100,7 +104,7 @@ describe('project config 数值钳制', () => {
     expect(saved.settings.agentMaxTurns).toBe(0)
 
     // 上限方向也钳
-    const savedHigh = await writeProjectConfig(rootHandle, {
+    const savedHigh = await writeProjectConfig(toTestDirectory(rootHandle), {
       ...config,
       settings: {
         ...config.settings,
@@ -119,27 +123,27 @@ describe('project config 数值钳制', () => {
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
       settings: { agentMaxTurns: 8 },
     }))
-    expect((await readProjectConfig(rootHandle)).settings.agentMaxTurns).toBe(0)
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.agentMaxTurns).toBe(0)
 
     // 用户显式选过的其他值尊重保留
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
       settings: { agentMaxTurns: 5 },
     }))
-    expect((await readProjectConfig(rootHandle)).settings.agentMaxTurns).toBe(5)
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.agentMaxTurns).toBe(5)
 
     // 缺字段照旧补默认 0；非法值回退 0
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: {} }))
-    expect((await readProjectConfig(rootHandle)).settings.agentMaxTurns).toBe(0)
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.agentMaxTurns).toBe(0)
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
       settings: { agentMaxTurns: 'abc' },
     }))
-    expect((await readProjectConfig(rootHandle)).settings.agentMaxTurns).toBe(0)
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.agentMaxTurns).toBe(0)
 
     // 越界显式值钳到 0-50
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
       settings: { agentMaxTurns: 999 },
     }))
-    expect((await readProjectConfig(rootHandle)).settings.agentMaxTurns).toBe(50)
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.agentMaxTurns).toBe(50)
   })
 
   it('JSON 里的非数值（null/字符串/缺失）回退默认值', async () => {
@@ -152,7 +156,7 @@ describe('project config 数值钳制', () => {
       },
     }))
 
-    const config = await readProjectConfig(rootHandle)
+    const config = await readProjectConfig(toTestDirectory(rootHandle))
 
     expect(config.settings.conversationTokenLimit).toBe(12000)
     expect(config.settings.compressionKeepRecentTurns).toBe(5)
@@ -163,20 +167,20 @@ describe('project config 数值钳制', () => {
     const rootHandle = createMemoryDirectory('novel')
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: {} }))
 
-    const config = await readProjectConfig(rootHandle)
+    const config = await readProjectConfig(toTestDirectory(rootHandle))
     expect(config.settings.permissionPreset).toBe('chapter-material')
-    await writeProjectConfig(rootHandle, {
+    await writeProjectConfig(toTestDirectory(rootHandle), {
       ...config,
       settings: { ...config.settings, permissionPreset: 'nonsense' as never },
     })
-    expect((await readProjectConfig(rootHandle)).settings.permissionPreset).toBe('chapter-material')
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.permissionPreset).toBe('chapter-material')
 
     // 合法档位原样保留
-    await writeProjectConfig(rootHandle, {
+    await writeProjectConfig(toTestDirectory(rootHandle), {
       ...config,
       settings: { ...config.settings, permissionPreset: 'review' },
     })
-    expect((await readProjectConfig(rootHandle)).settings.permissionPreset).toBe('review')
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.permissionPreset).toBe('review')
   })
 })
 
@@ -185,7 +189,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
     const rootHandle = createMemoryDirectory('novel')
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: {} }))
 
-    const config = await readProjectConfig(rootHandle)
+    const config = await readProjectConfig(toTestDirectory(rootHandle))
     expect(config.elementManager).toBeUndefined()
   })
 
@@ -201,7 +205,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
       },
     }))
 
-    const config = await readProjectConfig(rootHandle)
+    const config = await readProjectConfig(toTestDirectory(rootHandle))
     expect(config.elementManager?.llm).toEqual({
       baseUrl: 'https://strong.example.com', apiKey: 'k', model: 'claude-x',
       protocol: 'anthropic', reasoningEffort: 'max',
@@ -217,7 +221,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
         },
       },
     }))
-    const stripped = await readProjectConfig(rootHandle)
+    const stripped = await readProjectConfig(toTestDirectory(rootHandle))
     expect(stripped.elementManager?.llm && 'reasoningEffort' in stripped.elementManager.llm).toBe(false)
   })
 
@@ -231,7 +235,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
         permissionPreset: 'full',
       },
     }))
-    let config = await readProjectConfig(rootHandle)
+    let config = await readProjectConfig(toTestDirectory(rootHandle))
     expect(config.elementManager?.llm).toBeUndefined()
     expect(config.elementManager?.permissionPreset).toBe('full')
 
@@ -241,7 +245,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
         llm: { baseUrl: 'https://x.com', apiKey: 'k', model: 'm', protocol: 'grpc' as never },
       },
     }))
-    config = await readProjectConfig(rootHandle)
+    config = await readProjectConfig(toTestDirectory(rootHandle))
     expect(config.elementManager).toBeUndefined()
   })
 
@@ -252,7 +256,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
       writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
         elementManager: { permissionPreset: preset as never },
       }))
-      const config = await readProjectConfig(rootHandle)
+      const config = await readProjectConfig(toTestDirectory(rootHandle))
       expect(config.elementManager).toBeUndefined()
     }
   })
@@ -276,7 +280,7 @@ describe('scenes→outlines 迁移（W3）', () => {
     const rootHandle = createMemoryDirectory('novel')
     writeLegacyProject(rootHandle)
 
-    const project = await loadProjectFromHandle(rootHandle)
+    const project = await loadProject(toTestDirectory(rootHandle))
 
     // 文件迁移且内容不动
     await expect(readProjectText(rootHandle, 'prompts/outlines/main.md')).resolves.toBe('# 主线大纲')
@@ -285,22 +289,22 @@ describe('scenes→outlines 迁移（W3）', () => {
     await expect(readProjectText(rootHandle, 'prompts/scenes/main.md')).rejects.toThrow('Not found')
     // config：旧字段名 + scenes/ 前缀 → activeOutlinePath + outlines/ 前缀，且已写回盘
     expect(project.config.settings.activeOutlinePath).toBe('prompts/outlines/main.md')
-    const writtenConfig = await readProjectConfig(rootHandle)
+    const writtenConfig = await readProjectConfig(toTestDirectory(rootHandle))
     expect(writtenConfig.settings.activeOutlinePath).toBe('prompts/outlines/main.md')
     // 旧字段名随写回丢弃（真机验证发现 ...spread 曾把它原样带回）
     expect((writtenConfig.settings as Record<string, unknown>).activeScenePromptPath).toBeUndefined()
     // outlines/ 下的文件可按新路径读到
-    await expect(readOutlinePrompt(rootHandle, 'prompts/outlines/main.md')).resolves.toBe('# 主线大纲')
+    await expect(readOutlinePrompt(toTestDirectory(rootHandle), 'prompts/outlines/main.md')).resolves.toBe('# 主线大纲')
     // 旧路径不再命中（readOutlinePrompt 只认 outlines/ 前缀）
-    await expect(readOutlinePrompt(rootHandle, 'prompts/scenes/main.md')).resolves.toBe('')
+    await expect(readOutlinePrompt(toTestDirectory(rootHandle), 'prompts/scenes/main.md')).resolves.toBe('')
   })
 
   it('幂等：再次打开不重复迁移、状态稳定', async () => {
     const rootHandle = createMemoryDirectory('novel')
     writeLegacyProject(rootHandle)
 
-    await loadProjectFromHandle(rootHandle)
-    const second = await loadProjectFromHandle(rootHandle)
+    await loadProject(toTestDirectory(rootHandle))
+    const second = await loadProject(toTestDirectory(rootHandle))
 
     expect(second.config.settings.activeOutlinePath).toBe('prompts/outlines/main.md')
     await expect(readProjectText(rootHandle, 'prompts/outlines/main.md')).resolves.toBe('# 主线大纲')
@@ -312,7 +316,7 @@ describe('scenes→outlines 迁移（W3）', () => {
     writeLegacyProject(rootHandle)
     writeProjectTextSync(rootHandle, 'prompts/outlines/main.md', '# 已存在的大纲')
 
-    await loadProjectFromHandle(rootHandle)
+    await loadProject(toTestDirectory(rootHandle))
 
     // 冲突文件不覆盖
     await expect(readProjectText(rootHandle, 'prompts/outlines/main.md')).resolves.toBe('# 已存在的大纲')
@@ -328,15 +332,15 @@ describe('scenes→outlines 迁移（W3）', () => {
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({
       settings: { activeOutlinePath: 'prompts/scenes/keep.md' },
     }))
-    expect((await readProjectConfig(rootHandle)).settings.activeOutlinePath).toBe('prompts/outlines/keep.md')
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.activeOutlinePath).toBe('prompts/outlines/keep.md')
 
     // 缺省 / null / 非字符串
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: {} }))
-    expect((await readProjectConfig(rootHandle)).settings.activeOutlinePath).toBeNull()
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.activeOutlinePath).toBeNull()
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: { activeScenePromptPath: null } }))
-    expect((await readProjectConfig(rootHandle)).settings.activeOutlinePath).toBeNull()
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.activeOutlinePath).toBeNull()
     writeProjectTextSync(rootHandle, 'novel.config.json', JSON.stringify({ settings: { activeScenePromptPath: 42 } }))
-    expect((await readProjectConfig(rootHandle)).settings.activeOutlinePath).toBeNull()
+    expect((await readProjectConfig(toTestDirectory(rootHandle))).settings.activeOutlinePath).toBeNull()
   })
 })
 
@@ -353,7 +357,7 @@ describe('project fs load progress', () => {
     writeProjectTextSync(rootHandle, 'chapters/chapter-001.md', '# 第一章')
     writeProjectTextSync(rootHandle, 'elements/characters/主角.md', '# 主角')
 
-    const { events, result } = await collectProgress((onProgress) => repairProject(rootHandle, onProgress))
+    const { events, result } = await collectProgress((onProgress) => repairProject(toTestDirectory(rootHandle), onProgress))
 
     const structure = events.filter((event) => event.phase === 'structure')
     // 起点 + 20 步 = 21 次；每一步的总量都是 20
@@ -404,7 +408,7 @@ describe('project fs load progress', () => {
     seedMinimalProject(rootHandle)
     writeProjectTextSync(rootHandle, 'prompts/outlines/outline-001.md', '# 大纲')
 
-    const { events } = await collectProgress((onProgress) => loadProjectFromHandle(rootHandle, onProgress))
+    const { events } = await collectProgress((onProgress) => loadProject(toTestDirectory(rootHandle), onProgress))
 
     expect(events.filter((event) => event.phase === 'scan').map((event) => ({
       files: event.files,
@@ -421,11 +425,11 @@ describe('project fs load progress', () => {
     ])
   })
 
-  it('loadProjectFromHandle 单独调用：读取 3 步从 0 报到 3', async () => {
+  it('loadProject 单独调用：读取 3 步从 0 报到 3', async () => {
     const rootHandle = createMemoryDirectory('novel')
     seedMinimalProject(rootHandle)
 
-    const { events } = await collectProgress((onProgress) => loadProjectFromHandle(rootHandle, onProgress))
+    const { events } = await collectProgress((onProgress) => loadProject(toTestDirectory(rootHandle), onProgress))
 
     const structure = events.filter((event) => event.phase === 'structure')
     expect(structure.map((event) => event.current)).toEqual([0, 1, 2, 3])
@@ -437,12 +441,12 @@ describe('project fs load progress', () => {
     ])
   })
 
-  it('loadProjectFromHandle 接在修复段之后：接着 17 报到 20，不重复报起点', async () => {
+  it('loadProject 接在修复段之后：接着 17 报到 20，不重复报起点', async () => {
     const rootHandle = createMemoryDirectory('novel')
     seedMinimalProject(rootHandle)
 
     const { events } = await collectProgress((onProgress) =>
-      loadProjectFromHandle(rootHandle, onProgress, { offset: 17, total: 20 }))
+      loadProject(toTestDirectory(rootHandle), onProgress, { offset: 17, total: 20 }))
 
     const structure = events.filter((event) => event.phase === 'structure')
     expect(structure.map((event) => event.current)).toEqual([18, 19, 20])
@@ -453,7 +457,7 @@ describe('project fs load progress', () => {
     const rootHandle = createMemoryDirectory('novel')
     seedMinimalProject(rootHandle)
 
-    const { events } = await collectProgress((onProgress) => inspectProject(rootHandle, onProgress))
+    const { events } = await collectProgress((onProgress) => inspectProject(toTestDirectory(rootHandle), onProgress))
 
     // 最小项目缺章节等目录：体检照常走完 9 步，不因发现问题而提前结束
     expect(events.map((event) => event.current)).toEqual(countUp(0, 9))
@@ -476,7 +480,7 @@ describe('project fs load progress', () => {
     seedMinimalProject(rootHandle)
 
     const { events } = await collectProgress((onProgress) =>
-      inspectProject(rootHandle, onProgress, { offset: 0, total: 29 }))
+      inspectProject(toTestDirectory(rootHandle), onProgress, { offset: 0, total: 29 }))
 
     expect(events.map((event) => event.current)).toEqual(countUp(0, 9))
     expect(events.every((event) => event.total === 29)).toBe(true)
@@ -487,7 +491,7 @@ describe('project fs load progress', () => {
     seedMinimalProject(rootHandle)
 
     const { events } = await collectProgress((onProgress) =>
-      inspectProject(rootHandle, onProgress, { offset: 9, total: 29 }))
+      inspectProject(toTestDirectory(rootHandle), onProgress, { offset: 9, total: 29 }))
 
     expect(events.map((event) => event.current)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18])
     expect(events.every((event) => event.total === 29)).toBe(true)
@@ -495,7 +499,7 @@ describe('project fs load progress', () => {
 
   it('createProject：先报等待授权，结构阶段从 0 报到 21（创建 18 + 读取 3）', async () => {
     const parentHandle = createMemoryDirectory('books')
-    vi.stubGlobal('window', { showDirectoryPicker: vi.fn(async () => parentHandle) })
+    setStorage(createMemoryStorage({ pick: () => toTestDirectory(parentHandle) }))
 
     try {
       const { events, result } = await collectProgress((onProgress) => createProject('我的小说', onProgress))
@@ -518,7 +522,7 @@ describe('project fs load progress', () => {
       expect(result.name).toBe('我的小说')
       expect([...parentHandle.__entry.entries.keys()]).toEqual(['我的小说'])
     } finally {
-      vi.unstubAllGlobals()
+      setStorage(undefined)
     }
   })
 })
@@ -684,7 +688,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

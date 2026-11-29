@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { discoverSkills } from './discovery'
 import type { ProjectSnapshot } from '../../types/project'
+import { toTestDirectory } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 json-ledger 测试同款内联实现） ---------- */
 
@@ -107,7 +108,7 @@ function project(): ProjectSnapshot {
     id: 'test-project',
     name: 'Test Project',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],

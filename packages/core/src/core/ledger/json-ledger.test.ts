@@ -6,8 +6,8 @@ import {
   readJsonLedger,
   writeJsonLedger,
 } from './json-ledger'
-import { writeProjectTextFile } from '../fs/project-fs'
 import { hashContent } from '../util/hash'
+import { toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
 
@@ -137,7 +137,7 @@ function recordLike(value: unknown): value is Record<string, unknown> {
 let root: MemoryDirectoryHandle
 
 function project() {
-  return { handle: root }
+  return { fs: toTestDirectory(root) }
 }
 
 const PATH = 'elements/relations.json'
@@ -153,7 +153,7 @@ describe('readJsonLedger', () => {
 
   it('合法账本返回对象与内容哈希', async () => {
     const content = JSON.stringify({ version: 1, items: ['a'] })
-    await writeProjectTextFile(root, PATH, content)
+    await writeProjectTextFile(toTestDirectory(root), PATH, content)
 
     const result = await readJsonLedger({ project: project(), path: PATH, revive })
     expect(result?.ledger).toEqual({ version: 1, items: ['a'] })
@@ -161,7 +161,7 @@ describe('readJsonLedger', () => {
   })
 
   it('JSON 解析失败抛损坏错误并携带原始内容', async () => {
-    await writeProjectTextFile(root, PATH, '{oops')
+    await writeProjectTextFile(toTestDirectory(root), PATH, '{oops')
 
     const error = await readJsonLedger({ project: project(), path: PATH, revive }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JsonLedgerCorruptError)
@@ -170,7 +170,7 @@ describe('readJsonLedger', () => {
   })
 
   it('根结构不合法（版本不识别）抛损坏错误', async () => {
-    await writeProjectTextFile(root, PATH, JSON.stringify({ version: 2, items: [] }))
+    await writeProjectTextFile(toTestDirectory(root), PATH, JSON.stringify({ version: 2, items: [] }))
 
     await expect(readJsonLedger({ project: project(), path: PATH, revive })).rejects.toBeInstanceOf(JsonLedgerCorruptError)
   })
@@ -191,7 +191,7 @@ describe('writeJsonLedger', () => {
   })
 
   it('expectedContentHash=null 但文件已存在 → 冲突（新建不得覆盖）', async () => {
-    await writeProjectTextFile(root, PATH, JSON.stringify({ version: 1, items: ['x'] }))
+    await writeProjectTextFile(toTestDirectory(root), PATH, JSON.stringify({ version: 1, items: ['x'] }))
 
     const error = await writeJsonLedger({
       project: project(),
@@ -204,7 +204,7 @@ describe('writeJsonLedger', () => {
   })
 
   it('expectedContentHash 与磁盘不一致 → 冲突并携带磁盘当前哈希', async () => {
-    await writeProjectTextFile(root, PATH, JSON.stringify({ version: 1, items: ['外部修改'] }))
+    await writeProjectTextFile(toTestDirectory(root), PATH, JSON.stringify({ version: 1, items: ['外部修改'] }))
 
     const staleHash = hashContent(JSON.stringify({ version: 1, items: [] }))
     const error = await writeJsonLedger({
@@ -248,7 +248,7 @@ describe('writeJsonLedger', () => {
   })
 
   it("expectedContentHash='force' 跳过版本检查（仅损坏重置出口使用）", async () => {
-    await writeProjectTextFile(root, PATH, 'corrupt!!!')
+    await writeProjectTextFile(toTestDirectory(root), PATH, 'corrupt!!!')
 
     await writeJsonLedger({
       project: project(),

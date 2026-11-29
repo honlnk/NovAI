@@ -752,8 +752,8 @@ async function buildSessionTurnInput(input: {
   // 大纲与项目记忆：走 user-role 注入链路，特化角色是否注入由 runDriverTurn 按角色声明取舍
   // （system 恒定对前缀缓存友好，记忆是背景可被用户当轮指令压过）。
   const outlinePath = project.config.settings.activeOutlinePath ?? null
-  const outlineContent = await readOutlinePrompt(project.handle, outlinePath)
-  const novaiOverview = await readNovAiOverview(project.handle)
+  const outlineContent = await readOutlinePrompt(project.fs, outlinePath)
+  const novaiOverview = await readNovAiOverview(project.fs)
   // 写工具确认回调：构造预览 → 广播 confirmation-required → 等 UI 调 respondConfirmation。
   // 非主角色会话的确认卡带角色标签（「要素管理员」），UI 区分请求方。
   const confirm: ConfirmHandler = (request) =>
@@ -774,7 +774,7 @@ async function buildSessionTurnInput(input: {
     instruction: '',
     project: effectiveProject,
     config: effectiveConfig,
-    systemPrompt: await readSystemPrompt(project.handle),
+    systemPrompt: await readSystemPrompt(project.fs),
     novaiOverview,
     outline: { path: outlinePath, content: outlineContent },
     activeFilePath: input.activeFilePath !== undefined

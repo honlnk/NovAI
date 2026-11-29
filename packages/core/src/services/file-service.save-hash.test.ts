@@ -4,6 +4,7 @@ import type { ProjectSnapshot } from '../types/project'
 import { setRuntimeProject, removeRuntimeProject } from './project-runtime'
 import { FileSaveConflictError, writeFile } from './file-service'
 import { hashContent } from '../core/util/hash'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 人工保存版本校验（正文自动保存与并发冲突交互重设计计划 §四.3 第 9 条）：
@@ -59,7 +60,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
       let nextContent = ''
       return {
         async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string' ? data : data instanceof Blob ? await data.text() : String(data)
+          nextContent = typeof data === 'string' ? data : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -100,7 +101,7 @@ beforeEach(() => {
     id: PROJECT_ID,
     name: '测试项目',
     rootName: 'novel',
-    handle: rootHandle,
+    fs: toTestDirectory(rootHandle),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],

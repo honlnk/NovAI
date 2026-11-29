@@ -19,8 +19,8 @@ import {
 } from './store'
 import { RELATION_LEDGER_PATH } from '../../types/relation'
 import { TIMELINE_LEDGER_PATH } from '../../types/timeline'
-import { writeProjectTextFile, readProjectTextFile } from '../fs/project-fs'
 import type { ProjectSnapshot } from '../../types/project'
+import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与其他 core 测试同款内联实现） ---------- */
 
@@ -122,13 +122,13 @@ function elementFile(options: { id?: string; type?: string; name: string; summar
 }
 
 async function seedElement(path: string, options: { id?: string; type?: string; name: string; summary?: string }): Promise<string> {
-  await writeProjectTextFile(root, path, elementFile(options))
+  await writeProjectTextFile(toTestDirectory(root), path, elementFile(options))
   return path
 }
 
 beforeEach(() => {
   root = createMemoryDirectory('novel')
-  project = { id: 'proj-rel', handle: root } as unknown as ProjectSnapshot
+  project = { id: 'proj-rel', fs: toTestDirectory(root) } as unknown as ProjectSnapshot
 })
 
 /* ---------- 建立与校验 ---------- */
@@ -153,11 +153,11 @@ describe('createRelation', () => {
     expect(result.assignedElementIds.every((item) => /^ELM-[0-9a-z]{10}$/.test(item.id))).toBe(true)
 
     // frontmatter 已写回稳定标识
-    const linContent = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const linContent = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
     expect(linContent).toMatch(/^id: ELM-[0-9a-z]{10}$/m)
 
     // 账本文件已落盘且可回读
-    const ledgerRaw = await readProjectTextFile(root, RELATION_LEDGER_PATH)
+    const ledgerRaw = await readProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH)
     expect(ledgerRaw).toContain('"version": 1')
     const document = await loadRelationLedger(project)
     expect(document.relations).toHaveLength(1)
@@ -343,7 +343,7 @@ describe('异常数据隔离与清理', () => {
       relations: [...document.relations, { id: 'REL-bad0000000', from: { kind: 'element', id: 'ELM-aaaaaaaaaa' } }],
       layout: { 'ELM-aaaaaaaaaa': { x: '东', y: 1 } },
     }, null, 2)
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, raw)
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, raw)
 
     const loaded = await loadRelationLedger(project)
     expect(loaded.relations).toHaveLength(1)
@@ -367,7 +367,7 @@ describe('异常数据隔离与清理', () => {
   })
 
   it('结构性损坏（非 JSON）→ RelationCorruptError，携带原文', async () => {
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, '{ 这不是 JSON')
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, '{ 这不是 JSON')
 
     await expect(loadRelationLedger(project)).rejects.toThrow(RelationCorruptError)
     await expect(createRelation(project, {
@@ -375,12 +375,12 @@ describe('异常数据隔离与清理', () => {
       to: { kind: 'element', type: 'character', name: '谁' },
       type: '盟友',
     })).rejects.toBeTruthy()
-    const raw = await readProjectTextFile(root, RELATION_LEDGER_PATH)
+    const raw = await readProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH)
     expect(raw).toBe('{ 这不是 JSON')
   })
 
   it('版本号不识别 → RelationCorruptError', async () => {
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, JSON.stringify({ version: 99, relations: [], layout: {} }))
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, JSON.stringify({ version: 99, relations: [], layout: {} }))
     await expect(loadRelationLedger(project)).rejects.toThrow('不识别的账本版本')
   })
 })
@@ -456,7 +456,7 @@ describe('queryRelations / checkRelationLedger', () => {
     const document = await loadRelationLedger(project)
     const dup = { ...document.relations[0]!, id: 'REL-dupe000000' }
     const dangling = { ...document.relations[0]!, id: 'REL-dang0000000', to: { kind: 'element', id: 'ELM-zzzzzzzzzz' } }
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, JSON.stringify({
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, JSON.stringify({
       version: 1,
       relations: [...document.relations, dup, dangling],
       layout: {},
@@ -473,7 +473,7 @@ describe('queryRelations / checkRelationLedger', () => {
 
 describe('事件端点：登记、校验、级联与检查', () => {
   async function seedTimelineEvent(eventId: string, title: string): Promise<void> {
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({
       version: 1,
       markers: [
         {
@@ -531,7 +531,7 @@ describe('事件端点：登记、校验、级联与检查', () => {
   })
 
   it('时间线账本损坏时事件端点登记被拒绝并提示修复', async () => {
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, '根本不是 JSON')
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, '根本不是 JSON')
     await seedElement('elements/characters/林澜.md', { name: '林澜' })
 
     await expect(createRelation(project, {
@@ -561,7 +561,7 @@ describe('事件端点：登记、校验、级联与检查', () => {
     expect(updated.previous.from).toEqual({ kind: 'element', id: 'ELM-aaaaaaaaaa' })
 
     // 同 eventId 选择器 = 端点未变：即使时间线账本被清空也不再解析
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: [] }, null, 2))
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: [] }, null, 2))
     const untouched = await updateRelation(project, {
       id: created.relation.id,
       from: { kind: 'event', eventId: 'EVT-cccccccccc' },
@@ -620,13 +620,13 @@ describe('事件端点：登记、校验、级联与检查', () => {
     expect((await checkRelationLedger(project)).issues).toHaveLength(0)
 
     // 事件被删除（账本还在，事件没了）
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: [] }, null, 2))
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({ version: 1, markers: [] }, null, 2))
     const { issues } = await checkRelationLedger(project)
     expect(issues).toHaveLength(1)
     expect(issues[0]).toMatchObject({ kind: 'dangling-reference', id: 'EVT-cccccccccc', endpoint: 'from' })
 
     // 时间线账本损坏（JSON 无法解析）：不误报、不崩溃（事件检查跳过，由时间线界面呈现损坏态）
-    await writeProjectTextFile(root, TIMELINE_LEDGER_PATH, '根本不是 JSON')
+    await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, '根本不是 JSON')
     expect((await checkRelationLedger(project)).issues).toHaveLength(0)
   })
 })
@@ -644,7 +644,7 @@ describe('review 修复批', () => {
 
   async function injectRaw(extraRelations: unknown[], extraLayout: Record<string, unknown> = {}) {
     const document = await loadRelationLedger(project)
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, JSON.stringify({
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, JSON.stringify({
       version: 1,
       relations: [...document.relations, ...extraRelations],
       layout: { ...document.layout, ...extraLayout },
@@ -658,7 +658,7 @@ describe('review 修复批', () => {
 
     await saveRelationLayout(project, { 'ELM-aaaaaaaaaa': { x: 1, y: 2 } })
 
-    const raw = JSON.parse(await readProjectTextFile(root, RELATION_LEDGER_PATH))
+    const raw = JSON.parse(await readProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH))
     expect(raw.relations).toHaveLength(2)
     expect(raw.relations[1]).toEqual(bad)
     expect(raw.layout['ELM-zzzzzzzzzz']).toEqual({ x: '东', y: 1 })
@@ -667,9 +667,9 @@ describe('review 修复批', () => {
   })
 
   it('#2 relations 整体不是数组时坐标保存拒绝（无法原样写回）', async () => {
-    await writeProjectTextFile(root, RELATION_LEDGER_PATH, JSON.stringify({ version: 1, relations: { 坏: true }, layout: {} }))
+    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, JSON.stringify({ version: 1, relations: { 坏: true }, layout: {} }))
     await expect(saveRelationLayout(project, { 'ELM-aaaaaaaaaa': { x: 1, y: 2 } })).rejects.toThrow('清理异常条目')
-    expect(JSON.parse(await readProjectTextFile(root, RELATION_LEDGER_PATH)).relations).toEqual({ 坏: true })
+    expect(JSON.parse(await readProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH)).relations).toEqual({ 坏: true })
   })
 
   it('#3 只改类型/描述时端点即使悬空也能保存；传入与当前相同的标识不重新解析', async () => {
@@ -693,7 +693,7 @@ describe('review 修复批', () => {
       to: { kind: 'element', type: 'character', name: '不存在的人' },
       type: '合作',
     })).rejects.toThrow('找不到')
-    expect(await readProjectTextFile(root, 'elements/characters/孙七.md')).toMatch(/^id: $/m)
+    expect(await readProjectTextFile(toTestDirectory(root), 'elements/characters/孙七.md')).toMatch(/^id: $/m)
   })
 
   it('#4 自环在分配标识前拦截（同一无标识要素按路径判定）', async () => {
@@ -703,7 +703,7 @@ describe('review 修复批', () => {
       to: { kind: 'element', sourcePath: 'elements/characters/孙七.md' },
       type: '自省',
     })).rejects.toThrow('自环')
-    expect(await readProjectTextFile(root, 'elements/characters/孙七.md')).toMatch(/^id: $/m)
+    expect(await readProjectTextFile(toTestDirectory(root), 'elements/characters/孙七.md')).toMatch(/^id: $/m)
   })
 
   it('按路径定位无标识要素：登记成功并懒分配标识', async () => {
@@ -738,7 +738,7 @@ describe('review 修复批', () => {
 
     const result = await removeRelationsReferencing(project, 'ELM-aaaaaaaaaa')
     expect(result.removedRelations.map((relation) => relation.id)).toEqual([created.relation.id])
-    const raw = JSON.parse(await readProjectTextFile(root, RELATION_LEDGER_PATH))
+    const raw = JSON.parse(await readProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH))
     expect(raw.relations).toEqual([bad])
   })
 

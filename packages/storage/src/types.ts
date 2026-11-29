@@ -16,8 +16,17 @@ export type FileStat = {
   lastModified?: number
 }
 
-/** 读出来的一个文本文件：内容加上文件的状态。 */
-export type TextFile = FileStat & { text: string }
+/**
+ * 读出来的一个文本文件：内容加上文件的状态。大小与修改时间必有——
+ * 引擎的读后写校验靠它们判断「读过的文件有没有被改过」。
+ */
+export type TextFile = {
+  name: string
+  kind: 'file'
+  size: number
+  lastModified: number
+  text: string
+}
 
 export type WalkEntry = FileEntry & {
   /** 相对目录对象根的路径。 */

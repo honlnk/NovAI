@@ -1,6 +1,6 @@
 import { createDefaultConfig, createDefaultManifest, DEFAULT_CONFIG, DEFAULT_ELEMENT_SCHEMA, DEFAULT_OUTLINE_TEMPLATE, DEFAULT_SYSTEM_PROMPT, isElementManagerPermissionPreset, isForeshadowingStatusMode, isModelProtocol, isPermissionPreset, isReasoningEffort, isSearchProvider } from '../project/defaults'
 import { cloneTree, rescanProjectTree, scanProjectTree } from './project-tree-cache'
-import { createDirectoryFromHandle, isStorageError, toBrowserHandle, type StorageErrorCode } from './storage'
+import { getStorage, isStorageError, type Directory, type StorageErrorCode } from './storage'
 
 import type {
   ProjectInspection,
@@ -86,14 +86,6 @@ function createStructureReporter(onProgress: ProjectLoadReporter | undefined, ra
 }
 
 /**
- * 判断当前运行环境是否支持浏览器目录读写能力。
- * 测试页在执行任何项目级操作前都应先用它做兜底判断。
- */
-export function isFileSystemAccessSupported() {
-  return typeof window !== 'undefined' && 'showDirectoryPicker' in window
-}
-
-/**
  * 创建一个新的小说项目目录，并写入最小可用的默认结构与配置文件。
  * 返回值会携带完整快照，调用方可以直接把它当作“当前项目”使用。
  */
@@ -102,50 +94,34 @@ export async function createProject(
   onProgress?: ProjectLoadReporter,
 ): Promise<ProjectSnapshot> {
   onProgress?.({ phase: 'permission' })
-  const parentHandle = await window.showDirectoryPicker({ mode: 'readwrite' })
+  const parent = await getStorage().pickDirectory({ mode: 'readwrite' })
   const total = CREATE_STEPS + LOAD_STEPS
   const structure = createStructureReporter(onProgress, { offset: 0, total })
-  const rootHandle = toBrowserHandle(await createDirectoryFromHandle(parentHandle).ensureSubdirectory(projectName))
+  // 在选中的文件夹里建出 <项目名>/，以它为项目根
+  const fs = await parent.ensureSubdirectory(projectName)
   const projectId = createProjectId()
 
   for (const directoryPath of REQUIRED_DIRECTORY_PATHS) {
-    await ensureDirectory(rootHandle, directoryPath)
+    await fs.ensureDirectory(directoryPath)
     structure.step(directoryPath)
   }
 
-  await writeJson(rootHandle, 'novel.config.json', createDefaultConfig(projectName))
+  await writeJson(fs, 'novel.config.json', createDefaultConfig(projectName))
   structure.step('novel.config.json')
-  await writeJson(rootHandle, '.novel/manifest.json', createDefaultManifest(projectId))
+  await writeJson(fs, '.novel/manifest.json', createDefaultManifest(projectId))
   structure.step('.novel/manifest.json')
-  await writeText(rootHandle, 'prompts/system.md', DEFAULT_SYSTEM_PROMPT)
+  await fs.writeText('prompts/system.md', DEFAULT_SYSTEM_PROMPT)
   structure.step('prompts/system.md')
-  await writeText(rootHandle, 'prompts/outlines/outline-001.md', DEFAULT_OUTLINE_TEMPLATE)
+  await fs.writeText('prompts/outlines/outline-001.md', DEFAULT_OUTLINE_TEMPLATE)
   structure.step('prompts/outlines/outline-001.md')
   // 项目记忆无默认模板（W2 起非空即注入为 user-role reminder）：新项目留空占位，
   // 内容交给 /生成项目记忆 或用户手写，避免「待补充」骨架每轮灌进上下文。
-  await writeText(rootHandle, 'prompts/NovAI.md', '')
+  await fs.writeText('prompts/NovAI.md', '')
   structure.step('prompts/NovAI.md')
-  await writeText(rootHandle, 'prompts/ELEMENT.md', DEFAULT_ELEMENT_SCHEMA)
+  await fs.writeText('prompts/ELEMENT.md', DEFAULT_ELEMENT_SCHEMA)
   structure.step('prompts/ELEMENT.md')
 
-  return loadProjectFromHandle(rootHandle, onProgress, { offset: CREATE_STEPS, total })
-}
-
-/**
- * 让用户选择一个已有项目目录，并按当前项目结构直接加载。
- * 这个方法假设目录已经是合法项目；若需要更温和的打开流程，请先用 `pickProjectDirectory` + `inspectProject`。
- */
-export async function openProject(): Promise<ProjectSnapshot> {
-  const rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' })
-  return loadProjectFromHandle(rootHandle)
-}
-
-/**
- * 仅让用户选择目录句柄，不附带任何项目合法性判断。
- * 适合“打开项目前先检查/修复”的交互流程。
- */
-export async function pickProjectDirectory() {
-  return window.showDirectoryPicker({ mode: 'readwrite' })
+  return loadProject(fs, onProgress, { offset: CREATE_STEPS, total })
 }
 
 /**
@@ -153,7 +129,7 @@ export async function pickProjectDirectory() {
  * 返回的 issues 会区分“文件缺失”和“文件存在但已损坏”两种情况，便于测试页决定是否提供修复入口。
  */
 export async function inspectProject(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   onProgress?: ProjectLoadReporter,
   stepRange: StructureStepRange = { offset: 0, total: INSPECT_STEPS },
 ): Promise<ProjectInspection> {
@@ -161,58 +137,58 @@ export async function inspectProject(
   const structure = createStructureReporter(onProgress, stepRange)
 
   // 配置和清单除了要存在，也要能成功解析，否则后续加载仍会失败。
-  const hasConfig = await pathExists(rootHandle, 'novel.config.json', 'file')
+  const hasConfig = await pathExists(fs, 'novel.config.json', 'file')
   structure.step('novel.config.json')
 
   if (!hasConfig) {
     issues.push('missing-config')
-  } else if (!(await isJsonFileValid<ProjectConfig>(rootHandle, 'novel.config.json'))) {
+  } else if (!(await isJsonFileValid<ProjectConfig>(fs, 'novel.config.json'))) {
     issues.push('invalid-config')
   }
   structure.step('novel.config.json')
 
-  const hasManifest = await pathExists(rootHandle, '.novel/manifest.json', 'file')
+  const hasManifest = await pathExists(fs, '.novel/manifest.json', 'file')
   structure.step('.novel/manifest.json')
 
   if (!hasManifest) {
     issues.push('missing-manifest')
-  } else if (!(await isJsonFileValid<ProjectManifest>(rootHandle, '.novel/manifest.json'))) {
+  } else if (!(await isJsonFileValid<ProjectManifest>(fs, '.novel/manifest.json'))) {
     issues.push('invalid-manifest')
   }
   structure.step('.novel/manifest.json')
 
-  if (!(await pathExists(rootHandle, 'prompts/system.md', 'file'))) {
+  if (!(await pathExists(fs, 'prompts/system.md', 'file'))) {
     issues.push('missing-prompts-system')
   }
   structure.step('prompts/system.md')
 
-  // 兼容旧目录：未迁移的旧项目仍是 prompts/scenes/（loadProjectFromHandle 会自动迁移），
+  // 兼容旧目录：未迁移的旧项目仍是 prompts/scenes/（loadProject 会自动迁移），
   // 不能因此判损坏——两目录任一存在即通过。
   if (
-    !(await pathExists(rootHandle, OUTLINES_DIRECTORY, 'directory'))
-    && !(await pathExists(rootHandle, LEGACY_SCENES_DIRECTORY, 'directory'))
+    !(await pathExists(fs, OUTLINES_DIRECTORY, 'directory'))
+    && !(await pathExists(fs, LEGACY_SCENES_DIRECTORY, 'directory'))
   ) {
     issues.push('missing-prompts-outlines')
   }
   structure.step(OUTLINES_DIRECTORY)
 
-  if (!(await pathExists(rootHandle, 'chapters', 'directory'))) {
+  if (!(await pathExists(fs, 'chapters', 'directory'))) {
     issues.push('missing-chapters')
   }
   structure.step('chapters')
 
-  if (!(await hasRequiredElementDirectories(rootHandle))) {
+  if (!(await hasRequiredElementDirectories(fs))) {
     issues.push('missing-elements')
   }
   structure.step('elements')
 
-  if (!(await pathExists(rootHandle, '.novel', 'directory'))) {
+  if (!(await pathExists(fs, '.novel', 'directory'))) {
     issues.push('missing-internal-directory')
   }
   structure.step('.novel')
 
   return {
-    rootName: rootHandle.name,
+    rootName: fs.name,
     issues,
     canLoad: issues.length === 0,
   }
@@ -223,29 +199,29 @@ export async function inspectProject(
  * 它会创建缺失目录、补齐默认文件，并在配置/清单损坏时重建为可用内容。
  */
 export async function repairProject(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   onProgress?: ProjectLoadReporter,
   stepRange: StructureStepRange = { offset: 0, total: REPAIR_STEPS + LOAD_STEPS },
 ): Promise<ProjectSnapshot> {
   const structure = createStructureReporter(onProgress, stepRange)
 
   for (const directoryPath of REQUIRED_DIRECTORY_PATHS) {
-    await ensureDirectory(rootHandle, directoryPath)
+    await fs.ensureDirectory(directoryPath)
     structure.step(directoryPath)
   }
 
-  const hasConfig = await pathExists(rootHandle, 'novel.config.json', 'file')
-  const hasManifest = await pathExists(rootHandle, '.novel/manifest.json', 'file')
+  const hasConfig = await pathExists(fs, 'novel.config.json', 'file')
+  const hasManifest = await pathExists(fs, '.novel/manifest.json', 'file')
   // 修复时优先保留已有项目名；只有缺失或为空时才回退到目录名。
-  const repairedProjectName = await resolveProjectNameForRepair(rootHandle)
+  const repairedProjectName = await resolveProjectNameForRepair(fs)
 
-  if (!hasConfig || !(await isJsonFileValid<ProjectConfig>(rootHandle, 'novel.config.json'))) {
-    await writeJson(rootHandle, 'novel.config.json', createDefaultConfig(repairedProjectName))
+  if (!hasConfig || !(await isJsonFileValid<ProjectConfig>(fs, 'novel.config.json'))) {
+    await writeJson(fs, 'novel.config.json', createDefaultConfig(repairedProjectName))
   } else {
-    const currentConfig = await readJson<ProjectConfig>(rootHandle, 'novel.config.json')
+    const currentConfig = await readJson<ProjectConfig>(fs, 'novel.config.json')
 
     if (!currentConfig.project.name.trim()) {
-      await writeJson(rootHandle, 'novel.config.json', {
+      await writeJson(fs, 'novel.config.json', {
         ...currentConfig,
         project: {
           ...currentConfig.project,
@@ -257,53 +233,53 @@ export async function repairProject(
   }
   structure.step('novel.config.json')
 
-  if (!hasManifest || !(await isJsonFileValid<ProjectManifest>(rootHandle, '.novel/manifest.json'))) {
-    await writeJson(rootHandle, '.novel/manifest.json', createDefaultManifest(createProjectId()))
+  if (!hasManifest || !(await isJsonFileValid<ProjectManifest>(fs, '.novel/manifest.json'))) {
+    await writeJson(fs, '.novel/manifest.json', createDefaultManifest(createProjectId()))
   }
   structure.step('.novel/manifest.json')
 
-  if (!(await pathExists(rootHandle, 'prompts/system.md', 'file'))) {
-    await writeText(rootHandle, 'prompts/system.md', DEFAULT_SYSTEM_PROMPT)
+  if (!(await pathExists(fs, 'prompts/system.md', 'file'))) {
+    await fs.writeText('prompts/system.md', DEFAULT_SYSTEM_PROMPT)
   }
   structure.step('prompts/system.md')
 
   // 项目总览 NovAI.md 缺失时补空占位（同新项目：无默认模板，非空即注入）。
   // 它是可选文件（缺失时读取返回空串，Agent 仍能正常工作），因此不纳入 inspectProject
   // 的强制检测项，只在这里温和补齐，避免给所有旧项目报“缺失”。
-  if (!(await pathExists(rootHandle, 'prompts/NovAI.md', 'file'))) {
-    await writeText(rootHandle, 'prompts/NovAI.md', '')
+  if (!(await pathExists(fs, 'prompts/NovAI.md', 'file'))) {
+    await fs.writeText('prompts/NovAI.md', '')
   }
   structure.step('prompts/NovAI.md')
 
   // 要素库规范 ELEMENT.md 缺失时补默认内容（要素管理员子代理的唯一注入文件，随要素园丁 Phase 1 引入）。
   // 与 NovAI.md 同策略：温和补齐、不覆盖用户已修改的版本、不纳入强制检测项。
-  if (!(await pathExists(rootHandle, 'prompts/ELEMENT.md', 'file'))) {
-    await writeText(rootHandle, 'prompts/ELEMENT.md', DEFAULT_ELEMENT_SCHEMA)
+  if (!(await pathExists(fs, 'prompts/ELEMENT.md', 'file'))) {
+    await fs.writeText('prompts/ELEMENT.md', DEFAULT_ELEMENT_SCHEMA)
   }
   structure.step('prompts/ELEMENT.md')
 
-  return loadProjectFromHandle(rootHandle, onProgress, {
+  return loadProject(fs, onProgress, {
     offset: stepRange.offset + REPAIR_STEPS,
     total: stepRange.total,
   })
 }
 
 /**
- * 从一个已知合法的目录句柄中读取配置、清单和文件树，并组装成项目快照。
+ * 从一个已知合法的项目目录读取配置、清单和文件树，并组装成项目快照。
  * 这是测试页后续所有项目级操作的基础输入。
  *
  * W3 起打开旧项目时先做 scenes→outlines 迁移（幂等），config 的大纲路径前缀与
  * 旧字段名随迁移/归一化自动映射，用户文件只改名不动内容。
  */
-export async function loadProjectFromHandle(
-  rootHandle: FileSystemDirectoryHandle,
+export async function loadProject(
+  fs: Directory,
   onProgress?: ProjectLoadReporter,
   stepRange: StructureStepRange = { offset: 0, total: LOAD_STEPS },
 ): Promise<ProjectSnapshot> {
   const structure = createStructureReporter(onProgress, stepRange)
-  const migrated = await migrateScenesToOutlines(rootHandle)
+  const migrated = await migrateScenesToOutlines(fs)
   structure.step(LEGACY_SCENES_DIRECTORY)
-  const rawConfig = await readJson<ProjectConfig>(rootHandle, 'novel.config.json')
+  const rawConfig = await readJson<ProjectConfig>(fs, 'novel.config.json')
   // 旧字段只要存在（哪怕值为 null）就触发写回——null 是合法的「未选大纲」，
   // 按真值判断会让已迁移项目的死字段永远留在盘上。
   const hasLegacyOutlineReference =
@@ -311,18 +287,18 @@ export async function loadProjectFromHandle(
   const config = normalizeProjectConfig(rawConfig)
   // 迁移过或 config 还带旧字段：把归一化结果写回盘（路径前缀已替换、旧字段名被丢弃）
   if (migrated || hasLegacyOutlineReference) {
-    await writeJson(rootHandle, 'novel.config.json', config)
+    await writeJson(fs, 'novel.config.json', config)
   }
   structure.step('novel.config.json')
-  const manifest = await readJson<ProjectManifest>(rootHandle, '.novel/manifest.json')
+  const manifest = await readJson<ProjectManifest>(fs, '.novel/manifest.json')
   structure.step('.novel/manifest.json')
-  const tree = cloneTree(await scanProjectTree(rootHandle, onProgress))
+  const tree = cloneTree(await scanProjectTree(fs, onProgress))
 
   return {
     id: manifest.projectId,
-    name: config.project.name || rootHandle.name,
-    rootName: rootHandle.name,
-    handle: rootHandle,
+    name: config.project.name || fs.name,
+    rootName: fs.name,
+    fs,
     config,
     manifest,
     tree,
@@ -335,27 +311,27 @@ export async function loadProjectFromHandle(
  * 文件逐个搬移（内容不动）；目标同名冲突的文件留在原处不覆盖；scenes 目录搬空后删除，
  * 仍有残留（同名冲突）则保留。返回是否发生了搬移。
  */
-async function migrateScenesToOutlines(rootHandle: FileSystemDirectoryHandle): Promise<boolean> {
-  if (!(await pathExists(rootHandle, LEGACY_SCENES_DIRECTORY, 'directory'))) {
+async function migrateScenesToOutlines(fs: Directory): Promise<boolean> {
+  if (!(await pathExists(fs, LEGACY_SCENES_DIRECTORY, 'directory'))) {
     return false
   }
 
-  await ensureDirectory(rootHandle, OUTLINES_DIRECTORY)
-  const legacyFiles = await listFilesInDirectory(rootHandle, LEGACY_SCENES_DIRECTORY)
+  await fs.ensureDirectory(OUTLINES_DIRECTORY)
+  const legacyFiles = await listFilesInDirectory(fs, LEGACY_SCENES_DIRECTORY)
   let movedAny = false
   for (const filePath of legacyFiles) {
     const targetPath = `${OUTLINES_DIRECTORY}/${filePath.slice(LEGACY_SCENES_DIRECTORY.length + 1)}`
-    if (await pathExists(rootHandle, targetPath, 'file')) {
+    if (await pathExists(fs, targetPath, 'file')) {
       continue
     }
-    await moveProjectTextFile(rootHandle, filePath, targetPath)
+    await fs.move(filePath, targetPath)
     movedAny = true
   }
 
   // 搬空才删目录；仍有文件（同名冲突未搬）则保留，等用户处理
-  const remaining = await listFilesInDirectory(rootHandle, LEGACY_SCENES_DIRECTORY)
+  const remaining = await listFilesInDirectory(fs, LEGACY_SCENES_DIRECTORY)
   if (remaining.length === 0) {
-    await removeFile(rootHandle, LEGACY_SCENES_DIRECTORY)
+    await fs.remove(LEGACY_SCENES_DIRECTORY)
   }
   return movedAny
 }
@@ -364,14 +340,14 @@ async function migrateScenesToOutlines(rootHandle: FileSystemDirectoryHandle): P
  * 读取项目中的单个文本文件，并补充格式与更新时间信息，方便页面直接预览。
  */
 export async function readProjectFile(snapshot: ProjectSnapshot, path: string): Promise<ProjectFileContent> {
-  const file = await createDirectoryFromHandle(snapshot.handle).readTextWithStat(path)
+  const file = await snapshot.fs.readTextWithStat(path)
 
   return {
     path,
     name: file.name,
     content: file.text,
     format: inferFormat(file.name),
-    updatedAt: new Date(file.lastModified ?? Date.now()).toISOString(),
+    updatedAt: new Date(file.lastModified).toISOString(),
   }
 }
 
@@ -386,7 +362,7 @@ export async function rescanProject(
   snapshot: ProjectSnapshot,
   options: { fresh?: boolean } = {},
 ): Promise<TreeNode[]> {
-  return rescanProjectTree(snapshot.handle, options)
+  return rescanProjectTree(snapshot.fs, options)
 }
 
 /**
@@ -397,13 +373,13 @@ export async function rescanProject(
  * （如 .novel/sessions/ 下的会话列表），避免无关目录的开销。
  */
 export async function listFilesInDirectory(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   dirPath: string,
 ): Promise<string[]> {
   const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
 
   try {
-    const entries = await createDirectoryFromHandle(rootHandle).list(dirPath)
+    const entries = await fs.list(dirPath)
     return entries.filter((entry) => entry.kind === 'file').map((entry) => `${prefix}${entry.name}`)
   } catch (error) {
     // 目录不存在（或路径非法、留用的句柄已随外部删除失效）视为空；其余错误（如没有权限）照旧上抛
@@ -417,8 +393,8 @@ export async function listFilesInDirectory(
 /**
  * 读取 `novel.config.json` 并返回当前项目配置。
  */
-export async function readProjectConfig(rootHandle: FileSystemDirectoryHandle): Promise<ProjectConfig> {
-  return normalizeProjectConfig(await readJson<ProjectConfig>(rootHandle, 'novel.config.json'))
+export async function readProjectConfig(fs: Directory): Promise<ProjectConfig> {
+  return normalizeProjectConfig(await readJson<ProjectConfig>(fs, 'novel.config.json'))
 }
 
 /**
@@ -426,7 +402,7 @@ export async function readProjectConfig(rootHandle: FileSystemDirectoryHandle): 
  * 调用方只需要传入想保存的配置对象，不需要自己处理这些元信息。
  */
 export async function writeProjectConfig(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   config: ProjectConfig,
 ): Promise<ProjectConfig> {
   const normalizedConfig = normalizeProjectConfig(config)
@@ -434,12 +410,12 @@ export async function writeProjectConfig(
     ...normalizedConfig,
     project: {
       ...normalizedConfig.project,
-      name: normalizedConfig.project.name || rootHandle.name,
+      name: normalizedConfig.project.name || fs.name,
       updatedAt: new Date().toISOString(),
     },
   }
 
-  await writeJson(rootHandle, 'novel.config.json', nextConfig)
+  await writeJson(fs, 'novel.config.json', nextConfig)
   return nextConfig
 }
 
@@ -628,11 +604,11 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
-async function hasRequiredElementDirectories(rootHandle: FileSystemDirectoryHandle) {
+async function hasRequiredElementDirectories(fs: Directory) {
   const elementDirectories = REQUIRED_DIRECTORY_PATHS.filter((path) => path === 'elements' || path.startsWith('elements/'))
 
   for (const directoryPath of elementDirectories) {
-    if (!(await pathExists(rootHandle, directoryPath, 'directory'))) {
+    if (!(await pathExists(fs, directoryPath, 'directory'))) {
       return false
     }
   }
@@ -641,51 +617,10 @@ async function hasRequiredElementDirectories(rootHandle: FileSystemDirectoryHand
 }
 
 /**
- * 按相对路径读取项目中的任意文本文件。
- * 适合测试页或后续业务层读取 prompt、章节、要素原文。
- */
-export async function readProjectTextFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  return readText(rootHandle, path)
-}
-
-export async function getProjectTextFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const file = await createDirectoryFromHandle(rootHandle).readTextWithStat(path)
-  return new File([file.text], file.name, { lastModified: file.lastModified ?? Date.now() })
-}
-
-/**
- * 按相对路径写入项目中的任意文本文件。
- * 路径上的中间目录会自动创建。
- */
-export async function writeProjectTextFile(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-  content: string,
-) {
-  await writeText(rootHandle, path, content)
-}
-
-export async function moveProjectTextFile(
-  rootHandle: FileSystemDirectoryHandle,
-  fromPath: string,
-  toPath: string,
-) {
-  const content = await readText(rootHandle, fromPath)
-  await writeText(rootHandle, toPath, content)
-  await removeFile(rootHandle, fromPath)
-
-  return content
-}
-
-export async function removeProjectFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  await removeFile(rootHandle, path)
-}
-
-/**
  * 读取项目中的 `prompts/system.md`。
  */
-export async function readSystemPrompt(rootHandle: FileSystemDirectoryHandle) {
-  return readText(rootHandle, 'prompts/system.md')
+export async function readSystemPrompt(fs: Directory) {
+  return fs.readText('prompts/system.md')
 }
 
 /**
@@ -693,7 +628,7 @@ export async function readSystemPrompt(rootHandle: FileSystemDirectoryHandle) {
  * path 为空、不是 outlines/ 下文件或文件缺失时，返回空字符串，不抛错。
  */
 export async function readOutlinePrompt(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   path?: string | null,
 ): Promise<string> {
   const outlinePath = path?.trim()
@@ -703,7 +638,7 @@ export async function readOutlinePrompt(
   }
 
   try {
-    return await readText(rootHandle, outlinePath)
+    return await fs.readText(outlinePath)
   } catch {
     return ''
   }
@@ -716,9 +651,9 @@ export async function readOutlinePrompt(
  * 每轮 Agent 运行时注入到 system prompt，让模型知道“写到哪了、有哪些人物、哪些伏笔待回收”。
  * 文件缺失时返回空字符串，不抛错（旧项目或被删除的项目）。
  */
-export async function readNovAiOverview(rootHandle: FileSystemDirectoryHandle): Promise<string> {
+export async function readNovAiOverview(fs: Directory): Promise<string> {
   try {
-    return await readText(rootHandle, 'prompts/NovAI.md')
+    return await fs.readText('prompts/NovAI.md')
   } catch {
     return ''
   }
@@ -730,9 +665,9 @@ export async function readNovAiOverview(rootHandle: FileSystemDirectoryHandle): 
  * 只注入要素管理员、不注入主 Agent（《要素园丁子代理设计》§7.4）；
  * 文件缺失时返回空字符串，不抛错——要素管理员 prompt 组装层会附「规范缺失」兜底提示。
  */
-export async function readElementSchema(rootHandle: FileSystemDirectoryHandle): Promise<string> {
+export async function readElementSchema(fs: Directory): Promise<string> {
   try {
-    return await readText(rootHandle, 'prompts/ELEMENT.md')
+    return await fs.readText('prompts/ELEMENT.md')
   } catch {
     return ''
   }
@@ -776,35 +711,39 @@ function inferFormat(name: string): ProjectFileContent['format'] {
   return 'text'
 }
 
-async function ensureDirectory(rootHandle: FileSystemDirectoryHandle, path: string) {
-  await createDirectoryFromHandle(rootHandle).ensureDirectory(path)
+async function writeJson(fs: Directory, path: string, value: unknown) {
+  await fs.writeText(path, JSON.stringify(value, null, 2))
+}
+
+async function readJson<T>(fs: Directory, path: string): Promise<T> {
+  return JSON.parse(await fs.readText(path)) as T
 }
 
 async function pathExists(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   path: string,
   kind: 'file' | 'directory',
 ) {
   try {
-    const info = await createDirectoryFromHandle(rootHandle).stat(path)
+    const info = await fs.stat(path)
     return info?.kind === kind
   } catch {
     return false
   }
 }
 
-async function isJsonFileValid<T>(rootHandle: FileSystemDirectoryHandle, path: string) {
+async function isJsonFileValid<T>(fs: Directory, path: string) {
   try {
-    await readJson<T>(rootHandle, path)
+    await readJson<T>(fs, path)
     return true
   } catch {
     return false
   }
 }
 
-async function resolveProjectNameForRepair(rootHandle: FileSystemDirectoryHandle) {
+async function resolveProjectNameForRepair(fs: Directory) {
   try {
-    const config = await readJson<ProjectConfig>(rootHandle, 'novel.config.json')
+    const config = await readJson<ProjectConfig>(fs, 'novel.config.json')
     const configName = config.project.name.trim()
 
     if (configName) {
@@ -814,35 +753,7 @@ async function resolveProjectNameForRepair(rootHandle: FileSystemDirectoryHandle
     // Fall back to the directory name when config is missing or invalid.
   }
 
-  return rootHandle.name
-}
-
-async function writeText(rootHandle: FileSystemDirectoryHandle, path: string, content: string) {
-  // 写入经目录对象完成，树缓存的改动登记由它的改动通知触发
-  await createDirectoryFromHandle(rootHandle).writeText(path, content)
-}
-
-async function writeJson(rootHandle: FileSystemDirectoryHandle, path: string, value: unknown) {
-  await writeText(rootHandle, path, JSON.stringify(value, null, 2))
-}
-
-async function readJson<T>(rootHandle: FileSystemDirectoryHandle, path: string): Promise<T> {
-  const content = await readText(rootHandle, path)
-  return JSON.parse(content) as T
-}
-
-async function readText(rootHandle: FileSystemDirectoryHandle, path: string) {
-  return createDirectoryFromHandle(rootHandle).readText(path)
-}
-
-async function removeFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
-
-  if (segments.length === 0) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  await createDirectoryFromHandle(rootHandle).remove(segments.join('/'))
+  return fs.name
 }
 
 function summarizeProject(

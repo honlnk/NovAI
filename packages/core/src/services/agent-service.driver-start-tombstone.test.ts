@@ -13,6 +13,7 @@ import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 删除与在途唤醒并发的事件序回归（第三波 F12 的 core 防御面）：
@@ -155,7 +156,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-tomb',
     name: 'Tombstone Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-tomb',
@@ -240,7 +241,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

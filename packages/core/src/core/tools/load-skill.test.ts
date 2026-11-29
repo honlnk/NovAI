@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { loadSkillTool, renderSkillContent } from './load-skill'
 import type { ProjectSnapshot } from '../../types/project'
 import type { ToolRuntime } from './types'
+import { toTestDirectory } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 discovery 测试同款内联实现） ---------- */
 
@@ -109,7 +110,7 @@ function runtime(): ToolRuntime {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      handle: root,
+      fs: toTestDirectory(root),
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],

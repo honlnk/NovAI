@@ -11,8 +11,8 @@ import {
   listProjectChapters,
 } from './chapter-service'
 import { refreshFiles } from './file-service'
-import { readProjectTextFile, writeProjectTextFile } from '../core/fs/project-fs'
 import type { ProjectSnapshot } from '../types/project'
+import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../core/fs/test-support'
 
 /* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
 
@@ -121,7 +121,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -143,7 +143,7 @@ function createProjectSnapshot(id: string): ProjectSnapshot {
     id,
     name: id,
     rootName: root.name,
-    handle: root as FileSystemDirectoryHandle,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -183,7 +183,7 @@ async function seedChapters(
   paths: string[],
 ): Promise<void> {
   for (const path of paths) {
-    await writeProjectTextFile(snapshot.handle, path, `（${path} 的正文）`)
+    await writeProjectTextFile(snapshot.fs, path, `（${path} 的正文）`)
   }
 }
 
@@ -220,7 +220,7 @@ describe('createProjectChapter', () => {
       path: 'chapters/第001章-未命名.txt',
     })
 
-    const content = await readProjectTextFile(snapshotA.handle, 'chapters/第001章-未命名.txt')
+    const content = await readProjectTextFile(snapshotA.fs, 'chapters/第001章-未命名.txt')
     expect(content).toBe('')
 
     // 成功后运行时树立即包含新章节（后续服务读取不吃陈旧）

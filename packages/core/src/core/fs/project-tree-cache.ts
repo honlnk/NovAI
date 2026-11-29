@@ -1,4 +1,4 @@
-import { createDirectoryFromHandle, type Directory, type DirectoryChange, type FileEntry } from './storage'
+import type { Directory, DirectoryChange, FileEntry } from './storage'
 import type { ProjectLoadReporter, TreeNode } from '../../types/project'
 
 const ROOT_DIRECTORY_ORDER = ['chapters', 'elements', 'prompts', 'plans', '.novel']
@@ -9,9 +9,12 @@ type ScanContext = {
 }
 
 /**
- * 一个项目目录的缓存（第 1 期仍以根目录句柄为键，第 2 期换成目录对象）。快存储上目录树每次重扫
- * 都重新读磁盘，这里只留变更记录；慢存储上目录树留用，应用自己的改动只补扫受影响的目录。
+ * 一个项目目录的缓存，以项目根的目录对象为键。快存储上目录树每次重扫都重新读磁盘，这里只留
+ * 变更记录；慢存储上目录树留用，应用自己的改动只补扫受影响的目录。
  * 留用的句柄与快慢判定都在目录对象里（存储包管）；改动由目录对象通知，这里只做登记。
+ *
+ * 同一个目录换出来的目录对象是同一个，所以「重新打开同一个目录还是同一份缓存」；
+ * 从登记簿里恢复出来的目录每次都是新对象，照旧触发全量扫描。
  */
 type ProjectTreeCache = {
   fs: Directory
@@ -36,10 +39,9 @@ let tick = 0
 
 /** 全量扫描整个项目并存入缓存：打开、修复、新建项目后的首次读取，以及需要磁盘真相的重扫。 */
 export async function scanProjectTree(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   onProgress?: ProjectLoadReporter,
 ): Promise<TreeNode[]> {
-  const fs = createDirectoryFromHandle(rootHandle)
   subscribe(fs)
   const startedWith = new Set(caches.get(fs)?.dirtyDirectories)
   // 全量扫描会撞见外部改动：所有路径的内容戳都随之变化，按内容算出的结果一律重算
@@ -67,19 +69,19 @@ export async function scanProjectTree(
  * 受影响的目录（一次列举）；外部改动要等 `fresh` 或重新打开项目才看到。
  */
 export function rescanProjectTree(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   options: { fresh?: boolean } = {},
 ): Promise<TreeNode[]> {
-  const fs = createDirectoryFromHandle(rootHandle)
   const cache = caches.get(fs)
   const fresh = options.fresh === true
-  const reuse = cache !== undefined && !fresh && isProjectStorageSlow(rootHandle)
+  // 快慢问目录对象（存储包判定）；缓存建立之前谈不到留用
+  const reuse = cache !== undefined && !fresh && fs.isSlow()
 
   if (reuse && cache) {
     const running = inFlights.get(fs)
     // 进行中的补扫可能没算上这次调用之前刚完成的改动：等它结束，再按当时的状态决定
     if (running) {
-      return running.promise.then(() => rescanProjectTree(rootHandle, options))
+      return running.promise.then(() => rescanProjectTree(fs, options))
     }
     if (cache.dirtyDirectories.size === 0) {
       return Promise.resolve(cloneTree(cache.tree))
@@ -97,21 +99,15 @@ export function rescanProjectTree(
 
   // 全量扫描：快存储每次都读磁盘，慢存储上要求磁盘真相时才扫。不与他人合用——
   // 先开始的扫描不保证算上这次调用之前刚完成的改动
-  return scanProjectTree(rootHandle).then(cloneTree)
-}
-
-/** 该项目是否在慢存储上（打开或上次全量扫描之后量得）。 */
-export function isProjectStorageSlow(rootHandle: FileSystemDirectoryHandle): boolean {
-  const fs = createDirectoryFromHandle(rootHandle)
-  return caches.get(fs) !== undefined && fs.isSlow()
+  return scanProjectTree(fs).then(cloneTree)
 }
 
 /**
  * 路径的内容戳：应用改过这个路径、或它之后发生过全量扫描（外部改动只在这时被发现），戳就会变。
  * 调用方据此判断手里按内容算出的结果还能不能用。
  */
-export function getProjectContentStamp(rootHandle: FileSystemDirectoryHandle, path: string): number {
-  const cache = caches.get(createDirectoryFromHandle(rootHandle))
+export function getProjectContentStamp(fs: Directory, path: string): number {
+  const cache = caches.get(fs)
   if (!cache) return 0
   return Math.max(cache.mutations.get(path) ?? 0, cache.fullScanTick)
 }

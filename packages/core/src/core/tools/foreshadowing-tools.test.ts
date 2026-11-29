@@ -12,7 +12,7 @@ import {
 } from './foreshadowing-tools'
 import { scanForeshadowingCards } from '../foreshadowing/catalog'
 import type { ToolRuntime } from './types'
-import { writeProjectTextFile } from '../fs/project-fs'
+import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
 
@@ -98,7 +98,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 let root: MemoryDirectoryHandle
 
 function runtime(): ToolRuntime {
-  return { project: { handle: root } as never }
+  return { project: { fs: toTestDirectory(root) } as never }
 }
 
 beforeEach(() => {
@@ -213,7 +213,7 @@ describe('UpdateForeshadowing', () => {
 
     expect(output.status).toBe('hinted')
 
-    const scan = await scanForeshadowingCards({ handle: root })
+    const scan = await scanForeshadowingCards({ fs: toTestDirectory(root) })
     expect(scan.cards[0]!.relatedChapters).toEqual(['第一卷/第028章'])
   })
 
@@ -226,9 +226,9 @@ describe('UpdateForeshadowing', () => {
   it('带旧 hash 且文件被外部改过时执行失败', async () => {
     const created = await createSample()
     const read = await readForeshadowingTool.run(readForeshadowingTool.validateInput({ id: created.id }), runtime())
-    const raw = (await import('../fs/project-fs')).readProjectTextFile
-    const content = await raw(root, created.sourcePath)
-    await writeProjectTextFile(root, created.sourcePath, `${content}\n<!-- 外部 -->`)
+    const raw = (await import('../fs/test-support')).readProjectTextFile
+    const content = await raw(toTestDirectory(root), created.sourcePath)
+    await writeProjectTextFile(toTestDirectory(root), created.sourcePath, `${content}\n<!-- 外部 -->`)
 
     const validated = updateForeshadowingTool.validateInput({
       id: created.id,
@@ -252,7 +252,7 @@ describe('DeleteForeshadowing', () => {
 
     expect(output.trashPath.startsWith('.novel/trash/')).toBe(true)
     expect(deleteForeshadowingTool.extractFileChange(output)).toMatchObject({ type: 'deleted', path: created.sourcePath })
-    const scan = await scanForeshadowingCards({ handle: root })
+    const scan = await scanForeshadowingCards({ fs: toTestDirectory(root) })
     expect(scan.cards).toHaveLength(0)
   })
 })
@@ -276,7 +276,7 @@ describe('ForeshadowingCheck / ForeshadowingSync（写前/写后高层工具）'
   function runtimeWithChapters(): ToolRuntime {
     return {
       project: {
-        handle: root,
+        fs: toTestDirectory(root),
         tree: [
           {
             kind: 'directory',
@@ -341,7 +341,7 @@ describe('ForeshadowingCheck / ForeshadowingSync（写前/写后高层工具）'
   it('Sync：本章关联含真相与 contentHash，该收未收单列，当量标准与章节路径齐备', async () => {
     await createSample() // F-001 埋于第 12 章
     await createDueSample() // F-002 窗口覆盖第 12 章、未收
-    await writeProjectTextFile(root, 'chapters/第一卷/第012章-旧书店.txt', '第012章 旧书店\n\n正文……')
+    await writeProjectTextFile(toTestDirectory(root), 'chapters/第一卷/第012章-旧书店.txt', '第012章 旧书店\n\n正文……')
 
     const output = await foreshadowingSyncTool.run(
       foreshadowingSyncTool.validateInput({ chapter: 12 }),

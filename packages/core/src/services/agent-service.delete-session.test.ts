@@ -13,6 +13,7 @@ import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 修复批回归：运行中删除会话——driver 被停、收尾不再落盘（文件不复活）、不广播。
@@ -120,7 +121,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-del',
     name: 'Delete Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-del',
@@ -205,7 +206,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

@@ -1,4 +1,3 @@
-import { createDirectoryFromHandle } from "../fs/storage";
 import type { ProjectSnapshot } from "../../types/project";
 
 export const AGENT_LOG_PATH = ".novel/logs/agent.log.jsonl";
@@ -49,7 +48,7 @@ export async function writeAgentLog(
   const nextWrite = previousWrite
     .catch(() => undefined)
     .then(() =>
-      createDirectoryFromHandle(project.handle).appendText(
+      project.fs.appendText(
         AGENT_LOG_PATH,
         `${JSON.stringify(entry)}\n`,
       ),

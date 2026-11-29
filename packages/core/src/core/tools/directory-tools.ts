@@ -1,8 +1,7 @@
 import { isAgentHiddenEntry, isNotFoundError, isProtectedLedgerPath, normalizeProjectDirectoryPath, shouldSkipInWalk } from './path'
 import { assertReadableDirectoryPath } from './file-tools/common'
 import { createSpillFileId, SPILL_DIR } from '../agent/spill'
-import { writeProjectTextFile } from '../fs/project-fs'
-import { createDirectoryFromHandle, type Directory, type FileEntry } from '../fs/storage'
+import type { Directory, FileEntry } from '../fs/storage'
 import type {
   FindFilesInput,
   FindFilesOutput,
@@ -34,7 +33,7 @@ export const listDirectoryTool: ToolDefinition<'ListDirectory', ListDirectoryInp
     let entries: FileEntry[]
 
     try {
-      entries = await createDirectoryFromHandle(runtime.project.handle).list(directoryPath)
+      entries = await runtime.project.fs.list(directoryPath)
     } catch (error) {
       if (!isNotFoundError(error)) {
         throw error
@@ -113,7 +112,7 @@ export const findFilesTool: ToolDefinition<'FindFiles', FindFilesInput, FindFile
   },
   async run(input, runtime) {
     const searchPath = input.path ?? ''
-    const fs = createDirectoryFromHandle(runtime.project.handle)
+    const fs = runtime.project.fs
     const matcher = createGlobMatcher(input.pattern)
     const limit = input.limit ?? DEFAULT_GLOB_LIMIT
 
@@ -253,7 +252,7 @@ async function writeFindFilesSpill(
   ].join('\n')
 
   try {
-    await writeProjectTextFile(runtime.project.handle, path, content)
+    await runtime.project.fs.writeText(path, content)
     return path
   } catch {
     return undefined

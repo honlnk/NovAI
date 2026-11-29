@@ -1,5 +1,4 @@
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
-import { isNotFoundError } from '../fs/storage'
+import { isNotFoundError, type Directory } from '../fs/storage'
 import { hashContent } from '../util/hash'
 
 /**
@@ -10,9 +9,9 @@ import { hashContent } from '../util/hash'
  * 这里不含任何关系或时间语义（设计构想 §5.2「公共机制不包含领域判断」）。
  */
 
-/** 账本载入所需的最小项目形状（与 CardProjectSnapshot 同思路，只依赖目录句柄）。 */
+/** 账本载入所需的最小项目形状（与 CardProjectSnapshot 同思路，只依赖项目根目录）。 */
 export type LedgerProjectSnapshot = {
-  handle: FileSystemDirectoryHandle
+  fs: Directory
 }
 
 /**
@@ -78,7 +77,7 @@ export async function readJsonLedger<T>(options: ReadJsonLedgerOptions<T>): Prom
 
   let raw: string
   try {
-    raw = await readProjectTextFile(project.handle, path)
+    raw = await project.fs.readText(path)
   } catch (error) {
     if (isNotFoundError(error)) {
       return null
@@ -126,7 +125,7 @@ export async function writeJsonLedger<T>(options: WriteJsonLedgerOptions<T>): Pr
   const { project, path, ledger, expectedContentHash, serialize } = options
 
   if (expectedContentHash !== 'force') {
-    const current = await readRaw(project.handle, path)
+    const current = await readRaw(project.fs, path)
     if (current === null) {
       if (expectedContentHash !== null) {
         throw new JsonLedgerConflictError(path, null)
@@ -137,14 +136,14 @@ export async function writeJsonLedger<T>(options: WriteJsonLedgerOptions<T>): Pr
   }
 
   const content = serialize ? serialize(ledger) : JSON.stringify(ledger, null, 2)
-  await writeProjectTextFile(project.handle, path, content)
+  await project.fs.writeText(path, content)
   return { contentHash: hashContent(content) }
 }
 
 /** 读取原始文本；文件不存在返回 null，其他读取错误原样上抛。 */
-async function readRaw(handle: FileSystemDirectoryHandle, path: string): Promise<string | null> {
+async function readRaw(fs: Directory, path: string): Promise<string | null> {
   try {
-    return await readProjectTextFile(handle, path)
+    return await fs.readText(path)
   } catch (error) {
     if (isNotFoundError(error)) {
       return null

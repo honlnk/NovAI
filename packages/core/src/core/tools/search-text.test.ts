@@ -4,6 +4,7 @@ import { createElementManagerTools } from '../agent/element-manager'
 import { createAgentTools } from '../agent/tools'
 import type { ProjectSnapshot } from '../../types/project'
 import type { ToolRuntime } from './types'
+import { toTestDirectory } from '../fs/test-support'
 
 describe('SearchFiles', () => {
   it('字面匹配：中文人名跨章搜索，返回行号与上下文（D7/D8）', async () => {
@@ -352,7 +353,7 @@ function createRuntime(files: Record<string, string>): ToolRuntime {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      handle,
+      fs: toTestDirectory(handle),
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
@@ -465,7 +466,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -496,13 +497,5 @@ function seedFile(rootHandle: MemoryDirectoryHandle, path: string, content: stri
 }
 
 async function readProjectText(runtime: ToolRuntime, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-  let current: FileSystemDirectoryHandle = runtime.project.handle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return (await current.getFileHandle(fileName!)).getFile().then((file) => file.text())
+  return runtime.project.fs.readText(path)
 }

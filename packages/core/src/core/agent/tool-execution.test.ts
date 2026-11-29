@@ -5,8 +5,9 @@ import { SPILL_THRESHOLD_CHARS } from './spill'
 import type { AgentRunnableTool } from './tools'
 import type { AgentToolCall } from './messages'
 import type { ProjectSnapshot } from '../../types/project'
+import { toTestDirectory } from '../fs/test-support'
 
-const stubProject = { handle: {} } as unknown as ProjectSnapshot
+const stubProject = { fs: {} } as unknown as ProjectSnapshot
 
 function createCall(name: string, input: Record<string, unknown> = {}): AgentToolCall {
   return {
@@ -102,11 +103,11 @@ describe('executeAgentTool', () => {
 
 describe('executeAgentTool 长文本 spill', () => {
   const spillProject = {
-    handle: {
+    fs: toTestDirectory({
       async getDirectoryHandle() {
         throw new Error('不应触发 spill 落盘')
       },
-    },
+    }),
   } as unknown as ProjectSnapshot
 
   it('ReadFile 已退出 spill 白名单：超长结果原样通过（三道闸字节封顶兜底，不再 spill）', async () => {
@@ -119,7 +120,7 @@ describe('executeAgentTool 长文本 spill', () => {
     ;(tool as { formatResult: () => string }).formatResult = () => longContent
     const tools = { ReadFile: tool } as unknown as Record<string, AgentRunnableTool>
 
-    // spillProject 的 handle 一落盘就抛错：原样返回即证明没有尝试 spill
+    // spillProject 的目录一落盘就抛错：原样返回即证明没有尝试 spill
     const result = await executeAgentTool({
       call: createCall('ReadFile', { path: 'chapters/001.txt' }),
       project: spillProject,
@@ -139,7 +140,7 @@ describe('executeAgentTool 长文本 spill', () => {
     ;(tool as { formatResult: () => string }).formatResult = () => longContent
     const tools = { RagSearch: tool } as unknown as Record<string, AgentRunnableTool>
 
-    const writableProject = { handle: createWritableMemoryHandle() } as unknown as ProjectSnapshot
+    const writableProject = { fs: toTestDirectory(createWritableMemoryHandle()) } as unknown as ProjectSnapshot
     const result = await executeAgentTool({
       call: createCall('RagSearch', { query: 'q' }),
       project: writableProject,
@@ -191,7 +192,7 @@ describe('executeAgentTool 长文本 spill', () => {
   })
 })
 
-/** 可写的最小内存 handle（spill 落盘用） */
+/** 可写的最小内存句柄（spill 落盘用；包成目录对象后交给引擎） */
 function createWritableMemoryHandle(): FileSystemDirectoryHandle {
   type FileEntry = { kind: 'file'; name: string; content: string }
   type DirEntry = { kind: 'directory'; name: string; entries: Map<string, FileEntry | DirEntry> }

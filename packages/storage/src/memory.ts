@@ -197,7 +197,13 @@ function bind(node: MemoryDirectory, container: Container | null, traits: Traits
       if (isDirectory(target)) {
         throw typeMismatch(path)
       }
-      return { ...toStat(target), text: decoder.decode(target.data) }
+      return {
+        name: target.name,
+        kind: 'file',
+        size: target.data.byteLength,
+        lastModified: target.lastModified,
+        text: decoder.decode(target.data),
+      }
     },
 
     async writeText(path, content) {

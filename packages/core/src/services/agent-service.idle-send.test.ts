@@ -12,6 +12,7 @@ import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, QueuedMessageView } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 发送消息的呈现归属回归（对照 dsh：发送那一刻按 driver 状态决定去向——
@@ -157,7 +158,7 @@ describe('发送消息的呈现归属：空闲直入对话，运行中才排队'
 
   it('空闲发送但唤醒失败：消息回到排队快照（仍可见、不静默消失），错误不外溢', async () => {
     // 去掉 prompts/system.md：装配 turn 输入时 readSystemPrompt 抛错，唤醒在 driver-start 前失败
-    await project.handle.removeEntry('prompts')
+    await project.fs.remove('prompts', { recursive: true })
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const { sessionId } = await enqueueMessage({ projectId: PROJECT_ID, text: '写一章', mode: 'queue' })
@@ -180,7 +181,7 @@ function buildProject(): ProjectSnapshot {
     id: PROJECT_ID,
     name: 'Idle Send Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: PROJECT_ID,
@@ -265,7 +266,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

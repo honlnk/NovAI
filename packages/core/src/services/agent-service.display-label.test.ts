@@ -11,6 +11,7 @@ import { loadSession } from '../core/chat/session-store'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { query } from '../core/agent/query'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 斜杠命令显示/指令分离（交互优化计划 §3.2）：displayLabel（用户原草稿）随消息
@@ -171,7 +172,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-dl',
     name: 'DisplayLabel Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-dl',
@@ -256,7 +257,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

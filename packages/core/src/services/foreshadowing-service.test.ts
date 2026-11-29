@@ -13,9 +13,9 @@ import {
   readForeshadowing,
   updateForeshadowing,
 } from './foreshadowing-service'
-import { writeProjectTextFile } from '../core/fs/project-fs'
 import { ForeshadowingConflictError } from '../types/foreshadowing'
 import type { ProjectSnapshot } from '../types/project'
+import { toTestDirectory, writeProjectTextFile } from '../core/fs/test-support'
 
 /* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
 
@@ -124,7 +124,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -146,7 +146,7 @@ function createProjectSnapshot(id: string): ProjectSnapshot {
     id,
     name: id,
     rootName: root.name,
-    handle: root as FileSystemDirectoryHandle,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -246,7 +246,7 @@ describe('getForeshadowingBoard', () => {
 
   it('看板视图按状态归列且列内有序；摘要携带回收窗口与红鲱鱼标记，不含正文分节', async () => {
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-001-锈钥匙.md',
       cardFile({
         id: 'F-001',
@@ -261,7 +261,7 @@ describe('getForeshadowingBoard', () => {
       }),
     )
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-002-北方灯塔.md',
       cardFile({
         id: 'F-002',
@@ -272,7 +272,7 @@ describe('getForeshadowingBoard', () => {
       }),
     )
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-003-火漆印.md',
       cardFile({
         id: 'F-003',
@@ -283,7 +283,7 @@ describe('getForeshadowingBoard', () => {
       }),
     )
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-004-假线索.md',
       cardFile({
         id: 'F-004',
@@ -332,12 +332,12 @@ describe('getForeshadowingBoard', () => {
 
   it('重复标识进入 issues 报告', async () => {
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-009-甲.md',
       cardFile({ id: 'F-009', name: '甲', status: 'planted', order: 0, readerView: 'r' }),
     )
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       'foreshadowing/F-009-乙.md',
       cardFile({ id: 'F-009', name: '乙', status: 'planted', order: 1, readerView: 'r' }),
     )
@@ -478,7 +478,7 @@ describe('updateForeshadowing', () => {
 
     // 外部编辑器改文件：重写为另一版内容（hash 随之变化）
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       created.sourcePath,
       cardFile({
         id: created.id,

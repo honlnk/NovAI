@@ -11,6 +11,7 @@ import { createReadFileState } from './read-file-state'
 import { hashContent } from '../../util/hash'
 import type { ProjectSnapshot } from '../../../types/project'
 import type { ToolRuntime } from '../types'
+import { toTestDirectory } from '../../fs/test-support'
 
 describe('file tools', () => {
   it('requires ReadFile state before EditFile and edits a fresh file', async () => {
@@ -35,7 +36,7 @@ describe('file tools', () => {
     }, runtime)
 
     expect(editOutput.occurrences).toBe(1)
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段修改')
+    await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段修改')
   })
 
   it('rejects EditFile when the file changed after ReadFile', async () => {
@@ -44,7 +45,7 @@ describe('file tools', () => {
     })
 
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
-    await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '外部修改')
+    await writeProjectText(root, 'chapters/第001章-初遇.txt', '外部修改')
 
     await expect(editFileTool.run({
       path: 'chapters/第001章-初遇.txt',
@@ -60,7 +61,7 @@ describe('file tools', () => {
 
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
     // 人工在 AI 读取后落盘（自动保存写回磁盘，mtime 与内容都变）
-    await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '人工先落盘的新版本')
+    await writeProjectText(root, 'chapters/第001章-初遇.txt', '人工先落盘的新版本')
 
     // AI 持旧读取状态执行编辑：被读后写校验拦截，人工版本不被覆盖
     await expect(editFileTool.run({
@@ -68,7 +69,7 @@ describe('file tools', () => {
       oldText: 'AI 读到的原文',
       newText: 'AI 的修改',
     }, runtime)).rejects.toThrow('已在 ReadFile 之后发生变化')
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('人工先落盘的新版本')
+    await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('人工先落盘的新版本')
 
     // 不存在「工具自动重读」：受控 Agent 收到错误后显式重新 ReadFile，再按新内容编辑成功
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
@@ -78,7 +79,7 @@ describe('file tools', () => {
       newText: '重读后的修改',
     }, runtime)
     expect(editOutput.occurrences).toBe(1)
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('重读后的修改')
+    await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('重读后的修改')
   })
 
   describe('空文件特判（D1：oldText="" 填充空文件）', () => {
@@ -106,7 +107,7 @@ describe('file tools', () => {
       expect(output.occurrences).toBe(1)
       expect(output.oldText).toBe('')
       expect(output.newText).toBe('第一段\n第二段')
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段')
+      await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段')
 
       // diff 口径与 CreateFile 一致：oldText 为空、全绿
       expect(editFileTool.extractChangeDiff?.(output)).toEqual({
@@ -128,7 +129,7 @@ describe('file tools', () => {
         newText: '姓名：林婉儿',
       }, runtime)
 
-      await expect(readProjectText(runtime.project.handle, 'elements/characters/空白.md')).resolves.toBe('姓名：林婉儿')
+      await expect(readProjectText(root, 'elements/characters/空白.md')).resolves.toBe('姓名：林婉儿')
     })
 
     it('文件非空时拒绝 oldText="" 整体写入', async () => {
@@ -142,7 +143,7 @@ describe('file tools', () => {
         newText: '覆盖内容',
       }, runtime)).rejects.toThrow('非空')
 
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('已有内容')
+      await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('已有内容')
     })
 
     it('空文件 + 非空 oldText 匹配失败时，错误消息教学 oldText="" 入口（ZCode 式错误教学）', async () => {
@@ -200,7 +201,7 @@ describe('file tools', () => {
       }, runtime)
 
       expect(editAgain.occurrences).toBe(1)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段改\n第二段\n第三段改')
+      await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段改\n第二段\n第三段改')
     })
 
     it('Edit 成功后 readFileState 更新为新内容（sourceTool: Edit），文件未变时再次校验直接放行', async () => {
@@ -227,7 +228,7 @@ describe('file tools', () => {
       })
 
       await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
-      touchMemoryFile(runtime.project.handle, 'chapters/第001章-初遇.txt', 10)
+      touchMemoryFile(root, 'chapters/第001章-初遇.txt', 10)
 
       // mtime 前进但内容与 hash 都没变：放行
       await editFileTool.run({
@@ -236,7 +237,7 @@ describe('file tools', () => {
         newText: '第二段改',
       }, runtime)
 
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段改')
+      await expect(readProjectText(root, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段改')
     })
 
     it('Edit 之后外部再改动，下一次 Edit 仍被正确拦截', async () => {
@@ -252,7 +253,7 @@ describe('file tools', () => {
       }, runtime)
 
       // 外部改动（mtime/size/hash 全变）
-      await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '外部完全改写的内容')
+      await writeProjectText(root, 'chapters/第001章-初遇.txt', '外部完全改写的内容')
 
       await expect(editFileTool.run({
         path: 'chapters/第001章-初遇.txt',
@@ -272,7 +273,7 @@ describe('file tools', () => {
       content: '新内容',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/新建.md')).resolves.toBe('新内容')
+    await expect(readProjectText(root, 'elements/characters/新建.md')).resolves.toBe('新内容')
     await expect(createFileTool.run({
       path: 'elements/characters/已有.md',
       content: '覆盖内容',
@@ -316,8 +317,8 @@ describe('file tools', () => {
       toPath: 'elements/characters/改名.md',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/改名.md')).resolves.toBe('源内容')
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/源.md')).rejects.toThrow('Not found')
+    await expect(readProjectText(root, 'elements/characters/改名.md')).resolves.toBe('源内容')
+    await expect(readProjectText(root, 'elements/characters/源.md')).rejects.toThrow('Not found')
   })
 
   it('allows migrating legacy chapter md files to txt but rejects new md targets', async () => {
@@ -335,8 +336,8 @@ describe('file tools', () => {
       toPath: 'chapters/第001章-旧章节.txt',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-旧章节.txt')).resolves.toBe('旧章节')
-    await expect(readProjectText(runtime.project.handle, 'chapters/legacy.md')).rejects.toThrow('Not found')
+    await expect(readProjectText(root, 'chapters/第001章-旧章节.txt')).resolves.toBe('旧章节')
+    await expect(readProjectText(root, 'chapters/legacy.md')).rejects.toThrow('Not found')
   })
 
   it('moves deleted files into the project trash', async () => {
@@ -347,8 +348,8 @@ describe('file tools', () => {
     const output = await deleteFileTool.run({ path: 'chapters/第001章-废稿.txt' }, runtime)
 
     expect(output.trashPath).toMatch(/^\.novel\/trash\/.+\/chapters\/第001章-废稿\.txt$/)
-    await expect(readProjectText(runtime.project.handle, output.trashPath)).resolves.toBe('废稿')
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-废稿.txt')).rejects.toThrow('Not found')
+    await expect(readProjectText(root, output.trashPath)).resolves.toBe('废稿')
+    await expect(readProjectText(root, 'chapters/第001章-废稿.txt')).rejects.toThrow('Not found')
   })
 
   describe('extractFileChange', () => {
@@ -686,7 +687,7 @@ describe('file tools', () => {
         path: 'chapters/第002章-抉择.txt',
         content: '新章节',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第002章-抉择.txt')).resolves.toBe('新章节')
+      await expect(readProjectText(root, 'chapters/第002章-抉择.txt')).resolves.toBe('新章节')
 
       // 同编号不同标题，被重号检测拦下
       await expect(createFileTool.run({
@@ -728,7 +729,7 @@ describe('file tools', () => {
         fromPath: 'chapters/第001章-源.txt',
         toPath: 'chapters/第001章-改标题.txt',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-改标题.txt')).resolves.toBe('源内容')
+      await expect(readProjectText(root, 'chapters/第001章-改标题.txt')).resolves.toBe('源内容')
     })
 
     it('legacy non-compliant chapters do not pollute the used number set', async () => {
@@ -742,7 +743,7 @@ describe('file tools', () => {
         path: 'chapters/第001章-新.txt',
         content: '新',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-新.txt')).resolves.toBe('新')
+      await expect(readProjectText(root, 'chapters/第001章-新.txt')).resolves.toBe('新')
     })
   })
 
@@ -883,16 +884,19 @@ describe('file tools', () => {
       }, runtime)
 
       expect(editOutput.occurrences).toBe(1)
-      await expect(readProjectText(runtime.project.handle, 'skills/去AI味/references/词表.md')).resolves.toBe('词一\n词二改')
+      await expect(readProjectText(root, 'skills/去AI味/references/词表.md')).resolves.toBe('词一\n词二改')
     })
   })
 })
 
+/** 当前用例的根句柄：createRuntime 每次重建，要直接操作内存条目的辅助函数从这里取。 */
+let root: MemoryDirectoryHandle
+
 function createRuntime(files: Record<string, string>): ToolRuntime {
-  const handle = createMemoryDirectory('novel')
+  root = createMemoryDirectory('novel')
 
   for (const [path, content] of Object.entries(files)) {
-    writeProjectTextSync(handle, path, content)
+    writeProjectTextSync(root, path, content)
   }
 
   return {
@@ -900,7 +904,7 @@ function createRuntime(files: Record<string, string>): ToolRuntime {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      handle,
+      fs: toTestDirectory(root),
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
@@ -1023,7 +1027,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

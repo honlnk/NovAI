@@ -1,19 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory, createMemoryStorage } from '@novai/storage'
 
-import { pickProjectDirectory } from '../core/fs/project-fs'
+import { setStorage, type Directory, type ProjectEntry, type Storage } from '../core/fs/storage'
 import { writeAgentLog } from '../core/logging/agent-log'
-import {
-  forgetRecentProject,
-  hasProjectPermission,
-  readLastProject,
-  readRecentProject,
-  requestProjectPermission,
-  saveLastProject,
-} from '../core/project/recent-projects'
-import type { LastProjectRecord } from '../core/project/recent-projects'
 import { ProjectPermissionRequiredError } from '../types/project'
 import type { ProjectLoadProgress, ProjectLoadReporter } from '../types/project'
 
+import { evictProjectSessions } from './agent-service'
 import {
   createProject,
   deleteRecentProject,
@@ -21,24 +14,6 @@ import {
   restoreLastProject,
   restoreRecentProject,
 } from './project-service'
-
-vi.mock('../core/fs/project-fs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../core/fs/project-fs')>()
-  return { ...actual, pickProjectDirectory: vi.fn() }
-})
-
-vi.mock('../core/project/recent-projects', () => ({
-  forgetLastProject: vi.fn(async () => undefined),
-  forgetRecentProject: vi.fn(async () => undefined),
-  hasProjectPermission: vi.fn(async () => true),
-  readLastProject: vi.fn(async () => null),
-  readRecentProject: vi.fn(async () => null),
-  readRecentProjects: vi.fn(async () => []),
-  requestProjectPermission: vi.fn(async () => true),
-  saveLastProject: vi.fn(async () => undefined),
-  toLastProjectSummary: vi.fn(),
-  updateRecentProjectCounts: vi.fn(async () => undefined),
-}))
 
 vi.mock('../core/logging/agent-log', () => ({
   writeAgentLog: vi.fn(async () => undefined),
@@ -61,173 +36,63 @@ vi.mock('./environment-service', () => ({
   })),
 }))
 
-/* ---------- 内存文件系统（与其他服务测试同款内联实现，补 remove） ---------- */
+/* ---------- 测试基建：内存目录 + 内存登记簿 ---------- */
 
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
+const PROJECT_ID = 'test-project'
+const LAST_KEY = 'last-opened'
+const PROJECT_KEY = `project-${PROJECT_ID}`
+const REMEMBERED_AT = '2026-11-23T00:00:00.000Z'
+
+/** 可直接打开的最小项目：配置、清单、系统提示词，外加一章正文。 */
+const PROJECT_FILES = {
+  'novel.config.json': JSON.stringify({
+    project: { name: '第一本小说', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+  }),
+  '.novel/manifest.json': JSON.stringify({
+    projectId: PROJECT_ID,
+    version: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastOpenedAt: '2026-01-01T00:00:00.000Z',
+  }),
+  'prompts/system.md': '# System Prompt',
+  'chapters/chapter-001.md': '# 第一章',
 }
 
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-/** 手机版 Chrome 模式：一次性递归删除非空目录直接报类型不匹配错误。 */
-let phoneStyle = false
-
-/** 目录句柄 `remove()` 的每次调用参数（断言桌面只删一次）。 */
-let removeCalls: unknown[][] = []
-
-function createDirectoryHandle(
-  entry: MemoryDirectoryEntry,
-  parent: MemoryDirectoryEntry | null = null,
-): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current, entry)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next, entry)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string, options?: FileSystemRemoveOptions) {
-      const current = entry.entries.get(name)
-      if (!current) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      if (current.kind === 'directory' && current.entries.size > 0) {
-        if (!options?.recursive) {
-          throw new DOMException('Directory not empty', 'InvalidModificationError')
-        }
-        if (phoneStyle) {
-          throw new DOMException('Type mismatch', 'TypeMismatchError')
-        }
-      }
-      entry.entries.delete(name)
-    },
-    async remove(options?: FileSystemRemoveOptions) {
-      removeCalls.push([options])
-      if (!parent || parent.entries.get(entry.name) !== entry) {
-        throw new DOMException(`Not found: ${entry.name}`, 'NotFoundError')
-      }
-      if (entry.entries.size > 0) {
-        if (!options?.recursive) {
-          throw new DOMException('Directory not empty', 'InvalidModificationError')
-        }
-        if (phoneStyle) {
-          throw new DOMException('Type mismatch', 'TypeMismatchError')
-        }
-      }
-      parent.entries.delete(entry.name)
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child, entry) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string' ? data : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-/* ---------- 测试基建 ---------- */
-
-let home: MemoryDirectoryHandle
-let root: MemoryDirectoryHandle
-let record: LastProjectRecord
+let storage: Storage
+let home: Directory
+let root: Directory
+/** 目录选择器的替身：交出哪个目录由各测试决定。 */
+const pick = vi.fn<() => Promise<Directory>>()
+/** 写记录的原函数（测试基建用它登记，不经过记顺序日志的替身）。 */
+let rememberDirect: Storage['rememberProject']
 
 /** 进度事件与关键副作用的先后顺序日志。 */
 let order: string[]
 
-function seedFile(path: string, content: string) {
-  const segments = path.split('/')
-  const fileName = segments.pop() as string
-  let current = root.__entry
-  for (const segment of segments) {
-    const existing = current.entries.get(segment)
-    if (existing?.kind === 'file') {
-      throw new Error(`路径中段不是目录：${path}`)
-    }
-    if (existing) {
-      current = existing
-      continue
-    }
-    const created: MemoryDirectoryEntry = { kind: 'directory', name: segment, entries: new Map() }
-    current.entries.set(segment, created)
-    current = created
-  }
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
+/** 往登记簿里记一条记住的项目（默认是「第一本小说」，记在最近项目那条上）。 */
+async function remember(options: { key?: string; projectId?: string; directory?: Directory } = {}) {
+  await rememberDirect({
+    key: options.key ?? PROJECT_KEY,
+    projectId: options.projectId ?? PROJECT_ID,
+    fields: { name: '第一本小说', rootName: 'novel', lastOpenedAt: REMEMBERED_AT, chapterCount: 0, elementCount: 0 },
+  }, options.directory ?? root)
 }
 
-/** 可直接打开的最小项目：配置、清单、系统提示词，外加一章正文。 */
-function seedProject() {
-  seedFile('novel.config.json', JSON.stringify({
-    project: { name: '第一本小说', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
-  }))
-  seedFile('.novel/manifest.json', JSON.stringify({
-    projectId: 'test-project',
-    version: 1,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    lastOpenedAt: '2026-01-01T00:00:00.000Z',
-  }))
-  seedFile('prompts/system.md', '# System Prompt')
-  seedFile('chapters/chapter-001.md', '# 第一章')
+/** 默认登记状态：last-opened 与 project-<id> 两条都指向 root。 */
+async function rememberRoot() {
+  await remember()
+  await remember({ key: LAST_KEY })
+}
+
+/** 登记簿里指定的那条记录；没有返回 undefined。 */
+async function record(key: string): Promise<ProjectEntry | undefined> {
+  return (await storage.listProjects()).find((entry) => entry.key === key)
+}
+
+async function seedProject() {
+  for (const [path, content] of Object.entries(PROJECT_FILES)) {
+    await root.writeText(path, content)
+  }
 }
 
 function label(event: ProjectLoadProgress) {
@@ -307,46 +172,36 @@ const ACTIVATE_EVENTS: ProjectLoadProgress[] = [
 ]
 
 beforeEach(async () => {
-  home = createDirectoryHandle({ kind: 'directory', name: 'home', entries: new Map() })
-  root = await home.getDirectoryHandle('novel', { create: true }) as MemoryDirectoryHandle
-  record = {
-    key: 'last-opened',
-    projectId: 'test-project',
-    name: '第一本小说',
-    rootName: 'novel',
-    lastOpenedAt: '2026-11-23T00:00:00.000Z',
-    handle: root,
-    chapterCount: 0,
-    elementCount: 0,
-  }
-  order = []
-  phoneStyle = false
-  removeCalls = []
   vi.clearAllMocks()
-  vi.mocked(hasProjectPermission).mockResolvedValue(true)
-  vi.mocked(requestProjectPermission).mockResolvedValue(true)
-  vi.mocked(readLastProject).mockResolvedValue(record)
-  vi.mocked(readRecentProject).mockResolvedValue({ ...record, key: 'project-test-project' })
-  vi.mocked(saveLastProject).mockImplementation(async () => {
-    order.push('saveLastProject')
-    return record
-  })
+  order = []
+  storage = createMemoryStorage({ pick: () => pick() })
+  setStorage(storage)
+  home = createMemoryDirectory({ name: 'home' })
+  root = await home.ensureSubdirectory('novel')
+  pick.mockResolvedValue(root)
+
   vi.mocked(writeAgentLog).mockImplementation(async () => {
     order.push('writeAgentLog')
+  })
+  // 服务里的「保存记录」也记进顺序日志；测试基建登记走原函数，不进日志
+  rememberDirect = storage.rememberProject.bind(storage)
+  vi.spyOn(storage, 'rememberProject').mockImplementation(async (entry, directory) => {
+    order.push(`remember:${entry.key}`)
+    await rememberDirect(entry, directory)
   })
 })
 
 afterEach(() => {
-  vi.unstubAllGlobals()
+  setStorage(undefined)
 })
 
 describe('openProject', () => {
   it('打开项目：等待授权 → 结构 0..29（体检 9 + 修复 17 + 读取 3）→ 扫描 → 即将完成两步', async () => {
-    seedProject()
-    vi.mocked(pickProjectDirectory).mockResolvedValue(root)
+    await seedProject()
 
     const { events, result } = await collect((onProgress) => openProject({ onProgress }))
 
+    expect(pick).toHaveBeenCalledTimes(1)
     expect(events[0]).toEqual({ phase: 'permission' })
     const structure = events.filter((event) => event.phase === 'structure')
     expect(structure.map((event) => event.current)).toEqual(countUp(0, 29))
@@ -363,14 +218,27 @@ describe('openProject', () => {
     expect((lastScan?.files ?? 0) + (lastScan?.directories ?? 0)).toBe(countNodes(result.files))
 
     expect(events.filter((event) => event.phase === 'activate')).toEqual(ACTIVATE_EVENTS)
-    // 先后关系：保存记录 → 即将完成 1/2 → 写日志 → 即将完成 2/2
-    expect(order.slice(-4)).toEqual(['saveLastProject', 'activate:1', 'writeAgentLog', 'activate:2'])
+    // 先后关系：保存两条记录 → 即将完成 1/2 → 写日志 → 即将完成 2/2
+    expect(order.slice(-5)).toEqual([
+      `remember:${LAST_KEY}`,
+      `remember:${PROJECT_KEY}`,
+      'activate:1',
+      'writeAgentLog',
+      'activate:2',
+    ])
+    // 记录带上项目名与章节数、要素数，打开时间换成现在
+    for (const key of [LAST_KEY, PROJECT_KEY]) {
+      expect(await record(key)).toMatchObject({
+        projectId: PROJECT_ID,
+        fields: { name: '第一本小说', rootName: 'novel', chapterCount: 1, elementCount: 0 },
+      })
+      expect((await record(key))?.fields.lastOpenedAt).not.toBe(REMEMBERED_AT)
+    }
     expect(result.name).toBe('第一本小说')
   })
 
   it('不传回调时照常打开', async () => {
-    seedProject()
-    vi.mocked(pickProjectDirectory).mockResolvedValue(root)
+    await seedProject()
 
     await expect(openProject()).resolves.toMatchObject({ name: '第一本小说' })
   })
@@ -378,7 +246,8 @@ describe('openProject', () => {
 
 describe('restoreLastProject', () => {
   it('恢复上次项目：等待授权 → 结构 0..20（修复 17 + 读取 3）→ 扫描 → 即将完成两步', async () => {
-    seedProject()
+    await seedProject()
+    await rememberRoot()
 
     const { events, result } = await collect((onProgress) => restoreLastProject({ onProgress }))
 
@@ -390,23 +259,28 @@ describe('restoreLastProject', () => {
     expect(events.findIndex((event) => event.phase === 'scan')).toBe(structure.length + 1)
     expect(events.filter((event) => event.phase === 'activate')).toEqual(ACTIVATE_EVENTS)
     expect(result?.name).toBe('第一本小说')
+    // 恢复时不用目录选择器，直接打开记住的目录
+    expect(pick).not.toHaveBeenCalled()
   })
 
-  it('没有记录：返回 null，不报进度、不请求权限', async () => {
-    vi.mocked(readLastProject).mockResolvedValue(null)
+  it('没有记录：返回 null，不报进度、不碰目录', async () => {
+    const openStored = vi.spyOn(storage, 'openProject')
 
     const { events, result } = await collect((onProgress) => restoreLastProject({ onProgress }))
 
     expect(result).toBeNull()
     expect(events).toEqual([])
-    expect(hasProjectPermission).not.toHaveBeenCalled()
-    expect(requestProjectPermission).not.toHaveBeenCalled()
+    expect(openStored).not.toHaveBeenCalled()
   })
 
   it('未获授权（浏览器冷启动后的自动恢复）：抛类型化错误，不修复结构、不写记录', async () => {
-    seedFile('chapters/chapter-001.md', '# 第一章')
-    vi.mocked(hasProjectPermission).mockResolvedValue(false)
-    vi.mocked(requestProjectPermission).mockResolvedValue(false)
+    const locked = createMemoryDirectory({
+      name: 'novel',
+      access: false,
+      files: { 'chapters/chapter-001.md': '# 第一章' },
+    })
+    await remember({ directory: locked })
+    await remember({ key: LAST_KEY, directory: locked })
 
     const events: ProjectLoadProgress[] = []
     const attempt = restoreLastProject({ onProgress: (event) => events.push(event) })
@@ -415,18 +289,19 @@ describe('restoreLastProject', () => {
     await expect(attempt).rejects.toMatchObject({ projectName: '第一本小说' })
     expect(events).toEqual([{ phase: 'permission' }])
     // 目录原样：缺失的必需目录没有被补建
-    expect([...root.__entry.entries.keys()]).toEqual(['chapters'])
-    expect(saveLastProject).not.toHaveBeenCalled()
+    expect(await locked.list('')).toEqual([{ name: 'chapters', kind: 'directory' }])
+    expect(storage.rememberProject).not.toHaveBeenCalled()
     expect(writeAgentLog).not.toHaveBeenCalled()
   })
 })
 
 describe('restoreRecentProject', () => {
   it('打开最近项目：等待授权 → 结构 0..20 → 扫描 → 即将完成两步', async () => {
-    seedProject()
+    await seedProject()
+    await remember()
 
     const { events, result } = await collect((onProgress) =>
-      restoreRecentProject('test-project', { onProgress }))
+      restoreRecentProject(PROJECT_ID, { onProgress }))
 
     expect(events[0]).toEqual({ phase: 'permission' })
     const structure = events.filter((event) => event.phase === 'structure')
@@ -437,36 +312,38 @@ describe('restoreRecentProject', () => {
   })
 
   it('没有记录：返回 null，不报进度', async () => {
-    vi.mocked(readRecentProject).mockResolvedValue(null)
-
     const { events, result } = await collect((onProgress) =>
-      restoreRecentProject('test-project', { onProgress }))
+      restoreRecentProject(PROJECT_ID, { onProgress }))
 
     expect(result).toBeNull()
     expect(events).toEqual([])
   })
 
   it('未获授权：抛带项目名的类型化错误，只报过等待授权', async () => {
-    seedFile('chapters/chapter-001.md', '# 第一章')
-    vi.mocked(hasProjectPermission).mockResolvedValue(false)
-    vi.mocked(requestProjectPermission).mockResolvedValue(false)
+    const locked = createMemoryDirectory({
+      name: 'novel',
+      access: false,
+      files: { 'chapters/chapter-001.md': '# 第一章' },
+    })
+    await remember({ directory: locked })
 
     const events: ProjectLoadProgress[] = []
-    const attempt = restoreRecentProject('test-project', { onProgress: (event) => events.push(event) })
+    const attempt = restoreRecentProject(PROJECT_ID, { onProgress: (event) => events.push(event) })
 
     await expect(attempt).rejects.toMatchObject({
       name: 'ProjectPermissionRequiredError',
       projectName: '第一本小说',
     })
     expect(events).toEqual([{ phase: 'permission' }])
-    expect([...root.__entry.entries.keys()]).toEqual(['chapters'])
+    expect(await locked.list('')).toEqual([{ name: 'chapters', kind: 'directory' }])
   })
 })
 
 describe('createProject', () => {
   it('新建项目：等待授权 → 结构 0..21（创建 18 + 读取 3）→ 扫描 → 即将完成两步', async () => {
-    const books = createDirectoryHandle({ kind: 'directory', name: 'books', entries: new Map() })
-    vi.stubGlobal('window', { showDirectoryPicker: vi.fn(async () => books) })
+    const books = createMemoryDirectory({ name: 'books' })
+    pick.mockResolvedValue(books)
+    await remember({ key: LAST_KEY, projectId: 'old-project' })
 
     const { events, result } = await collect((onProgress) => createProject('我的小说', { onProgress }))
 
@@ -481,69 +358,77 @@ describe('createProject', () => {
       projectName: '我的小说',
     })
     expect(result.name).toBe('我的小说')
-    expect([...books.__entry.entries.keys()]).toEqual(['我的小说'])
+    expect(await books.list('')).toEqual([{ name: '我的小说', kind: 'directory' }])
+    // 新项目成为「最后一个项目」
+    const last = await record(LAST_KEY)
+    expect(last?.projectId).not.toBe('old-project')
+    expect(last?.fields.name).toBe('我的小说')
   })
 })
 
 describe('deleteRecentProject（同步删除本地目录）', () => {
   it('未获授权：取消删除，目录与记录都原样保留', async () => {
-    seedProject()
-    vi.mocked(hasProjectPermission).mockResolvedValue(false)
-    vi.mocked(requestProjectPermission).mockResolvedValue(false)
+    const locked = createMemoryDirectory({ name: 'novel', access: false, files: PROJECT_FILES })
+    await remember({ directory: locked })
+    await remember({ key: LAST_KEY, directory: locked })
 
-    await expect(deleteRecentProject('test-project', { deleteDirectory: true }))
+    await expect(deleteRecentProject(PROJECT_ID, { deleteDirectory: true }))
       .rejects.toThrow('没有获得项目目录读写权限')
 
-    expect(root.__entry.entries.has('chapters')).toBe(true)
-    expect(forgetRecentProject).not.toHaveBeenCalled()
+    expect(await locked.stat('chapters/chapter-001.md')).not.toBeNull()
+    expect(await record(PROJECT_KEY)).toBeDefined()
+    expect(await record(LAST_KEY)).toBeDefined()
   })
 
-  it('桌面：一次性递归删除，再忘记记录', async () => {
-    seedProject()
+  it('删除：删掉整个目录，再忘记记录（两条记录都清）', async () => {
+    await seedProject()
+    await rememberRoot()
+    const removeSelf = vi.spyOn(root, 'removeSelf')
 
-    await deleteRecentProject('test-project', { deleteDirectory: true })
+    await deleteRecentProject(PROJECT_ID, { deleteDirectory: true })
 
-    expect(removeCalls).toEqual([[{ recursive: true }]])
-    expect(home.__entry.entries.has('novel')).toBe(false)
-    expect(forgetRecentProject).toHaveBeenCalledWith('test-project')
+    expect(removeSelf).toHaveBeenCalledTimes(1)
+    expect(await home.list('')).toEqual([])
+    expect(await storage.listProjects()).toEqual([])
+    expect(evictProjectSessions).toHaveBeenCalledWith(PROJECT_ID)
   })
 
-  it('手机版 Chrome（递归删除报类型不匹配）：逐项清空后删除，再忘记记录', async () => {
-    seedProject()
-    phoneStyle = true
+  it('目录没有上一级、删不掉自身：报既有提示，不动任何文件、不忘记记录', async () => {
+    const orphan = createMemoryDirectory({ name: 'novel', files: PROJECT_FILES })
+    await remember({ directory: orphan })
+    await remember({ key: LAST_KEY, directory: orphan })
 
-    await deleteRecentProject('test-project', { deleteDirectory: true })
-
-    // 递归失败一次 → 清空 → 不带参数再删一次
-    expect(removeCalls).toEqual([[{ recursive: true }], [undefined]])
-    expect(home.__entry.entries.has('novel')).toBe(false)
-    expect(forgetRecentProject).toHaveBeenCalledWith('test-project')
-  })
-
-  it('浏览器没有删除能力：报既有提示，不动任何文件', async () => {
-    seedProject()
-    const withoutRemove = createDirectoryHandle(root.__entry)
-    delete (withoutRemove as { remove?: unknown }).remove
-    vi.mocked(readRecentProject).mockResolvedValue({
-      ...record,
-      key: 'project-test-project',
-      handle: withoutRemove,
-    })
-
-    await expect(deleteRecentProject('test-project', { deleteDirectory: true }))
+    await expect(deleteRecentProject(PROJECT_ID, { deleteDirectory: true }))
       .rejects.toThrow('当前浏览器不支持直接删除已记住的项目目录')
 
-    expect(root.__entry.entries.has('chapters')).toBe(true)
-    expect(forgetRecentProject).not.toHaveBeenCalled()
+    expect(await orphan.stat('chapters/chapter-001.md')).not.toBeNull()
+    expect(await record(PROJECT_KEY)).toBeDefined()
+    expect(await record(LAST_KEY)).toBeDefined()
   })
 
   it('只忘记记录（不删目录）：不碰目录、不请求权限', async () => {
-    seedProject()
+    const locked = createMemoryDirectory({ name: 'novel', access: false, files: PROJECT_FILES })
+    await remember({ directory: locked })
+    const openStored = vi.spyOn(storage, 'openProject')
 
-    await deleteRecentProject('test-project')
+    await deleteRecentProject(PROJECT_ID)
 
-    expect(hasProjectPermission).not.toHaveBeenCalled()
-    expect(root.__entry.entries.has('chapters')).toBe(true)
-    expect(forgetRecentProject).toHaveBeenCalledWith('test-project')
+    expect(openStored).not.toHaveBeenCalled()
+    expect(await record(PROJECT_KEY)).toBeUndefined()
+    expect(await locked.stat('chapters/chapter-001.md')).not.toBeNull()
+  })
+
+  it('删的不是「最后一个项目」：那条记录留着', async () => {
+    await rememberRoot()
+    await remember({ key: LAST_KEY, projectId: 'other-project' })
+
+    await deleteRecentProject(PROJECT_ID)
+
+    expect(await record(PROJECT_KEY)).toBeUndefined()
+    expect((await record(LAST_KEY))?.projectId).toBe('other-project')
+  })
+
+  it('没有记录：不报错', async () => {
+    await expect(deleteRecentProject('unknown-project')).resolves.toBeUndefined()
   })
 })

@@ -6,8 +6,13 @@ import { createPlanCard, deletePlanCard, readPlanCard, updatePlanCard } from './
 import { hashContent } from '../util/hash'
 import { PlanConflictError, PlanError } from '../../types/plans'
 import type { PlanStatus } from '../../types/plans'
+import {
+  readProjectTextFile,
+  removeProjectFile,
+  toTestDirectory,
+  writeProjectTextFile,
+} from '../fs/test-support'
 
-import { writeProjectTextFile } from '../fs/project-fs'
 
 /* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
 
@@ -124,7 +129,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -139,7 +144,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 
 let root: MemoryDirectoryHandle
 
-const project = () => ({ handle: root as FileSystemDirectoryHandle })
+const project = () => ({ fs: toTestDirectory(root) })
 
 beforeEach(() => {
   root = createMemoryDirectory('test-novel')
@@ -159,12 +164,12 @@ async function seedPlanFile(path: string, card: { id?: string; status?: string; 
     ? `${body}\n`
     : lines.join('\n')
 
-  await writeProjectTextFile(root as FileSystemDirectoryHandle, path, content)
+  await writeProjectTextFile(toTestDirectory(root), path, content)
 }
 
 async function readRaw(path: string): Promise<string> {
-  const { readProjectTextFile } = await import('../fs/project-fs')
-  return readProjectTextFile(root as FileSystemDirectoryHandle, path)
+  const { readProjectTextFile } = await import('../fs/test-support')
+  return readProjectTextFile(toTestDirectory(root), path)
 }
 
 /* ---------- 扫描 ---------- */
@@ -177,7 +182,7 @@ describe('scanPlanCards', () => {
   })
 
   it('目录为空：空结果', async () => {
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/.keep', '')
+    await writeProjectTextFile(toTestDirectory(root), 'plans/.keep', '')
     const scan = await scanPlanCards(project())
     expect(scan.cards).toEqual([])
   })
@@ -224,7 +229,7 @@ describe('scanPlanCards', () => {
 
   it('子目录与其他后缀不收集', async () => {
     await seedPlanFile('plans/sub/nested.md', { id: 'plan-n' }, '嵌套')
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/notes.txt', '文本')
+    await writeProjectTextFile(toTestDirectory(root), 'plans/notes.txt', '文本')
     const scan = await scanPlanCards(project())
     expect(scan.cards).toEqual([])
   })
@@ -290,10 +295,10 @@ describe('readPlanCard', () => {
   it('文件改名后仍按 id 定位（文件名不是标识）', async () => {
     const created = await createPlanCard(project(), { body: '正文' })
     const content = await readRaw(created.sourcePath)
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/外部改名.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'plans/外部改名.md', content)
 
-    const { removeProjectFile } = await import('../fs/project-fs')
-    await removeProjectFile(root as FileSystemDirectoryHandle, created.sourcePath)
+    const { removeProjectFile } = await import('../fs/test-support')
+    await removeProjectFile(toTestDirectory(root), created.sourcePath)
 
     const read = await readPlanCard(project(), created.id)
     expect(read?.card.id).toBe(created.id)
@@ -338,7 +343,7 @@ describe('updatePlanCard', () => {
 
     // 外部编辑器改了文件
     const external = await readRaw(a.sourcePath)
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, a.sourcePath, external.replace('原始正文', '外部改过的正文'))
+    await writeProjectTextFile(toTestDirectory(root), a.sourcePath, external.replace('原始正文', '外部改过的正文'))
 
     await expect(
       updatePlanCard(project(), { id: a.id, body: '我的新正文', expectedContentHash: read?.contentHash }),

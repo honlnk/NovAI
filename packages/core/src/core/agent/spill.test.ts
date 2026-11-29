@@ -10,8 +10,9 @@ import {
   sweepExpiredSpillFiles,
 } from './spill'
 import type { ProjectSnapshot } from '../../types/project'
+import { toTestDirectory } from '../fs/test-support'
 
-// ---- 最小内存 FSA handle：仅实现 project-fs 读写所需的 getDirectoryHandle/getFileHandle ----
+// ---- 最小内存 FSA 句柄：仅实现读写所需的 getDirectoryHandle/getFileHandle（经测试辅助模块包成目录对象） ----
 
 type MemoryFile = { kind: 'file'; name: string; content: string; lastModified: number }
 type MemoryDir = { kind: 'directory'; name: string; entries: Map<string, MemoryFile | MemoryDir> }
@@ -79,7 +80,7 @@ function createProject(): { project: ProjectSnapshot; root: MemoryDir } {
   const root = createMemoryDir('novel')
   return {
     root,
-    project: { handle: dirHandle(root) } as unknown as ProjectSnapshot,
+    project: { fs: toTestDirectory(dirHandle(root)) } as unknown as ProjectSnapshot,
   }
 }
 
@@ -134,11 +135,11 @@ describe('maybeSpill', () => {
 
   it('落盘失败时原样返回全文（宁可不 spill，不能丢内容）', async () => {
     const brokenProject = {
-      handle: {
+      fs: toTestDirectory({
         getDirectoryHandle() {
           throw new Error('文件系统不可用')
         },
-      },
+      }),
     } as unknown as ProjectSnapshot
     const content = '字'.repeat(SPILL_THRESHOLD_CHARS + 100)
 
@@ -204,11 +205,11 @@ describe('sweepExpiredSpillFiles（启动清理，保留期 7 天）', () => {
     await expect(sweepExpiredSpillFiles(project)).resolves.toBe(0)
 
     const brokenProject = {
-      handle: {
+      fs: toTestDirectory({
         getDirectoryHandle() {
           throw new Error('文件系统不可用')
         },
-      },
+      }),
     } as unknown as ProjectSnapshot
     await expect(sweepExpiredSpillFiles(brokenProject)).resolves.toBe(0)
   })

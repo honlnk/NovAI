@@ -8,9 +8,9 @@ import {
   resolveElementById,
   searchElementEntries,
 } from './reference-index'
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
 
 import type { ProjectSnapshot, TreeNode } from '../../types/project'
+import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
 
@@ -148,13 +148,13 @@ let treePaths: string[]
 
 function project(): ProjectSnapshot {
   return {
-    handle: root,
+    fs: toTestDirectory(root),
     tree: flatTree(treePaths),
   } as unknown as ProjectSnapshot
 }
 
 async function writeFile(path: string, content: string): Promise<void> {
-  await writeProjectTextFile(root, path, content)
+  await writeProjectTextFile(toTestDirectory(root), path, content)
   if (!treePaths.includes(path)) {
     treePaths.push(path)
   }
@@ -265,7 +265,7 @@ describe('ensureElementId', () => {
     expect(result.assigned).toBe(true)
     expect(result.id).toMatch(ELEMENT_ID_PATTERN)
 
-    const next = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
     expect(next).toContain(`id: ${result.id}\n`)
     expect(next).toContain('name: 林澜')
     expect(next).toContain('summary: 主角')
@@ -278,7 +278,7 @@ describe('ensureElementId', () => {
 
     const result = await ensureElementId(project(), 'elements/characters/林澜.md')
     expect(result).toEqual({ id: 'legacy-42', assigned: false })
-    expect(await readProjectTextFile(root, 'elements/characters/林澜.md')).toBe(original)
+    expect(await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')).toBe(original)
   })
 
   it('空值 id 行（`id:` 后为空）：原位补全，字段顺序不变', async () => {
@@ -294,7 +294,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/林澜.md', original)
 
     const result = await ensureElementId(project(), 'elements/characters/林澜.md')
-    const next = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
 
     expect(next).toContain(`type: character\nname: 林澜\nid: ${result.id}\n---`)
     expect(next.startsWith('---\ntype: character')).toBe(true)
@@ -305,7 +305,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/林澜.md', original)
 
     await ensureElementId(project(), 'elements/characters/林澜.md')
-    const next = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
 
     expect(next.includes('\r\n')).toBe(true)
     expect(next.includes('\n')).toBe(true)
@@ -316,7 +316,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/裸文件.md', '只有正文')
 
     const result = await ensureElementId(project(), 'elements/characters/裸文件.md')
-    const next = await readProjectTextFile(root, 'elements/characters/裸文件.md')
+    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/裸文件.md')
 
     expect(next).toBe(`---\nid: ${result.id}\n---\n只有正文`)
   })

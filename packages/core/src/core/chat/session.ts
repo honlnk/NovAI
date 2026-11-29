@@ -355,7 +355,7 @@ async function runDriverTurn(options: {
   // 角色约束文档（特化角色专属守则，如要素管理员的 ELEMENT.md）：user-role reminder
   // 恒注入——首轮注入（system 之后）、内容变化原地替换、被压缩吞掉后自动重插。
   if (role.constraintDoc) {
-    const docContent = await role.constraintDoc.read(input.project.handle)
+    const docContent = await role.constraintDoc.read(input.project.fs)
     syncConstraintDocReminder({ view: modelView, session, doc: role.constraintDoc, content: docContent })
   }
 

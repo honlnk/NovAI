@@ -1,8 +1,8 @@
 /**
  * `@novai/storage` 的唯一入口。
  *
- * 契约见类型文件；引擎只能经接缝模块（`core/fs/storage.ts`）导入这里的东西。
- * 末尾两个是第 1 期的过渡出口：引擎的句柄还没换成目录对象，经它们互通；第 2 期删除。
+ * 契约见类型文件；引擎只能经接缝模块（`core/fs/storage.ts`）与测试辅助模块导入这里的东西。
+ * 末尾一个是过渡出口：引擎的测试还在用自己造的假句柄，经它包成目录对象；第 4 期测试迁完后删除。
  */
 
 export type {
@@ -30,4 +30,4 @@ export type { StorageErrorCode, StorageErrorOptions } from './errors'
 
 export { createMemoryDirectory, createMemoryStorage } from './memory'
 export { createStorage } from './storage'
-export { createDirectoryFromHandle, toBrowserHandle } from './browser/directory'
+export { createDirectoryFromHandle } from './browser/directory'

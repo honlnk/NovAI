@@ -10,10 +10,10 @@ import {
 } from './timeline-tools'
 import { setRuntimeProject, clearRuntimeProjects } from '../../services/project-runtime'
 import { relationCreateTool, relationListTool } from './relation-tools'
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
 import { TIMELINE_LEDGER_PATH } from '../../types/timeline'
 import type { ProjectSnapshot } from '../../types/project'
 import type { ToolRuntime } from './types'
+import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
 
@@ -119,7 +119,7 @@ function elementFile(options: { id?: string; type?: string; name: string }): str
 }
 
 async function seedElement(path: string, options: { id?: string; type?: string; name: string }): Promise<void> {
-  await writeProjectTextFile(root, path, elementFile(options))
+  await writeProjectTextFile(toTestDirectory(root), path, elementFile(options))
 }
 
 beforeEach(() => {
@@ -128,7 +128,7 @@ beforeEach(() => {
     id: 'proj-tltools',
     name: 'Timeline Tools Test',
     rootName: 'novel',
-    handle: root,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: { projectId: 'proj-tltools', version: 1, createdAt: '', lastOpenedAt: '' },
     tree: [],
@@ -145,8 +145,8 @@ async function seedWorld() {
   await seedElement('elements/characters/林澜.md', { name: '林澜' })
   await seedElement('elements/characters/老周.md', { name: '老周', id: 'ELM-bbbbbbbbbb' })
   await seedElement('elements/plots/夺剑.md', { name: '夺剑', type: 'plot', id: 'ELM-cccccccccc' })
-  await writeProjectTextFile(root, 'chapters/第001章-旧桥.txt', '正文一')
-  await writeProjectTextFile(root, 'chapters/第002章-复盘.txt', '正文二')
+  await writeProjectTextFile(toTestDirectory(root), 'chapters/第001章-旧桥.txt', '正文一')
+  await writeProjectTextFile(toTestDirectory(root), 'chapters/第002章-复盘.txt', '正文二')
 }
 
 /* ---------- TimelineCreatePoint / TimelineCreateSpan ---------- */
@@ -187,7 +187,7 @@ describe('TimelineCreatePoint', () => {
     expect(confirmation.content).toContain('列表末尾')
 
     // 懒分配的标识已写进要素文件
-    const content = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const content = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
     expect(content).toMatch(/^id: ELM-[0-9a-z]{10}$/m)
   })
 
@@ -399,7 +399,7 @@ describe('TimelineDelete', () => {
       event: { title: '北境之战' },
     }), runtime())
     // 人物要素 + 两条关系：一条引用该事件，一条纯要素关系
-    await writeProjectTextFile(root, 'elements/characters/林澜.md', [
+    await writeProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md', [
       '---',
       'id: ELM-aaaaaaaaaa',
       'type: character',

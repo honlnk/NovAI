@@ -13,9 +13,9 @@ import {
   readPlan,
   updatePlan,
 } from './plan-service'
-import { writeProjectTextFile } from '../core/fs/project-fs'
 import { PlanConflictError } from '../types/plans'
 import type { ProjectSnapshot } from '../types/project'
+import { toTestDirectory, writeProjectTextFile } from '../core/fs/test-support'
 
 /* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
 
@@ -124,7 +124,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
             ? data
             : data instanceof Blob
               ? await data.text()
-              : String(data)
+              : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -146,7 +146,7 @@ function createProjectSnapshot(id: string): ProjectSnapshot {
     id,
     name: id,
     rootName: root.name,
-    handle: root as FileSystemDirectoryHandle,
+    fs: toTestDirectory(root),
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -209,8 +209,8 @@ describe('getPlanBoard', () => {
   })
 
   it('重复标识进入 issues 报告', async () => {
-    await writeProjectTextFile(snapshotA.handle, 'plans/计划-1-aaaa1111.md', '---\nid: plan-dup\nstatus: inbox\n---\n\n# 一')
-    await writeProjectTextFile(snapshotA.handle, 'plans/计划-2-bbbb2222.md', '---\nid: plan-dup\nstatus: planned\n---\n\n# 二')
+    await writeProjectTextFile(snapshotA.fs, 'plans/计划-1-aaaa1111.md', '---\nid: plan-dup\nstatus: inbox\n---\n\n# 一')
+    await writeProjectTextFile(snapshotA.fs, 'plans/计划-2-bbbb2222.md', '---\nid: plan-dup\nstatus: planned\n---\n\n# 二')
 
     const board = await getPlanBoard(PROJECT_A)
 
@@ -272,7 +272,7 @@ describe('readPlan / createPlan / updatePlan / deletePlan', () => {
 
     // 外部修改
     await writeProjectTextFile(
-      snapshotA.handle,
+      snapshotA.fs,
       created.sourcePath,
       `---\nid: ${created.id}\nstatus: inbox\norder: 0\ncreatedAt: ${created.createdAt}\nupdatedAt: 2026-11-03T00:00:00.000Z\n---\n\n外部正文`,
     )

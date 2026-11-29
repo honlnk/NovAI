@@ -1,8 +1,4 @@
-import {
-  readProjectFile,
-  rescanProject,
-  writeProjectTextFile,
-} from '../core/fs/project-fs'
+import { readProjectFile, rescanProject } from '../core/fs/project-fs'
 import { isNotFoundError } from '../core/fs/storage'
 import { hashContent } from '../core/util/hash'
 
@@ -114,7 +110,7 @@ export async function writeFile(
       throw new FileSaveConflictError(path, 'modified', current.updatedAt)
     }
   }
-  await writeProjectTextFile(project.handle, path, content)
+  await project.fs.writeText(path, content)
   return toFileContentView(await readProjectFile(project, path))
 }
 
@@ -133,7 +129,7 @@ export async function createFile(
   if (existing) {
     throw new FileExistsError(path)
   }
-  await writeProjectTextFile(project.handle, path, content)
+  await project.fs.writeText(path, content)
   return toFileContentView(await readProjectFile(project, path))
 }
 

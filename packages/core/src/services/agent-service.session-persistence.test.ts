@@ -18,6 +18,7 @@ import { query } from '../core/agent/query'
 import type { AgentUiEvent } from './types'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { ChatSessionState } from '../types/chat'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 会话串行保存队列与缓存保护（数据安全计划 §3-4）的事件序回归（query mock 版）：
@@ -267,7 +268,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-p',
     name: 'Persist Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-p',
@@ -352,7 +353,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent

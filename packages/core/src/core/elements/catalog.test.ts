@@ -26,7 +26,7 @@ import type { ElementCatalogEntry } from '../../types/elements'
 function makeProject(tree: ProjectSnapshot['tree']): ProjectSnapshot {
   return {
     id: 'proj-catalog',
-    handle: {} as ProjectSnapshot['handle'],
+    fs: {} as ProjectSnapshot['fs'],
     tree,
   } as ProjectSnapshot
 }

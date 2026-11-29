@@ -12,6 +12,7 @@ import {
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, RunAgentTurnResult } from './types'
+import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 写工具确认链（交互优化计划 §8）service 层端到端：CreateFile/EditFile →
@@ -143,7 +144,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
         async write(data: FileSystemWriteChunkType) {
           nextContent = typeof data === 'string'
             ? data
-            : data instanceof Blob ? await data.text() : String(data)
+            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
         },
         async close() {
           entry.content = nextContent
@@ -192,7 +193,7 @@ function buildProject(): ProjectSnapshot {
     id: 'proj-confirm',
     name: 'Confirm Test',
     rootName: 'novel',
-    handle,
+    fs: toTestDirectory(handle),
     config: stubConfig,
     manifest: {
       projectId: 'proj-confirm',

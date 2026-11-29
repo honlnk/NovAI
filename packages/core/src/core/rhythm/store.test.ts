@@ -5,7 +5,7 @@ import { parseRhythmFile } from './parser'
 import { createRhythmCard, deleteRhythmCard, readRhythmCard, updateRhythmCard } from './store'
 import { hashContent } from '../util/hash'
 import { RhythmConflictError, RhythmError } from '../../types/rhythm'
-import { writeProjectTextFile } from '../fs/project-fs'
+import { toTestDirectory, writeProjectTextFile } from '../fs/test-support'
 
 /* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
 
@@ -93,7 +93,7 @@ function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
 let root: MemoryDirectoryHandle
 
 function project() {
-  return { handle: root }
+  return { fs: toTestDirectory(root) }
 }
 
 function collectFiles(): Record<string, string> {
@@ -225,7 +225,7 @@ describe('updateRhythmCard：计划值与元数据', () => {
 
   it('改名目标被占用时报错且原文件无损', async () => {
     const card = await createRhythmCard(project(), seedOptions())
-    await writeProjectTextFile(root, 'rhythm/R-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
 
     await expect(updateRhythmCard(project(), { id: card.id, name: '占用名' })).rejects.toThrow('目标文件已存在')
     expect(collectFiles()[card.sourcePath]).toBeTruthy()
@@ -269,7 +269,7 @@ describe('updateRhythmCard：计划值与元数据', () => {
     const read = await readRhythmCard(project(), card.id)
 
     const raw = collectFiles()[card.sourcePath]!
-    await writeProjectTextFile(root, card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
+    await writeProjectTextFile(toTestDirectory(root), card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
 
     try {
       await updateRhythmCard(project(), {
@@ -497,13 +497,13 @@ describe('scanRhythmCards', () => {
       '',
       '正文',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-001-坏卡.md', badMood)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-001-坏卡.md', badMood)
 
     const badConflict = badMood
       .replace('R-001', 'R-002')
       .replace('planned_mood: 豪横', 'planned_mood: 温馨')
       .replace('planned_conflict: 3', 'planned_conflict: 12')
-    await writeProjectTextFile(root, 'rhythm/R-002-坏卡.md', badConflict)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-002-坏卡.md', badConflict)
 
     // 再放一张好卡，验证坏卡不阻塞扫描
     await createRhythmCard(project(), seedOptions({ name: '好卡', chapterRef: '第二卷/第084章', plannedConflict: 5 }))
@@ -530,7 +530,7 @@ describe('scanRhythmCards', () => {
       '',
       '手写内容',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/手建.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/手建.md', content)
 
     const scan = await scanRhythmCards(project())
     expect(scan.cards).toHaveLength(1)
@@ -554,8 +554,8 @@ describe('scanRhythmCards', () => {
       '',
       'r',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-001-甲.md', content)
-    await writeProjectTextFile(root, 'rhythm/R-001-乙.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-001-甲.md', content)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-001-乙.md', content)
 
     const scan = await scanRhythmCards(project())
     expect(scan.cards).toHaveLength(2)
@@ -616,8 +616,8 @@ describe('一章一卡守卫与完整视角副本（作者字段控制权计划�
       '',
       '内容',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-101-甲.md', content('R-101', '甲'))
-    await writeProjectTextFile(root, 'rhythm/R-102-乙.md', content('R-102', '乙'))
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-101-甲.md', content('R-101', '甲'))
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-102-乙.md', content('R-102', '乙'))
 
     const updated = await updateRhythmCard(project(), { id: 'R-101', plannedConflict: 7 })
     expect(updated.plannedConflict).toBe(7)
@@ -690,7 +690,7 @@ describe('判定来源与作者校正（阶段 4）', () => {
       '',
       '旧卡意图',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-201-旧卡.md', legacy)
+    await writeProjectTextFile(toTestDirectory(root), 'rhythm/R-201-旧卡.md', legacy)
 
     const updated = await updateRhythmCard(project(), { id: 'R-201', name: '旧卡改名' })
     expect(updated.status).toBe('written')

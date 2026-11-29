@@ -11,6 +11,7 @@
  * 放在本模块底部，依赖 `listFilesInDirectory`，仅在工具 run 层调用。
  */
 import { listFilesInDirectory } from '../fs/project-fs'
+import type { Directory } from '../fs/storage'
 
 /** 规范正则：匹配完整的 `第NNN章-标题.txt` 文件名（basename） */
 export const CHAPTER_NAME_PATTERN = /^第(\d{3,})章-(.+)\.txt$/
@@ -82,14 +83,14 @@ export function assertChapterNameFormat(path: string): void {
  * 解析失败的旧文件（命名不规范的）跳过，不报错、不污染编号集合，
  * 因此不会被误判为占用，避免挡住新章节的合法编号。
  *
- * @param rootHandle  项目根目录句柄
+ * @param fs           项目根目录
  * @param exceptPath  要排除的路径（改名场景传 fromPath，避免把自身算成占用）
  */
 export async function collectChapterNumbers(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   exceptPath?: string,
 ): Promise<Set<number>> {
-  const paths = await listFilesInDirectory(rootHandle, 'chapters')
+  const paths = await listFilesInDirectory(fs, 'chapters')
   const numbers = new Set<number>()
 
   for (const path of paths) {
@@ -111,12 +112,12 @@ export async function collectChapterNumbers(
  * 校验目标章节路径的编号是否未被占用，已占用则抛错。
  * 供 CreateFile / RenameFile 的 run 层在写入前调用。
  *
- * @param rootHandle  项目根目录句柄
+ * @param fs           项目根目录
  * @param targetPath  目标章节路径（已通过格式校验，必然含「第NNN章」编号）
  * @param exceptPath  改名场景的源路径，排除自身
  */
 export async function assertChapterNumberAvailable(
-  rootHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   targetPath: string,
   exceptPath?: string,
 ): Promise<void> {
@@ -127,7 +128,7 @@ export async function assertChapterNumberAvailable(
     return
   }
 
-  const usedNumbers = await collectChapterNumbers(rootHandle, exceptPath)
+  const usedNumbers = await collectChapterNumbers(fs, exceptPath)
 
   if (usedNumbers.has(targetNumber)) {
     throw new Error(

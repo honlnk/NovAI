@@ -315,8 +315,16 @@ export type SkillImportCandidateView = {
   hasConflict: boolean
 }
 
-/** 导入来源形态：根下有 SKILL.md 为单技能，否则扫描一级子文件夹。 */
-export type SkillImportScanView = {
+/**
+ * 准备好的一次导入（《存储层抽离施工计划》§4.4）：界面只拿来源编号，不拿目录。
+ * 编号交给 importSkills 与 releaseSkillImport；同一项目只保留一个没释放的来源。
+ */
+export type SkillImportSourceView = {
+  /** 来源编号：随后导入与释放都凭它。 */
+  sourceId: string
+  /** 来源文件夹名（对话框标题用）。 */
+  sourceName: string
+  /** 导入来源形态：根下有 SKILL.md 为单技能，否则扫描一级子文件夹。 */
   mode: 'single' | 'collection'
   candidates: SkillImportCandidateView[]
 }
