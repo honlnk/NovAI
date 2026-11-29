@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { createChatSession, runChatDriver } from './session'
 import { enqueueToInbox } from './inbox'
 import { AGENT_ROLES } from '../agent/roles'
-import { toTestDirectory } from '../fs/test-support'
 import type { ChatSessionState } from '../../types/chat'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
 
@@ -21,32 +21,12 @@ vi.mock('../logging/agent-log', () => ({
 
 const ELEMENT_SCHEMA_CONTENT = '# 要素规范\n一人一文件，文件名即要素名。'
 
-/** 假项目目录：支持 prompts/ELEMENT.md 读取（约束文档注入路径）。 */
+/** 假项目目录：磁盘是内存目录，只种了 prompts/ELEMENT.md（约束文档注入路径），其余路径一律读不到。 */
 const stubProject = {
   id: 'proj-direct-chat',
   name: '直聊测试项目',
   config: {} as ProjectConfig,
-  fs: toTestDirectory({
-    async getDirectoryHandle(name: string) {
-      if (name !== 'prompts') {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      return {
-        async getFileHandle(fileName: string) {
-          if (fileName !== 'ELEMENT.md') {
-            throw new DOMException(`Not found: ${fileName}`, 'NotFoundError')
-          }
-          return {
-            kind: 'file',
-            name: fileName,
-            async getFile() {
-              return new File([ELEMENT_SCHEMA_CONTENT], fileName, { type: 'text/markdown' })
-            },
-          }
-        },
-      }
-    },
-  }),
+  fs: createMemoryDirectory({ name: 'novel', files: { 'prompts/ELEMENT.md': ELEMENT_SCHEMA_CONTENT } }),
 } as unknown as ProjectSnapshot
 
 const stubConfig = {

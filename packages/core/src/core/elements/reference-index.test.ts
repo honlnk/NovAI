@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   ELEMENT_ID_PATTERN,
@@ -10,114 +11,7 @@ import {
 } from './reference-index'
 
 import type { ProjectSnapshot, TreeNode } from '../../types/project'
-import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
-
-/* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({
-    kind: 'directory',
-    name,
-    entries: new Map(),
-  })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
+import type { Directory } from '../fs/storage'
 
 /* ---------- 测试 ---------- */
 
@@ -143,25 +37,25 @@ function flatTree(paths: string[]): TreeNode[] {
   }))
 }
 
-let root: MemoryDirectoryHandle
+let fs: Directory
 let treePaths: string[]
 
 function project(): ProjectSnapshot {
   return {
-    fs: toTestDirectory(root),
+    fs,
     tree: flatTree(treePaths),
   } as unknown as ProjectSnapshot
 }
 
 async function writeFile(path: string, content: string): Promise<void> {
-  await writeProjectTextFile(toTestDirectory(root), path, content)
+  await fs.writeText(path, content)
   if (!treePaths.includes(path)) {
     treePaths.push(path)
   }
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('project')
+  fs = createMemoryDirectory({ name: 'project' })
   treePaths = []
 })
 
@@ -265,7 +159,7 @@ describe('ensureElementId', () => {
     expect(result.assigned).toBe(true)
     expect(result.id).toMatch(ELEMENT_ID_PATTERN)
 
-    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
+    const next = await fs.readText('elements/characters/林澜.md')
     expect(next).toContain(`id: ${result.id}\n`)
     expect(next).toContain('name: 林澜')
     expect(next).toContain('summary: 主角')
@@ -278,7 +172,7 @@ describe('ensureElementId', () => {
 
     const result = await ensureElementId(project(), 'elements/characters/林澜.md')
     expect(result).toEqual({ id: 'legacy-42', assigned: false })
-    expect(await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')).toBe(original)
+    expect(await fs.readText('elements/characters/林澜.md')).toBe(original)
   })
 
   it('空值 id 行（`id:` 后为空）：原位补全，字段顺序不变', async () => {
@@ -294,7 +188,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/林澜.md', original)
 
     const result = await ensureElementId(project(), 'elements/characters/林澜.md')
-    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
+    const next = await fs.readText('elements/characters/林澜.md')
 
     expect(next).toContain(`type: character\nname: 林澜\nid: ${result.id}\n---`)
     expect(next.startsWith('---\ntype: character')).toBe(true)
@@ -305,7 +199,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/林澜.md', original)
 
     await ensureElementId(project(), 'elements/characters/林澜.md')
-    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
+    const next = await fs.readText('elements/characters/林澜.md')
 
     expect(next.includes('\r\n')).toBe(true)
     expect(next.includes('\n')).toBe(true)
@@ -316,7 +210,7 @@ describe('ensureElementId', () => {
     await writeFile('elements/characters/裸文件.md', '只有正文')
 
     const result = await ensureElementId(project(), 'elements/characters/裸文件.md')
-    const next = await readProjectTextFile(toTestDirectory(root), 'elements/characters/裸文件.md')
+    const next = await fs.readText('elements/characters/裸文件.md')
 
     expect(next).toBe(`---\nid: ${result.id}\n---\n只有正文`)
   })
