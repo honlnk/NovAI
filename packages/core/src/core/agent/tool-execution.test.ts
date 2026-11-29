@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { executeAgentTool } from './tool-execution'
 import { SPILL_THRESHOLD_CHARS } from './spill'
@@ -6,7 +7,11 @@ import type { AgentRunnableTool } from './tools'
 import type { AgentToolCall } from './messages'
 import type { ProjectSnapshot } from '../../types/project'
 
-const stubProject = { handle: {} } as unknown as ProjectSnapshot
+const stubProject = { fs: {} } as unknown as ProjectSnapshot
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 function createCall(name: string, input: Record<string, unknown> = {}): AgentToolCall {
   return {
@@ -101,13 +106,12 @@ describe('executeAgentTool', () => {
 })
 
 describe('executeAgentTool 长文本 spill', () => {
-  const spillProject = {
-    handle: {
-      async getDirectoryHandle() {
-        throw new Error('不应触发 spill 落盘')
-      },
-    },
-  } as unknown as ProjectSnapshot
+  /** 目录一落盘就抛错的项目（故障注入）：结果原样返回即证明没有尝试 spill。 */
+  function createUnwritableProject(): ProjectSnapshot {
+    const fs = createMemoryDirectory({ name: 'novel' })
+    vi.spyOn(fs, 'writeText').mockRejectedValue(new Error('不应触发 spill 落盘'))
+    return { fs } as unknown as ProjectSnapshot
+  }
 
   it('ReadFile 已退出 spill 白名单：超长结果原样通过（三道闸字节封顶兜底，不再 spill）', async () => {
     const longContent = '章'.repeat(SPILL_THRESHOLD_CHARS + 100)
@@ -119,10 +123,10 @@ describe('executeAgentTool 长文本 spill', () => {
     ;(tool as { formatResult: () => string }).formatResult = () => longContent
     const tools = { ReadFile: tool } as unknown as Record<string, AgentRunnableTool>
 
-    // spillProject 的 handle 一落盘就抛错：原样返回即证明没有尝试 spill
+    // 这个项目的目录一落盘就抛错：原样返回即证明没有尝试 spill
     const result = await executeAgentTool({
       call: createCall('ReadFile', { path: 'chapters/001.txt' }),
-      project: spillProject,
+      project: createUnwritableProject(),
       tools,
     })
 
@@ -139,7 +143,7 @@ describe('executeAgentTool 长文本 spill', () => {
     ;(tool as { formatResult: () => string }).formatResult = () => longContent
     const tools = { RagSearch: tool } as unknown as Record<string, AgentRunnableTool>
 
-    const writableProject = { handle: createWritableMemoryHandle() } as unknown as ProjectSnapshot
+    const writableProject = { fs: createMemoryDirectory({ name: 'novel' }) } as unknown as ProjectSnapshot
     const result = await executeAgentTool({
       call: createCall('RagSearch', { query: 'q' }),
       project: writableProject,
@@ -165,7 +169,7 @@ describe('executeAgentTool 长文本 spill', () => {
 
     const result = await executeAgentTool({
       call: createCall('RagSearch', { query: 'q' }),
-      project: spillProject,
+      project: createUnwritableProject(),
       tools,
     })
 
@@ -183,61 +187,13 @@ describe('executeAgentTool 长文本 spill', () => {
 
     const result = await executeAgentTool({
       call: createCall('CreateFile', { path: 'chapters/new.txt' }),
-      project: spillProject,
+      project: createUnwritableProject(),
       tools,
     })
 
     expect(result.content).toBe(longContent)
   })
 })
-
-/** 可写的最小内存 handle（spill 落盘用） */
-function createWritableMemoryHandle(): FileSystemDirectoryHandle {
-  type FileEntry = { kind: 'file'; name: string; content: string }
-  type DirEntry = { kind: 'directory'; name: string; entries: Map<string, FileEntry | DirEntry> }
-  const root: DirEntry = { kind: 'directory', name: 'novel', entries: new Map() }
-
-  const toDirHandle = (dir: DirEntry): FileSystemDirectoryHandle =>
-    ({
-      kind: 'directory',
-      name: dir.name,
-      async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-        const current = dir.entries.get(name)
-        if (current?.kind === 'directory') return toDirHandle(current)
-        if (!options?.create) throw new Error(`Not found: ${name}`)
-        const next: DirEntry = { kind: 'directory', name, entries: new Map() }
-        dir.entries.set(name, next)
-        return toDirHandle(next)
-      },
-      async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-        const current = dir.entries.get(name)
-        if (current?.kind === 'file') return toFileHandle(current)
-        if (!options?.create) throw new Error(`Not found: ${name}`)
-        const next: FileEntry = { kind: 'file', name, content: '' }
-        dir.entries.set(name, next)
-        return toFileHandle(next)
-      },
-    }) as unknown as FileSystemDirectoryHandle
-
-  const toFileHandle = (file: FileEntry): FileSystemFileHandle =>
-    ({
-      kind: 'file',
-      name: file.name,
-      async getFile() {
-        return new File([file.content], file.name, { type: 'text/plain' })
-      },
-      async createWritable() {
-        return {
-          async write(data: FileSystemWriteChunkType) {
-            file.content = typeof data === 'string' ? data : ''
-          },
-          async close() {},
-        } as unknown as FileSystemWritableFileStream
-      },
-    }) as unknown as FileSystemFileHandle
-
-  return toDirHandle(root)
-}
 
 describe('executeAgentTool 范围权限与确认', () => {
 

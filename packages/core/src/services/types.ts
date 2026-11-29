@@ -2,9 +2,15 @@ import type { ForeshadowingStatusMode, PermissionPreset, ProjectConfig, SearchCo
 import type { ReasoningEffort } from '../types/ai'
 import type { AgentRoleId } from '../core/agent/roles'
 import type { PlanScanIssue } from '../types/plans'
-import type { ForeshadowingScanIssue, ForeshadowingStatus } from '../types/foreshadowing'
+import type {
+  ForeshadowingScanIssue,
+  ForeshadowingStatus,
+  PlannedPosition,
+  PlannedWindowEnd,
+} from '../types/foreshadowing'
 import type {
   RhythmHook,
+  RhythmJudgmentSource,
   RhythmMood,
   RhythmPayoff,
   RhythmScanIssue,
@@ -309,8 +315,16 @@ export type SkillImportCandidateView = {
   hasConflict: boolean
 }
 
-/** 导入来源形态：根下有 SKILL.md 为单技能，否则扫描一级子文件夹。 */
-export type SkillImportScanView = {
+/**
+ * 准备好的一次导入（《存储层抽离施工计划》§4.4）：界面只拿来源编号，不拿目录。
+ * 编号交给 importSkills 与 releaseSkillImport；同一项目只保留一个没释放的来源。
+ */
+export type SkillImportSourceView = {
+  /** 来源编号：随后导入与释放都凭它。 */
+  sourceId: string
+  /** 来源文件夹名（对话框标题用）。 */
+  sourceName: string
+  /** 导入来源形态：根下有 SKILL.md 为单技能，否则扫描一级子文件夹。 */
   mode: 'single' | 'collection'
   candidates: SkillImportCandidateView[]
 }
@@ -367,8 +381,12 @@ export type ForeshadowingCardSummaryView = {
   updatedAt: string
   /** 埋设章节（完整路径「卷/章」）。 */
   plantedAt: string
-  /** 预计回收窗口（区间两端）；未设置为 null。 */
+  /** 预计回收窗口（可读旧字段；结构化数据存在时以 payoffStart/payoffEnd 为有效值）。 */
   payoffWindow: readonly [string, string] | null
+  /** 结构化计划窗口起点；null = 卡片尚无结构化数据（旧卡，按旧窗口读取）。 */
+  payoffStart: PlannedPosition | null
+  /** 结构化计划窗口终点；null 同上。 */
+  payoffEnd: PlannedWindowEnd | null
   /** 是否故意误导（红鲱鱼）。 */
   isRedHerring: boolean
   /**
@@ -433,6 +451,10 @@ export type RhythmCardSummaryView = {
   actualHook: RhythmHook | null
   actualPayoff: RhythmPayoff | null
   deviationFlag: boolean
+  /** 判定来源（阶段 4 §五.1）：看板「作者校正」标记与阈值提示读同一份有效结果。 */
+  judgmentSource: RhythmJudgmentSource
+  /** 最近一次判定采用的冲突阈值与当前项目阈值不一致（轻量提示「阈值已变化，可重新检查」）。 */
+  thresholdPending: boolean
   /** 摘要（正文「节奏意图」节首个非空行）。 */
   summary: string
   sourcePath: string
@@ -444,6 +466,10 @@ export type RhythmCardView = RhythmCardSummaryView & {
   plannedNote: string | null
   actualNote: string | null
   deviationNote: string | null
+  /** 作者校正的偏差说明（作者模式的有效说明；恢复自动后为历史说明）。 */
+  authorDeviationNote: string | null
+  /** 最近一次判定采用的冲突阈值；null = 旧卡未记录（按默认 3 解释）。 */
+  lastJudgmentThreshold: number | null
   /** 节奏意图正文。 */
   intentBody: string
   /** 上下文衔接正文。 */

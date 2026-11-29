@@ -17,6 +17,7 @@ import WorkspaceModal from '../layout/WorkspaceModal.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import TimelineAxis from './TimelineAxis.vue'
 import TimelineDetail from './TimelineDetail.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 const props = defineProps<{
   projectId: string
@@ -129,7 +130,7 @@ function onSelectEvent(eventId: string) {
     title="时间轴"
     :subtitle="`${store.eventCount} 个事件 · 按故事内顺序排列`"
     width-class="max-w-6xl"
-    height-class="h-[min(90vh,48rem)]"
+    height-class="h-[min(90dvh,48rem)]"
     :loading="store.isLoading"
     :error="store.loadState === 'error' ? store.actionError || '加载时间线失败' : null"
     :empty="store.isReady && store.eventCount === 0 && !store.createOpen"
@@ -139,7 +140,10 @@ function onSelectEvent(eventId: string) {
     <template #actions>
       <button
         type="button"
-        class="flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700"
+        :class="[
+          TOUCH_MIN_HEIGHT,
+          'flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700',
+        ]"
         @click="store.openCreateForm()"
       >
         <AppIcon name="plus" :size="14" class="h-3.5 w-3.5" />
@@ -156,7 +160,10 @@ function onSelectEvent(eventId: string) {
       <div class="flex justify-end gap-2">
         <button
           type="button"
-          class="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50',
+          ]"
           @click="store.reinitializeFromCorrupt()"
         >
           副本入回收站并重新初始化
@@ -173,19 +180,19 @@ function onSelectEvent(eventId: string) {
           type="text"
           placeholder="搜索事件标题/摘要…"
           aria-label="搜索事件"
-          class="w-44 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+          class="w-44 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
         >
         <select
           v-model="store.filterKind"
           aria-label="按事件形态筛选"
-          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none"
+          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none pointer-coarse:min-h-11"
         >
           <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
         <select
           v-model="store.filterMode"
           aria-label="按叙述方式筛选"
-          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none"
+          class="rounded-lg border border-gray-300 px-2 py-1 text-xs text-gray-700 outline-none pointer-coarse:min-h-11"
         >
           <option v-for="option in MODE_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
@@ -195,7 +202,10 @@ function onSelectEvent(eventId: string) {
           <button
             v-if="elementFilterLabel"
             type="button"
-            class="flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100',
+            ]"
             @click="clearElementFilter()"
           >
             {{ elementFilterLabel }}
@@ -207,7 +217,7 @@ function onSelectEvent(eventId: string) {
             type="text"
             placeholder="按人物/情节筛选…"
             aria-label="按参与要素筛选"
-            class="w-40 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+            class="w-40 rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             @focus="elementOptions.length > 0 && (elementOpen = true)"
             @blur="onElementBlur"
           >
@@ -218,7 +228,7 @@ function onSelectEvent(eventId: string) {
             <li v-for="option in elementOptions" :key="elementRefKey(option)">
               <button
                 type="button"
-                class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50"
+                class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50 pointer-coarse:min-h-11 pointer-coarse:justify-center"
                 @mousedown.prevent="applyElementFilter(option)"
               >
                 <span class="text-sm text-gray-800">
@@ -234,7 +244,7 @@ function onSelectEvent(eventId: string) {
         <button
           v-if="store.hasFilter"
           type="button"
-          class="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50']"
           @click="clearFilters()"
         >
           清除筛选
@@ -250,13 +260,14 @@ function onSelectEvent(eventId: string) {
             max="240"
             step="1"
             aria-label="时间轴缩放"
-            class="h-1 w-24 cursor-pointer accent-indigo-600"
+            class="h-1 w-24 cursor-pointer accent-indigo-600 pointer-coarse:h-11"
           >
         </label>
 
         <button
           type="button"
           :class="[
+            TOUCH_MIN_HEIGHT,
             'flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-colors',
             store.issueCount > 0
               ? 'border border-amber-300 bg-amber-50 font-medium text-amber-700 hover:bg-amber-100'
@@ -278,7 +289,10 @@ function onSelectEvent(eventId: string) {
           </ul>
           <button
             type="button"
-            class="mb-2 rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'mb-2 rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100',
+            ]"
             @click="store.cleanupIssues()"
           >
             一键清理异常条目
@@ -288,7 +302,10 @@ function onSelectEvent(eventId: string) {
           <button
             type="button"
             :disabled="store.checkBusy"
-            class="rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+            :class="[
+              TOUCH_MIN_HEIGHT,
+              'rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50',
+            ]"
             @click="store.runCheck()"
           >
             {{ store.checkBusy ? '检查中…' : '全量检查（引用与互引）' }}

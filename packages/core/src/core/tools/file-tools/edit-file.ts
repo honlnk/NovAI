@@ -1,4 +1,4 @@
-import { getProjectTextFile, writeProjectTextFile } from '../../fs/project-fs'
+import type { TextFile } from '../../fs/storage'
 import type { FileChangeVersion } from '../../../types/chat'
 import type { EditFileInput, EditFileOutput, ReadFileState, ToolDefinition } from '../types'
 import { isNotFoundError, normalizeProjectPath } from '../path'
@@ -51,10 +51,10 @@ export const editFileTool: ToolDefinition<'EditFile', EditFileInput, EditFileOut
     }
   },
   async run(input, runtime) {
-    let file: File
+    let file: TextFile
 
     try {
-      file = await getProjectTextFile(runtime.project.handle, input.path)
+      file = await runtime.project.fs.readTextWithStat(input.path)
     } catch (error) {
       if (isNotFoundError(error)) {
         throw new Error(`文件 ${input.path} 不存在；新建文件请使用 CreateFile，不要用 EditFile`)
@@ -63,7 +63,7 @@ export const editFileTool: ToolDefinition<'EditFile', EditFileInput, EditFileOut
       throw error
     }
 
-    const currentContent = await file.text()
+    const currentContent = file.text
 
     // 空文件特判（D1，参照 ZCode edit 空串分支）：oldText="" 只允许「填充空文件」一种用法——
     // 豁免读后写校验（空文件没有旧内容可保护），但仍走确认链（buildConfirmation 不变）。
@@ -72,7 +72,7 @@ export const editFileTool: ToolDefinition<'EditFile', EditFileInput, EditFileOut
         throw new Error(`文件 ${input.path} 非空，不能用 oldText="" 整体写入；请提供要替换的原文片段`)
       }
 
-      await writeProjectTextFile(runtime.project.handle, input.path, input.newText)
+      await runtime.project.fs.writeText(input.path, input.newText)
       const afterState = await updateReadFileStateAfterWrite(runtime, input.path, input.newText)
 
       return {
@@ -121,7 +121,7 @@ export const editFileTool: ToolDefinition<'EditFile', EditFileInput, EditFileOut
       ? currentContent.split(actualOldText).join(actualNewText)
       : currentContent.replace(actualOldText, actualNewText)
 
-    await writeProjectTextFile(runtime.project.handle, input.path, nextContent)
+    await runtime.project.fs.writeText(input.path, nextContent)
     // D2：写完不删读取状态，改为更新为新内容——连续编辑同一文件免重读。
     const afterState = await updateReadFileStateAfterWrite(runtime, input.path, nextContent)
 

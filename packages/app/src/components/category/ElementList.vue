@@ -61,19 +61,19 @@ function isExpanded(key: string) {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">要素</h2>
       <!-- 移动端关闭：由 CategoryPanel 注入，并排在标题行右端 -->
       <slot name="mobile-close" />
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 6 个分组始终展示（这是固定的分类结构，不因内容为空而隐藏） -->
       <div class="space-y-0.5">
         <div v-for="category in ELEMENT_CATEGORIES" :key="category.key">
           <!-- 分组标题 -->
           <button
-            class="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+            class="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
             @click="toggleGroup(category.key)"
           >
             <AppIcon name="chevron-right" :size="14" :class="['h-3.5 w-3.5 shrink-0 text-gray-500 transition-transform', isExpanded(category.key) ? 'rotate-90' : '']" />
@@ -90,7 +90,7 @@ function isExpanded(key: string) {
             <li v-for="node in filesOf(category.directory)" :key="node.path">
               <button
                 :class="[
-                  'flex w-full items-center rounded-md px-2 py-1 text-left text-xs transition-colors',
+                  'flex w-full items-center rounded-md px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11',
                   node.path === activeFilePath
                     ? 'bg-white/15 text-white'
                     : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',

@@ -3,13 +3,14 @@
  * 技能分类面板组件测试（技能包 UI/UX 施工计划 阶段 1 门禁）：
  * broken/warning 渲染、脚本不可点、删除二次确认、搜索过滤与空状态。
  */
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { BrokenSkillView, SkillView } from '@novai/core/services/types'
 import SkillList from './SkillList.vue'
 import { useSkillStore } from '../../stores/skill'
+import { useToast } from '../../composables/useToast'
 
 /* ---------- 服务 mock（store 动作不真写盘） ---------- */
 
@@ -18,7 +19,8 @@ vi.mock('@novai/core/services/skill-service', () => ({
   listSkills: vi.fn(async () => ({ skills: [], broken: [] })),
   createBlankSkill: vi.fn(),
   importSkills: vi.fn(),
-  scanImportSource: vi.fn(),
+  prepareSkillImport: vi.fn(),
+  releaseSkillImport: vi.fn(),
 }))
 
 /* ---------- 工厂 ---------- */
@@ -60,6 +62,9 @@ function mountList(props: Partial<InstanceType<typeof SkillList>['$props']> = {}
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  // 服务替身与轻提示都是模块级的：上一例留下的调用记录和提示不带进下一例
+  vi.clearAllMocks()
+  useToast().toasts.value = []
 })
 
 describe('SkillList 技能行与文件清单', () => {
@@ -253,11 +258,17 @@ describe('SkillList 新建空白技能（§3.4）', () => {
 })
 
 describe('SkillList 导入（决策 12）', () => {
-  it('合集来源：扫描后弹勾选对话框；确认执行导入并展示结果态', async () => {
-    const source = { name: '外部技能集', kind: 'directory' } as FileSystemDirectoryHandle
-    window.showDirectoryPicker = vi.fn(async () => source)
-    const { scanImportSource } = await import('@novai/core/services/skill-service')
-    vi.mocked(scanImportSource).mockResolvedValue({
+  /** 取服务替身里的两个令牌接口。 */
+  async function tokenApi() {
+    const { prepareSkillImport, releaseSkillImport } = await import('@novai/core/services/skill-service')
+    return { prepareSkillImport: vi.mocked(prepareSkillImport), releaseSkillImport: vi.mocked(releaseSkillImport) }
+  }
+
+  it('合集来源：准备后弹勾选对话框；确认按来源编号执行导入并展示结果态；关对话框才释放来源', async () => {
+    const { prepareSkillImport, releaseSkillImport } = await tokenApi()
+    prepareSkillImport.mockResolvedValue({
+      sourceId: 'src-1',
+      sourceName: '外部技能集',
       mode: 'collection',
       candidates: [
         { folderName: '去AI味', hasConflict: true },
@@ -275,20 +286,27 @@ describe('SkillList 导入（决策 12）', () => {
     await vi.waitFor(() => {
       expect(wrapper.find('[data-testid="skill-import-dialog"]').exists()).toBe(true)
     })
+    expect(prepareSkillImport).toHaveBeenCalledWith('p1')
     expect(wrapper.find('[data-testid="skill-import-conflict"]').text()).toBe('同名已存在')
 
     await wrapper.find('[data-testid="skill-import-confirm"]').trigger('click')
     await vi.waitFor(() => {
       expect(wrapper.find('[data-testid="skill-import-done"]').exists()).toBe(true)
     })
-    expect(importSkillsFrom).toHaveBeenCalledWith('p1', source, ['文风仿写'])
+    expect(importSkillsFrom).toHaveBeenCalledWith('p1', 'src-1', ['文风仿写'])
+    // 结果态还开着：来源先留着，关对话框才释放
+    expect(releaseSkillImport).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-testid="skill-import-finish"]').trigger('click')
+    expect(releaseSkillImport).toHaveBeenCalledWith('src-1')
+    expect(wrapper.find('[data-testid="skill-import-dialog"]').exists()).toBe(false)
   })
 
-  it('单技能来源：不弹对话框直接导入并轻提示', async () => {
-    const source = { name: '外部技能集', kind: 'directory' } as FileSystemDirectoryHandle
-    window.showDirectoryPicker = vi.fn(async () => source)
-    const { scanImportSource } = await import('@novai/core/services/skill-service')
-    vi.mocked(scanImportSource).mockResolvedValue({
+  it('单技能来源：不弹对话框直接导入并轻提示，导入后释放来源', async () => {
+    const { prepareSkillImport, releaseSkillImport } = await tokenApi()
+    prepareSkillImport.mockResolvedValue({
+      sourceId: 'src-1',
+      sourceName: '外部技能集',
       mode: 'single',
       candidates: [{ folderName: '外部技能集', hasConflict: false }],
     })
@@ -301,8 +319,46 @@ describe('SkillList 导入（决策 12）', () => {
     await wrapper.find('[data-testid="skill-import-button"]').trigger('click')
 
     await vi.waitFor(() => {
-      expect(importSkillsFrom).toHaveBeenCalledWith('p1', source, ['外部技能集'])
+      expect(importSkillsFrom).toHaveBeenCalledWith('p1', 'src-1', ['外部技能集'])
     })
+    await vi.waitFor(() => {
+      expect(releaseSkillImport).toHaveBeenCalledWith('src-1')
+    })
+    expect(wrapper.find('[data-testid="skill-import-dialog"]').exists()).toBe(false)
+    expect(useToast().toasts.value.map((toast) => toast.message)).toContain('已导入技能 外部技能集')
+  })
+
+  it('用户取消选择器：不导入、不弹对话框、不提示', async () => {
+    const { prepareSkillImport, releaseSkillImport } = await tokenApi()
+    prepareSkillImport.mockResolvedValue(null)
+    const store = useSkillStore()
+    const importSkillsFrom = vi.spyOn(store, 'importSkillsFrom')
+
+    const wrapper = mountList()
+    await wrapper.find('[data-testid="skill-import-button"]').trigger('click')
+    await flushPromises()
+
+    expect(importSkillsFrom).not.toHaveBeenCalled()
+    expect(releaseSkillImport).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="skill-import-dialog"]').exists()).toBe(false)
+    expect(useToast().toasts.value).toEqual([])
+  })
+
+  it('所选文件夹里没有技能包：轻提示错误，不弹对话框', async () => {
+    const { prepareSkillImport } = await tokenApi()
+    prepareSkillImport.mockRejectedValue(new Error('所选文件夹里没有找到技能包（缺少 SKILL.md）'))
+    const store = useSkillStore()
+    const importSkillsFrom = vi.spyOn(store, 'importSkillsFrom')
+
+    const wrapper = mountList()
+    await wrapper.find('[data-testid="skill-import-button"]').trigger('click')
+
+    await vi.waitFor(() => {
+      expect(useToast().toasts.value.map((toast) => toast.message)).toContain(
+        '所选文件夹里没有找到技能包（缺少 SKILL.md）',
+      )
+    })
+    expect(importSkillsFrom).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="skill-import-dialog"]').exists()).toBe(false)
   })
 })

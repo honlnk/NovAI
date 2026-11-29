@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   loadLegacyContentPanelWidth,
   loadWorkspaceState,
+  resolveContentPanelWidth,
   saveWorkspaceState,
 } from './workspace-state'
 
@@ -139,5 +140,22 @@ describe('workspace-state', () => {
     expect(loadLegacyContentPanelWidth()).toBe(512)
     store.set('novai:contentPanelWidth', 'not-a-number')
     expect(loadLegacyContentPanelWidth()).toBeNull()
+  })
+
+  // 缺陷回归：存储接口在没有记录时给的是 null，此前直接转数字得到 0、再被夹到最小宽度 240，
+  // 默认宽度 320 从来没生效过（全新环境上内容面板一律最窄；移动端 UI 适配计划阶段 5 真机验收发现）
+  it('面板宽度：没有记录或记录不是数字时给默认宽度，不落到最小值', () => {
+    expect(resolveContentPanelWidth(null)).toBe(320)
+    expect(resolveContentPanelWidth('')).toBe(320)
+    expect(resolveContentPanelWidth('   ')).toBe(320)
+    expect(resolveContentPanelWidth('not-a-number')).toBe(320)
+  })
+
+  it('面板宽度：有记录时原样取用，超出范围的夹回 240~720', () => {
+    expect(resolveContentPanelWidth('480')).toBe(480)
+    expect(resolveContentPanelWidth('312.5')).toBe(312.5)
+    expect(resolveContentPanelWidth('180')).toBe(240)
+    expect(resolveContentPanelWidth('0')).toBe(240)
+    expect(resolveContentPanelWidth('900')).toBe(720)
   })
 })

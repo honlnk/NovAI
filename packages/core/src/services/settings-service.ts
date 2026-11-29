@@ -37,7 +37,7 @@ import type {
 
 export async function getConfig(projectId: string): Promise<ProjectConfigView> {
   const project = requireRuntimeProject(projectId)
-  return toProjectConfigView(await readProjectConfig(project.handle))
+  return toProjectConfigView(await readProjectConfig(project.fs))
 }
 
 export async function updateConfig(
@@ -45,7 +45,7 @@ export async function updateConfig(
   patch: ProjectConfigPatch,
 ): Promise<ProjectConfigView> {
   const project = requireRuntimeProject(projectId)
-  const currentConfig = await readProjectConfig(project.handle)
+  const currentConfig = await readProjectConfig(project.fs)
   const nextConfig: ProjectConfigView = {
     ...currentConfig,
     project: {
@@ -91,7 +91,7 @@ export async function updateConfig(
     },
   }
 
-  const savedConfig = await writeProjectConfig(project.handle, nextConfig)
+  const savedConfig = await writeProjectConfig(project.fs, nextConfig)
 
   setRuntimeProject({
     ...project,

@@ -33,7 +33,7 @@ const stubConfig = {
   settings: { enableDebugLogging: false, conversationTokenLimit: 12000, compressionKeepRecentTurns: 5 },
 } as unknown as ProjectConfig
 
-const stubProject = { handle: {} } as unknown as ProjectSnapshot
+const stubProject = { fs: {} } as unknown as ProjectSnapshot
 
 /** 构造 [system, ...turns] 视图；每条正文默认 10 个中文字符（≈10 token） */
 function createViewWithTurns(turnTexts: string[], options: { longText?: string } = {}): ModelView {

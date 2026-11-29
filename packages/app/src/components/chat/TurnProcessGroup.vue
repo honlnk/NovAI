@@ -35,8 +35,11 @@ function revealOnMatch() {
 
 <template>
   <div class="my-1">
+    <!-- 组头是 24px 高的整行按钮：触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3）。
+         标记打在按钮上而不是根节点上——组内的过程消息仍是 44 档 -->
     <button
       type="button"
+      data-touch-tier="compact"
       class="flex h-6 w-full items-center gap-2 rounded px-1 text-left text-xs text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600"
       :title="group.collapsed ? '展开过程' : '收起过程'"
       @click="toggle"

@@ -116,7 +116,7 @@ const flowEdges = computed<Edge[]>(() =>
       stroke: edge.id === props.selectedEdgeId ? '#2563eb' : '#94a3b8',
       opacity: edge.dimmed ? 0.2 : 1,
     },
-    labelStyle: { fill: '#475569', fontSize: '11px' },
+    labelStyle: { fill: '#475569', fontSize: '12px' },
     labelBgStyle: { fill: '#ffffff' },
   })),
 )
@@ -208,7 +208,7 @@ function handleTop(slot: number, total: number): Record<string, string> {
             />
             <span class="truncate text-sm font-semibold text-gray-800">{{ nodeProps.data.label }}</span>
           </div>
-          <p class="text-[10px] leading-tight text-gray-400">{{ typeLabel(nodeProps.data.nodeType) }}</p>
+          <p class="text-xs leading-tight text-gray-400">{{ typeLabel(nodeProps.data.nodeType) }}</p>
           <p v-if="nodeProps.data.summary" class="mt-0.5 line-clamp-2 text-xs leading-snug text-gray-500">
             {{ nodeProps.data.summary }}
           </p>

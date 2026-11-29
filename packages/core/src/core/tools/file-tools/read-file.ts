@@ -1,4 +1,3 @@
-import { getProjectTextFile } from '../../fs/project-fs'
 import type { ReadFileInput, ReadFileOutput, ToolDefinition } from '../types'
 import { asRecord, assertReadableDocumentPath, readString } from './common'
 import { createReadFileState } from './read-file-state'
@@ -40,7 +39,7 @@ export const readFileTool: ToolDefinition<'ReadFile', ReadFileInput, ReadFileOut
     }
   },
   async run(input, runtime) {
-    const file = await getProjectTextFile(runtime.project.handle, input.path)
+    const file = await runtime.project.fs.readTextWithStat(input.path)
     const shouldReadWholeFile = input.offset === undefined && input.limit === undefined
 
     if (shouldReadWholeFile && file.size > MAX_FULL_READ_BYTES) {
@@ -49,7 +48,7 @@ export const readFileTool: ToolDefinition<'ReadFile', ReadFileInput, ReadFileOut
       )
     }
 
-    const content = await file.text()
+    const content = file.text
     const readFileState = createReadFileState(input.path, content, file)
     runtime.readFileStates?.set(input.path, readFileState)
 

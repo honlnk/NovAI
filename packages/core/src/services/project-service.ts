@@ -2,27 +2,27 @@ import {
   createProject as createCoreProject,
   findFirstReadableFile,
   inspectProject as inspectCoreProject,
-  loadProjectFromHandle,
-  pickProjectDirectory,
+  loadProject,
   repairProject,
   rescanProject,
+  STRUCTURE_STEP_COUNTS,
 } from '../core/fs/project-fs'
+import { getStorage, isStorageError, type Directory } from '../core/fs/storage'
 import { inspectBrowserEnvironment } from './environment-service'
 import { writeAgentLog } from '../core/logging/agent-log'
 import { sweepExpiredSpillFiles } from '../core/agent/spill'
 import {
   forgetLastProject as forgetStoredLastProject,
   forgetRecentProject as forgetStoredRecentProject,
-  hasProjectPermission,
+  openRememberedProject,
   readLastProject,
   readRecentProject,
   readRecentProjects,
-  requestProjectPermission,
   saveLastProject,
   toLastProjectSummary,
   updateRecentProjectCounts,
 } from '../core/project/recent-projects'
-import type { ProjectSnapshot } from '../types/project'
+import type { ProjectLoadReporter, ProjectSnapshot } from '../types/project'
 import { ProjectPermissionRequiredError } from '../types/project'
 
 import {
@@ -38,40 +38,52 @@ import type { LastProjectSummaryView, ProjectStatusView, ProjectView } from './t
 // 透出给 app 层：文件树刷新时回写最近项目计数（与 refreshRecentProjectCounts 共用同一条底层写入）。
 export { updateRecentProjectCounts }
 
+/** 打开类动作的可选项：`onProgress` 接收「正在做什么」的进度事件（见 `ProjectLoadProgress`）。 */
+export type ProjectLoadOptions = { onProgress?: ProjectLoadReporter }
+
 export function isProjectAccessSupported(): boolean {
   return inspectBrowserEnvironment().usable
 }
 
-export async function createProject(name: string): Promise<ProjectView> {
+export async function createProject(name: string, options: ProjectLoadOptions = {}): Promise<ProjectView> {
   assertBrowserEnvironmentSupported()
 
-  const project = await createCoreProject(name)
-  await activateProject(project, 'project_created', `创建项目「${project.name}」`)
+  const project = await createCoreProject(name, options.onProgress)
+  await activateProject(project, 'project_created', `创建项目「${project.name}」`, undefined, options.onProgress)
   return toProjectView(project, {
     activeFilePath: findFirstReadableFile(project.tree) ?? undefined,
   })
 }
 
-export async function openProject(): Promise<ProjectView> {
+export async function openProject(options: ProjectLoadOptions = {}): Promise<ProjectView> {
   assertBrowserEnvironmentSupported()
+  const { onProgress } = options
 
-  const handle = await pickProjectDirectory()
-  const inspection = await inspectCoreProject(handle)
+  onProgress?.({ phase: 'permission' })
+  const fs = await getStorage().pickDirectory()
+  // 结构阶段 = 体检 + 修复 + 读取，三段共用一个总步数，各段按步数接着报
+  const total = STRUCTURE_STEP_COUNTS.inspect + STRUCTURE_STEP_COUNTS.repair + STRUCTURE_STEP_COUNTS.load
+  const inspection = await inspectCoreProject(fs, onProgress, { offset: 0, total })
   // repairProject is intentionally used for both valid and incomplete projects:
   // it loads valid projects and gently fills the structure required for loading.
-  const project = await repairProject(handle)
+  const project = await repairProject(fs, onProgress, { offset: STRUCTURE_STEP_COUNTS.inspect, total })
 
-  await activateProject(project, 'project_opened', `打开项目「${project.name}」`, {
-    inspectionIssues: inspection.issues,
-  })
+  await activateProject(
+    project,
+    'project_opened',
+    `打开项目「${project.name}」`,
+    { inspectionIssues: inspection.issues },
+    onProgress,
+  )
 
   return toProjectView(project, {
     activeFilePath: findFirstReadableFile(project.tree) ?? undefined,
   })
 }
 
-export async function restoreLastProject(): Promise<ProjectView | null> {
+export async function restoreLastProject(options: ProjectLoadOptions = {}): Promise<ProjectView | null> {
   assertBrowserEnvironmentSupported()
+  const { onProgress } = options
 
   const record = await readLastProject()
 
@@ -79,29 +91,37 @@ export async function restoreLastProject(): Promise<ProjectView | null> {
     return null
   }
 
-  const hasPermission = await hasProjectPermission(record.handle)
-    || await requestProjectPermission(record.handle)
+  onProgress?.({ phase: 'permission' })
+  const fs = await openRememberedProject(record, { requestAccess: true })
 
   // 权限拒绝与「没有记录」语义不同：前者需要用户重新授权，抛类型化错误让界面分级提醒。
-  if (!hasPermission) {
+  if (!fs) {
     throw new ProjectPermissionRequiredError(
-      `项目「${record.name}」尚未获得目录访问权限，需要重新授权后才能打开。`,
-      record.name,
+      `项目「${record.fields.name}」尚未获得目录访问权限，需要重新授权后才能打开。`,
+      String(record.fields.name),
     )
   }
 
-  const project = await repairProject(record.handle)
-  await activateProject(project, 'project_restored', `恢复上次项目「${project.name}」`, {
-    rememberedAt: record.lastOpenedAt,
-  })
+  const project = await repairProject(fs, onProgress)
+  await activateProject(
+    project,
+    'project_restored',
+    `恢复上次项目「${project.name}」`,
+    { rememberedAt: String(record.fields.lastOpenedAt) },
+    onProgress,
+  )
 
   return toProjectView(project, {
     activeFilePath: findFirstReadableFile(project.tree) ?? undefined,
   })
 }
 
-export async function restoreRecentProject(projectId: string): Promise<ProjectView | null> {
+export async function restoreRecentProject(
+  projectId: string,
+  options: ProjectLoadOptions = {},
+): Promise<ProjectView | null> {
   assertBrowserEnvironmentSupported()
+  const { onProgress } = options
 
   const record = await readRecentProject(projectId)
 
@@ -109,21 +129,24 @@ export async function restoreRecentProject(projectId: string): Promise<ProjectVi
     return null
   }
 
-  const hasPermission = await hasProjectPermission(record.handle)
-    || await requestProjectPermission(record.handle)
+  onProgress?.({ phase: 'permission' })
+  const fs = await openRememberedProject(record, { requestAccess: true })
 
-  if (!hasPermission) {
+  if (!fs) {
     throw new ProjectPermissionRequiredError(
-      `项目「${record.name}」尚未获得目录访问权限，需要重新授权后才能打开。`,
-      record.name,
+      `项目「${record.fields.name}」尚未获得目录访问权限，需要重新授权后才能打开。`,
+      String(record.fields.name),
     )
   }
 
-  const project = await repairProject(record.handle)
-  await activateProject(project, 'project_restored_from_recent', `恢复最近项目「${project.name}」`, {
-    rememberedAt: record.lastOpenedAt,
-    requestedProjectId: projectId,
-  })
+  const project = await repairProject(fs, onProgress)
+  await activateProject(
+    project,
+    'project_restored_from_recent',
+    `恢复最近项目「${project.name}」`,
+    { rememberedAt: String(record.fields.lastOpenedAt), requestedProjectId: projectId },
+    onProgress,
+  )
 
   return toProjectView(project, {
     activeFilePath: findFirstReadableFile(project.tree) ?? undefined,
@@ -157,11 +180,12 @@ export async function refreshRecentProjectCounts(): Promise<LastProjectSummaryVi
       try {
         const record = await readRecentProject(summary.projectId)
         // 没有记录，或目录权限尚未授予（不主动请求），跳过保留旧值。
-        if (!record || !(await hasProjectPermission(record.handle))) {
+        const fs = record ? await openRememberedProject(record, { requestAccess: false }) : null
+        if (!fs) {
           return
         }
 
-        const project = await loadProjectFromHandle(record.handle)
+        const project = await loadProject(fs)
         await updateRecentProjectCounts(
           project.id,
           project.metadata.chapterCount,
@@ -200,14 +224,13 @@ export async function deleteRecentProject(
   if (options.deleteDirectory) {
     assertBrowserEnvironmentSupported()
 
-    const hasPermission = await hasProjectPermission(record.handle)
-      || await requestProjectPermission(record.handle)
+    const fs = await openRememberedProject(record, { requestAccess: true })
 
-    if (!hasPermission) {
+    if (!fs) {
       throw new Error('没有获得项目目录读写权限，已取消删除本地目录。')
     }
 
-    await removeProjectDirectory(record.handle)
+    await removeProjectDirectory(fs)
   }
 
   await forgetStoredRecentProject(projectId)
@@ -260,7 +283,7 @@ export async function refreshProject(projectId: string): Promise<ProjectView> {
 
 export async function inspectProject(projectId: string): Promise<ProjectStatusView> {
   const project = requireRuntimeProject(projectId)
-  const inspection = await inspectCoreProject(project.handle)
+  const inspection = await inspectCoreProject(project.fs)
 
   return {
     projectId,
@@ -275,6 +298,7 @@ async function activateProject(
   event: string,
   message: string,
   data?: unknown,
+  onProgress?: ProjectLoadReporter,
 ) {
   setRuntimeProject(project)
 
@@ -285,10 +309,11 @@ async function activateProject(
     projectId: project.id,
     name: project.name,
     rootName: project.rootName,
-    handle: project.handle,
+    fs: project.fs,
     chapterCount: project.metadata.chapterCount,
     elementCount: project.metadata.elementCount,
   })
+  onProgress?.({ phase: 'activate', current: 1, total: 2 })
 
   await writeAgentLog(project, {
     level: 'info',
@@ -299,6 +324,7 @@ async function activateProject(
       ...asRecord(data),
     },
   })
+  onProgress?.({ phase: 'activate', current: 2, total: 2, projectName: project.name })
 }
 
 function assertBrowserEnvironmentSupported() {
@@ -308,16 +334,16 @@ function assertBrowserEnvironmentSupported() {
   }
 }
 
-async function removeProjectDirectory(handle: FileSystemDirectoryHandle) {
-  const removableHandle = handle as FileSystemDirectoryHandle & {
-    remove?: (options?: { recursive?: boolean }) => Promise<void>
+/** 删除记住的项目目录（连同内容）。浏览器没有这个能力时转成现有文案，由界面提示去系统文件管理器里删。 */
+async function removeProjectDirectory(fs: Directory) {
+  try {
+    await fs.removeSelf()
+  } catch (error) {
+    if (isStorageError(error) && error.code === 'unsupported') {
+      throw new Error('当前浏览器不支持直接删除已记住的项目目录，请在系统文件管理器中手动删除。')
+    }
+    throw error
   }
-
-  if (!removableHandle.remove) {
-    throw new Error('当前浏览器不支持直接删除已记住的项目目录，请在系统文件管理器中手动删除。')
-  }
-
-  await removableHandle.remove({ recursive: true })
 }
 
 function asRecord(value: unknown) {

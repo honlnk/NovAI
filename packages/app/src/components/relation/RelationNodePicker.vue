@@ -11,6 +11,7 @@ import { computed, ref, watch } from 'vue'
 import type { RelationElementOptionView } from '@novai/core/services/relation-service'
 import type { ElementType } from '@novai/core/types/rag'
 import { relationNodeKey } from '../../utils/relation-node-key'
+import { TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
 
 const props = withDefaults(
   defineProps<{
@@ -101,13 +102,16 @@ function onInputBlur() {
 <template>
   <div class="relative">
     <!-- 已选态：名称 + 清除；未选态：搜索输入 -->
-    <div v-if="modelValue" class="flex items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5">
+    <div
+      v-if="modelValue"
+      class="flex items-center justify-between gap-2 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 pointer-coarse:py-0"
+    >
       <span class="min-w-0 truncate text-sm text-gray-800" :data-testid="`${placeholder}-selected`">{{ displayLabel }}</span>
       <button
         v-if="!disabled"
         type="button"
         aria-label="清除选择"
-        class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+        :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600']"
         @click="clearSelection"
       >
         ×
@@ -119,7 +123,7 @@ function onInputBlur() {
         type="text"
         :placeholder="placeholder"
         :disabled="disabled"
-        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none transition-colors focus:border-gray-500 disabled:bg-gray-50 disabled:text-gray-400"
+        class="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none transition-colors focus:border-gray-500 disabled:bg-gray-50 disabled:text-gray-400 pointer-coarse:min-h-11"
         :aria-label="placeholder"
         @focus="onInputFocus"
         @blur="onInputBlur"
@@ -131,7 +135,7 @@ function onInputBlur() {
         <li v-for="option in options" :key="relationNodeKey(option)">
           <button
             type="button"
-            class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50"
+            class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50 pointer-coarse:min-h-11 pointer-coarse:justify-center"
             @mousedown.prevent="choose(option)"
           >
             <span class="text-sm text-gray-800">

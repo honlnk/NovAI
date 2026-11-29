@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { FileContentView } from '@novai/core/services/types'
 import { countContentChars } from '@novai/core'
+import CodeBlock from '../ui/CodeBlock.vue'
 import FrontmatterCard from '../ui/FrontmatterCard.vue'
 import MarkdownRenderer from '../ui/MarkdownRenderer.vue'
 import DetailLayout from './DetailLayout.vue'
@@ -45,6 +46,7 @@ import { splitFrontmatter } from '../../utils/frontmatter-display'
 import { parseMarkdownBlocks } from '../../utils/markdown-blocks'
 import { useTransientEdit } from '../../composables/useTransientEdit'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_GLYPH_BUTTON, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 普通文件内容（右侧面板的文件内容类型）：预览/编辑两态、引用选中与保存编排。
@@ -646,12 +648,13 @@ function handlePreviewDblClick(event: MouseEvent) {
       </h2>
     </template>
 
-    <!-- 头部元信息：字数（统计当前阅读版本，编辑模式含未保存草稿）与格式 -->
+    <!-- 头部元信息：字数（统计当前阅读版本，编辑模式含未保存草稿）与格式。
+         触屏下不显示：切换按钮放大到 44px 后窄抽屉的头部放不下，按「空间不足时优先隐藏」处理 -->
     <template #meta>
-      <span v-if="wordCount !== null" class="shrink-0 text-xs text-gray-500">
+      <span v-if="wordCount !== null" class="shrink-0 text-xs text-gray-500 pointer-coarse:hidden">
         正文 {{ wordCount.toLocaleString('zh-CN') }} 字
       </span>
-      <span v-if="file" class="shrink-0 text-xs text-gray-500">
+      <span v-if="file" class="shrink-0 text-xs text-gray-500 pointer-coarse:hidden">
         {{ getLanguageLabel(file.format) }}
       </span>
     </template>
@@ -733,8 +736,8 @@ function handlePreviewDblClick(event: MouseEvent) {
                 取消
               </button>
             </div>
-            <p v-if="copyError" class="text-[11px] text-red-600">{{ copyError }}</p>
-            <p class="text-[11px] text-amber-600">副本是新建文件，不会覆盖回收站或磁盘上的任何文件。</p>
+            <p v-if="copyError" class="text-xs text-red-600">{{ copyError }}</p>
+            <p class="text-xs text-amber-600">副本是新建文件，不会覆盖回收站或磁盘上的任何文件。</p>
           </div>
         </template>
       </GuardBanner>
@@ -839,13 +842,13 @@ function handlePreviewDblClick(event: MouseEvent) {
           <!-- 定位反馈条（§7）：多处修改逐处切换；淡出后保留「重新查看本轮差异」 -->
           <div
             v-if="panelJob"
-            class="sticky top-0 z-10 -mx-4 mb-3 flex items-center gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 text-xs text-gray-600 backdrop-blur-sm"
+            class="sticky top-0 z-10 -mx-4 mb-3 flex items-center gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 text-xs text-gray-600 backdrop-blur-sm pointer-coarse:py-0"
           >
             <template v-if="panelJob.phase !== 'settled'">
               <template v-if="panelJob.ranges.length > 1">
                 <button
                   type="button"
-                  class="rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="上一处修改"
                   @click="hl.advanceCursor(-1)"
                 >
@@ -854,7 +857,7 @@ function handlePreviewDblClick(event: MouseEvent) {
                 <span class="shrink-0">第 {{ panelJob.cursor + 1 }} / {{ panelJob.ranges.length }} 处</span>
                 <button
                   type="button"
-                  class="rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700"
+                  :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-700']"
                   aria-label="下一处修改"
                   @click="hl.advanceCursor(1)"
                 >
@@ -868,7 +871,7 @@ function handlePreviewDblClick(event: MouseEvent) {
               <span class="shrink-0 text-gray-500">本轮差异已淡出</span>
               <button
                 type="button"
-                class="ml-auto shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                :class="[TOUCH_MIN_HEIGHT, 'ml-auto shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 font-medium text-gray-700 transition-colors hover:bg-gray-100 pointer-coarse:px-3']"
                 @click="hl.replayJob()"
               >
                 重新查看本轮差异
@@ -876,7 +879,7 @@ function handlePreviewDblClick(event: MouseEvent) {
             </template>
             <button
               type="button"
-              class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:text-gray-600"
+              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:text-gray-600']"
               aria-label="关闭差异反馈"
               @click="hl.dismissJob()"
             >
@@ -890,7 +893,7 @@ function handlePreviewDblClick(event: MouseEvent) {
                  无高亮走渲染组件（流式块渲染路径不变） -->
             <template v-if="shouldRenderMarkdown(file.format)">
               <div v-if="mdRedText" class="mb-3">
-                <p class="mb-1 text-[10px] text-gray-400">被替换的原文（仅用于比较）</p>
+                <p class="mb-1 text-xs text-gray-400">被替换的原文（仅用于比较）</p>
                 <pre class="change-hl-static-red whitespace-pre-wrap rounded-md p-2 text-xs text-red-800">{{ mdRedText }}</pre>
               </div>
               <MarkdownRenderer
@@ -912,6 +915,17 @@ function handlePreviewDblClick(event: MouseEvent) {
                   >
                     <FrontmatterCard :raw="block.raw ?? ''" :path="file.path" />
                   </div>
+                  <!-- 代码围栏：带复制栏的代码块（高亮类同样挂包装层） -->
+                  <div
+                    v-else-if="block.kind === 'code'"
+                    class="markdown-block"
+                    :class="{
+                      'change-hl-green': mdGreenSet.has(index),
+                      'change-hl-target': mdGreenSet.size === 0 && mdTargetIndex === index,
+                    }"
+                  >
+                    <CodeBlock :html="block.html" :code="block.code ?? ''" :lang="block.lang" />
+                  </div>
                   <div
                     v-else
                     class="markdown-block"
@@ -924,13 +938,14 @@ function handlePreviewDblClick(event: MouseEvent) {
                 </template>
               </div>
             </template>
-            <!-- 纯文本：高亮激活时按当前处切分渲染（绿=新内容行，红=被替换原文） -->
-            <pre v-else-if="textSegments" class="whitespace-pre-wrap text-sm text-gray-800"><span
+            <!-- 纯文本：高亮激活时按当前处切分渲染（绿=新内容行，红=被替换原文）。
+                 小说正文预览窄屏下 16px、行高 28px（移动端 UI 适配计划 §3.2），桌面保持 14px -->
+            <pre v-else-if="textSegments" class="whitespace-pre-wrap text-sm text-gray-800 max-sm:text-base max-sm:leading-7"><span
               v-for="(seg, index) in textSegments"
               :key="index"
               :class="seg.kind === 'green' ? 'change-hl-green' : seg.kind === 'red' ? 'change-hl-red' : ''"
             >{{ seg.text }}</span></pre>
-            <pre v-else class="whitespace-pre-wrap text-sm text-gray-800">{{ file.content }}</pre>
+            <pre v-else class="whitespace-pre-wrap text-sm text-gray-800 max-sm:text-base max-sm:leading-7">{{ file.content }}</pre>
           </div>
         </PlainBodySurface>
 
@@ -978,7 +993,7 @@ function handlePreviewDblClick(event: MouseEvent) {
       >
         <template #header>
           <p class="text-sm font-semibold text-gray-800">此文件有两个版本：磁盘正文已被 AI 修改</p>
-          <p class="mt-1 font-mono text-[11px] text-gray-500">{{ conflictView?.path }}</p>
+          <p class="mt-1 font-mono text-xs text-gray-500">{{ conflictView?.path }}</p>
           <p class="mt-1.5 text-xs leading-5 text-gray-600">
             浏览器中的草稿与磁盘上的 AI 修改都完整保留，查看期间互不覆盖。下面按段落对比两个版本：
             <span class="text-red-600">红色段落 = 仅你的草稿有</span>（采纳 AI 版本会丢失），

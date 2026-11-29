@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import CodeBlock from './CodeBlock.vue'
 import FrontmatterCard from './FrontmatterCard.vue'
 import { parseMarkdownBlocks } from '../../utils/markdown-blocks'
 
@@ -32,6 +33,12 @@ const blocks = computed(() =>
         v-if="block.kind === 'frontmatter'"
         :raw="block.raw ?? ''"
         :path="path"
+      />
+      <CodeBlock
+        v-else-if="block.kind === 'code'"
+        :html="block.html"
+        :code="block.code ?? ''"
+        :lang="block.lang"
       />
       <div v-else class="markdown-block" v-html="block.html" />
     </template>
@@ -85,6 +92,8 @@ const blocks = computed(() =>
 .markdown-body a {
   color: #2563eb;
   text-decoration: none;
+  /* 长网址允许在任意位置断行，不再撑破消息列 */
+  overflow-wrap: anywhere;
 }
 
 .markdown-body a:hover {
@@ -106,6 +115,13 @@ const blocks = computed(() =>
   background-color: #f3f4f6;
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* 行内代码（代码块外的 code）：允许在任意位置断行；折到下一行时两段各自带内边距与圆角 */
+.markdown-body :not(pre) > code {
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .markdown-body pre {
@@ -172,6 +188,19 @@ const blocks = computed(() =>
   background-color: #f9fafb;
 }
 
+/* 表格外层的横向滚动容器（解析器包上，见 utils/markdown.ts）：表格仍撑满消息列，
+   列多放不下时按内容撑开、在容器内横向滑动；滑动到头不带动页面 */
+.markdown-body .md-table-scroll {
+  max-width: 100%;
+  margin-bottom: 1em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.markdown-body .md-table-scroll > table {
+  margin-bottom: 0;
+}
+
 .markdown-body img {
   max-width: 100%;
   height: auto;
@@ -179,5 +208,30 @@ const blocks = computed(() =>
 
 .markdown-body del {
   color: #9ca3af;
+}
+
+/* 窄屏（移动端 UI 适配计划 §2.5、§3.2）：正文 16px、行高不小于 1.6；代码自动折行，
+   不用在代码块里横向拖动。桌面保持 14px 与横向滚动。 */
+@media (width < 40rem) {
+  .markdown-body {
+    font-size: 16px;
+  }
+
+  .markdown-body pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* 表格：左右内边距收窄，把宽度让给内容；列数达到五列的表格不再被挤成一两个字一行——
+     每个单元格至少 4em 宽，放不下就在容器里横向滑动（列少的表格照旧铺满消息列） */
+  .markdown-body th,
+  .markdown-body td {
+    padding-inline: 0.5em;
+  }
+
+  .markdown-body .md-table-scroll:has(tr > :nth-child(5)) th,
+  .markdown-body .md-table-scroll:has(tr > :nth-child(5)) td {
+    min-width: 4em;
+  }
 }
 </style>

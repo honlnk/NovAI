@@ -11,7 +11,10 @@ export const AGENT_ROLE_META: Record<AgentRoleId, {
   icon: 'chat' | 'library'
   /** 直聊横幅的角色范围说明（仅特化角色用） */
   scopeNote?: string
-  /** 直聊会话的输入框 placeholder */
+  /**
+   * 直聊会话的输入框 placeholder（只写角色说明，不带按键说明）：
+   * 按键说明按输入方式拼接，见 constants/composer-copy.ts composerPlaceholder
+   */
   inputPlaceholder?: string
 }> = {
   main: {
@@ -22,6 +25,6 @@ export const AGENT_ROLE_META: Record<AgentRoleId, {
     label: '要素管理员',
     icon: 'library',
     scopeNote: '仅可管理 elements/ 目录',
-    inputPlaceholder: '向要素管理员描述任务… (Enter 发送，Shift+Enter 换行)',
+    inputPlaceholder: '向要素管理员描述任务…',
   },
 }

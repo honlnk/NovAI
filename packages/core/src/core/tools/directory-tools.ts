@@ -1,7 +1,7 @@
 import { isAgentHiddenEntry, isNotFoundError, isProtectedLedgerPath, normalizeProjectDirectoryPath, shouldSkipInWalk } from './path'
 import { assertReadableDirectoryPath } from './file-tools/common'
 import { createSpillFileId, SPILL_DIR } from '../agent/spill'
-import { writeProjectTextFile } from '../fs/project-fs'
+import type { Directory, FileEntry } from '../fs/storage'
 import type {
   FindFilesInput,
   FindFilesOutput,
@@ -30,10 +30,10 @@ export const listDirectoryTool: ToolDefinition<'ListDirectory', ListDirectoryInp
   },
   async run(input, runtime) {
     const directoryPath = normalizeDirectoryRuntimePath(input.path ?? '', runtime.project)
-    let directoryHandle: FileSystemDirectoryHandle
+    let entries: FileEntry[]
 
     try {
-      directoryHandle = await resolveDirectoryHandle(runtime.project.handle, directoryPath)
+      entries = await runtime.project.fs.list(directoryPath)
     } catch (error) {
       if (!isNotFoundError(error)) {
         throw error
@@ -42,16 +42,16 @@ export const listDirectoryTool: ToolDefinition<'ListDirectory', ListDirectoryInp
       throw new Error(getMissingDirectoryMessage(directoryPath))
     }
 
-    const entries: ListDirectoryEntry[] = []
+    const list: ListDirectoryEntry[] = []
 
-    for await (const entry of directoryHandle.values()) {
+    for (const entry of entries) {
       const entryPath = directoryPath ? `${directoryPath}/${entry.name}` : entry.name
       // 点开头、内部条目与受保护账本对模型永远隐藏（D2，无开关）：判定单一来源在 path.ts
       if (isAgentHiddenEntry(entry.name) || isProtectedLedgerPath(entryPath)) {
         continue
       }
 
-      entries.push({
+      list.push({
         name: entry.name,
         path: entryPath,
         kind: entry.kind,
@@ -61,7 +61,7 @@ export const listDirectoryTool: ToolDefinition<'ListDirectory', ListDirectoryInp
 
     return {
       path: directoryPath,
-      entries: sortEntries(entries),
+      entries: sortEntries(list),
     }
   },
   summarizeInput(input) {
@@ -112,14 +112,14 @@ export const findFilesTool: ToolDefinition<'FindFiles', FindFilesInput, FindFile
   },
   async run(input, runtime) {
     const searchPath = input.path ?? ''
-    const directoryHandle = await resolveDirectoryHandle(runtime.project.handle, searchPath)
+    const fs = runtime.project.fs
     const matcher = createGlobMatcher(input.pattern)
     const limit = input.limit ?? DEFAULT_GLOB_LIMIT
 
     // 遍历时一并收集 mtime，结果按修改时间降序（D3）；同 mtime 按路径字典序兜底保证确定性
     const matches: Array<{ path: string; lastModified: number }> = []
 
-    for await (const entry of walkFiles(directoryHandle, searchPath)) {
+    for await (const entry of walkFiles(fs, searchPath)) {
       const relativeToSearchPath = searchPath ? entry.path.slice(searchPath.length + 1) : entry.path
 
       if (!matcher(entry.path, relativeToSearchPath)) {
@@ -252,7 +252,7 @@ async function writeFindFilesSpill(
   ].join('\n')
 
   try {
-    await writeProjectTextFile(runtime.project.handle, path, content)
+    await runtime.project.fs.writeText(path, content)
     return path
   } catch {
     return undefined
@@ -307,17 +307,6 @@ function readLimit(value: unknown) {
   return Math.min(value, MAX_GLOB_LIMIT)
 }
 
-async function resolveDirectoryHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return current
-}
-
 function sortEntries<TEntry extends { name: string; kind: 'file' | 'directory' }>(entries: TEntry[]) {
   return entries.sort((left, right) => {
     if (left.kind !== right.kind) {
@@ -329,25 +318,19 @@ function sortEntries<TEntry extends { name: string; kind: 'file' | 'directory' }
 }
 
 /**
- * 遍历产出文件路径 + 修改时间（mtime 排序与采样都依赖它）；SearchFiles 复用遍历、忽略 mtime。
+ * 逐层遍历产出文件路径 + 修改时间（mtime 排序与采样都依赖它）；SearchFiles 复用遍历、忽略 mtime。
  * 内部路径与点开头条目在遍历层整体跳过（D3，目录命中即整棵子树跳过，novel.config.json 内容侧漏由此堵死）；
  * 判定单一来源在 path.ts 的 shouldSkipInWalk，spill 子树豁免。
  */
 export async function* walkFiles(
-  directoryHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   directoryPath: string,
 ): AsyncGenerator<{ path: string; lastModified: number }> {
-  const entries: FileSystemHandle[] = []
-
-  for await (const entry of directoryHandle.values()) {
+  const entries = (await fs.list(directoryPath)).filter((entry) => {
     const entryPath = directoryPath ? `${directoryPath}/${entry.name}` : entry.name
 
-    if (shouldSkipInWalk(entryPath)) {
-      continue
-    }
-
-    entries.push(entry)
-  }
+    return !shouldSkipInWalk(entryPath)
+  })
 
   entries.sort((left, right) => {
     if (left.kind !== right.kind) {
@@ -361,12 +344,12 @@ export async function* walkFiles(
     const entryPath = directoryPath ? `${directoryPath}/${entry.name}` : entry.name
 
     if (entry.kind === 'file') {
-      const file = await (entry as FileSystemFileHandle).getFile()
-      yield { path: entryPath, lastModified: file.lastModified }
+      // 读不到修改时间（个别环境不带）：按 0 计，排在最后
+      yield { path: entryPath, lastModified: (await fs.stat(entryPath))?.lastModified ?? 0 }
       continue
     }
 
-    yield* walkFiles(entry as FileSystemDirectoryHandle, entryPath)
+    yield* walkFiles(fs, entryPath)
   }
 }
 

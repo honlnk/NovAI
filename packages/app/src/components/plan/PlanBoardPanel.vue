@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import type { PlanCardSummaryView, PlanStatusView } from '@novai/core/services/types'
 import { PLAN_COLUMN_LABELS } from '../../constants/plans'
 import BoardPanel from '../card-board/BoardPanel.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 计划看板主面板：通用看板骨架（components/card-board/BoardPanel.vue）的计划
@@ -100,7 +101,8 @@ function formatTime(iso: string): string {
     <template #header-extra>
       <button
         :class="[
-          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors',
+          TOUCH_MIN_HEIGHT,
+          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors pointer-coarse:py-0',
           showOnHold
             ? 'border-gray-900 bg-gray-900 text-white'
             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100',
@@ -117,7 +119,7 @@ function formatTime(iso: string): string {
       <p v-if="card.summary && card.summary !== card.title" class="mt-1 line-clamp-3 text-xs text-gray-500">
         {{ card.summary }}
       </p>
-      <p class="mt-1.5 text-[10px] text-gray-400">{{ formatTime(card.updatedAt) }}</p>
+      <p class="mt-1.5 text-xs text-gray-400">{{ formatTime(card.updatedAt) }}</p>
     </template>
   </BoardPanel>
 </template>

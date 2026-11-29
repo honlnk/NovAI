@@ -23,6 +23,7 @@ import ChapterPicker from '../card-board/ChapterPicker.vue'
 import { useChapterCatalog } from '../../composables/chapter-catalog'
 import { narrativeModeLabel, useTimelineStore } from '../../stores/timeline'
 import { elementRefKey } from '../../utils/element-ref-key'
+import { TOUCH_MIN_HEIGHT, TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
 
 const store = useTimelineStore()
 const catalog = useChapterCatalog()
@@ -282,6 +283,7 @@ async function removeEvent() {
           :key="kind"
           type="button"
           :class="[
+            TOUCH_MIN_HEIGHT,
             'flex-1 rounded-lg border px-2 py-1.5 transition-colors',
             store.createDraft.kind === kind ? 'border-indigo-400 bg-indigo-50 font-medium text-indigo-700' : 'border-gray-300 hover:bg-gray-50',
           ]"
@@ -297,7 +299,7 @@ async function removeEvent() {
           type="text"
           maxlength="40"
           placeholder="如：北境之战爆发"
-          class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+          class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
         >
       </label>
       <!-- 明确时间：建议填写（时间轴表头按它显示）；年份留空 = 不填日期 -->
@@ -306,7 +308,7 @@ async function removeEvent() {
         <div class="grid grid-cols-2 gap-2 text-xs text-gray-500">
           <label class="flex flex-col gap-1">
             历法
-            <input v-model="store.createDraft.calendar" type="text" maxlength="20" placeholder="苍穹历" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500">
+            <input v-model="store.createDraft.calendar" type="text" maxlength="20" placeholder="苍穹历" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11">
           </label>
           <label class="flex flex-col gap-1">
             年（可为负）
@@ -314,20 +316,20 @@ async function removeEvent() {
               v-model="store.createDraft.year"
               type="number"
               :placeholder="store.lastStoryTime ? `上一条：${store.lastStoryTime.year}` : '如 320'"
-              class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+              class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             >
           </label>
           <label class="flex flex-col gap-1">
             季节
-            <input v-model="store.createDraft.season" type="text" maxlength="6" placeholder="春" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500">
+            <input v-model="store.createDraft.season" type="text" maxlength="6" placeholder="春" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11">
           </label>
           <label class="flex flex-col gap-1">
             月
-            <input v-model="store.createDraft.month" type="number" min="1" max="12" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500">
+            <input v-model="store.createDraft.month" type="number" min="1" max="12" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11">
           </label>
           <label class="col-span-2 flex flex-col gap-1">
             日
-            <input v-model="store.createDraft.day" type="number" min="1" max="31" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500">
+            <input v-model="store.createDraft.day" type="number" min="1" max="31" class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11">
           </label>
         </div>
       </fieldset>
@@ -336,23 +338,26 @@ async function removeEvent() {
         <textarea
           v-model="store.createDraft.summary"
           rows="3"
-          class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+          class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
         />
       </label>
       <p v-if="store.actionError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ store.actionError }}</p>
-      <p class="text-[11px] text-gray-400">新事件落在时间轴末尾；需要调整先后顺序时，可以让 AI 帮你移动。</p>
+      <p class="text-xs text-gray-400">新事件落在时间轴末尾；需要调整先后顺序时，可以让 AI 帮你移动。</p>
       <div class="mt-auto flex gap-2">
         <button
           type="button"
           :disabled="store.createBusy"
-          class="flex-1 rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50"
+          :class="[
+            TOUCH_MIN_HEIGHT,
+            'flex-1 rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50',
+          ]"
           @click="store.submitCreate()"
         >
           {{ store.createBusy ? '创建中…' : '创建事件' }}
         </button>
         <button
           type="button"
-          class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-50']"
           @click="store.createOpen = false"
         >
           取消
@@ -392,7 +397,7 @@ async function removeEvent() {
             <button
               v-if="!session.conflict.expanded"
               type="button"
-              class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100"
+              :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100']"
               @click="store.refreshConflict()"
             >
               展开比较
@@ -401,7 +406,7 @@ async function removeEvent() {
               <button
                 type="button"
                 :disabled="busy || session.conflict.probing || session.conflict.missing"
-                class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50']"
                 @click="adoptDisk"
               >
                 {{ confirmAdopt === 'disk' ? '再点一次确认放弃本地' : '采用磁盘版本' }}
@@ -409,21 +414,21 @@ async function removeEvent() {
               <button
                 type="button"
                 :disabled="busy"
-                class="rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50']"
                 @click="adoptMine"
               >
                 {{ confirmAdopt === 'mine' ? '再点一次确认覆盖' : '采用我的当前内容' }}
               </button>
               <button
                 type="button"
-                class="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50']"
                 @click="store.collapseConflict()"
               >
                 返回继续编辑
               </button>
               <button
                 type="button"
-                class="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50"
+                :class="[TOUCH_MIN_HEIGHT, 'rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-600 transition-colors hover:bg-gray-50']"
                 @click="store.refreshConflict()"
               >
                 重新读取
@@ -439,7 +444,7 @@ async function removeEvent() {
           class="flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700"
         >
           <span class="min-w-0">{{ session.failure.message }}</span>
-          <button type="button" class="shrink-0 rounded-md border border-red-300 px-2 py-0.5 transition-colors hover:bg-red-100" @click="store.retryDetailSave()">
+          <button type="button" :class="[TOUCH_MIN_HEIGHT, 'shrink-0 rounded-md border border-red-300 px-2 py-0.5 transition-colors hover:bg-red-100']" @click="store.retryDetailSave()">
             重试
           </button>
         </div>
@@ -450,7 +455,7 @@ async function removeEvent() {
             :value="draft.title"
             type="text"
             maxlength="40"
-            class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+            class="rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             @input="patch({ title: ($event.target as HTMLInputElement).value })"
           >
         </label>
@@ -460,7 +465,7 @@ async function removeEvent() {
             :value="draft.summary"
             rows="4"
             placeholder="事件的自然语言描述…"
-            class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500"
+            class="resize-none rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             @input="patch({ summary: ($event.target as HTMLTextAreaElement).value })"
           />
         </label>
@@ -468,8 +473,8 @@ async function removeEvent() {
         <!-- 明确时间（历法自由文本 + 数值段；null = 纯顺序时间） -->
         <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 px-3 py-2.5">
           <legend class="px-1 text-xs text-gray-500">
-            <label class="flex items-center gap-1.5">
-              <input type="checkbox" :checked="storyTimeEnabled" @change="toggleStoryTime(($event.target as HTMLInputElement).checked)">
+            <label class="flex cursor-pointer items-center gap-1.5 pointer-coarse:min-h-11">
+              <input type="checkbox" data-audit-exempt :checked="storyTimeEnabled" @change="toggleStoryTime(($event.target as HTMLInputElement).checked)">
               明确时间（历法纪年；不填 = 只按顺序排）
             </label>
           </legend>
@@ -481,7 +486,7 @@ async function removeEvent() {
                 type="text"
                 maxlength="20"
                 placeholder="苍穹历"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchStoryTime({ calendar: ($event.target as HTMLInputElement).value || undefined })"
               >
             </label>
@@ -490,7 +495,7 @@ async function removeEvent() {
               <input
                 :value="draft.storyTime.year"
                 type="number"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchStoryTime({ year: Number(($event.target as HTMLInputElement).value) || 0 })"
               >
             </label>
@@ -501,7 +506,7 @@ async function removeEvent() {
                 type="text"
                 maxlength="6"
                 placeholder="春"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchStoryTime({ season: ($event.target as HTMLInputElement).value || undefined })"
               >
             </label>
@@ -511,7 +516,7 @@ async function removeEvent() {
                 :value="draft.storyTime.month ?? ''"
                 type="number"
                 min="1"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchStoryTime({ month: Number(($event.target as HTMLInputElement).value) || undefined })"
               >
             </label>
@@ -521,19 +526,19 @@ async function removeEvent() {
                 :value="draft.storyTime.day ?? ''"
                 type="number"
                 min="1"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchStoryTime({ day: Number(($event.target as HTMLInputElement).value) || undefined })"
               >
             </label>
           </div>
-          <p v-else class="text-[11px] text-gray-400">建议填写：时间轴表头按明确时间显示日期，不填只剩列表顺序，事件多了难以分辨发生在何时。</p>
+          <p v-else class="text-xs text-gray-400">建议填写：时间轴表头按明确时间显示日期，不填只剩列表顺序，事件多了难以分辨发生在何时。</p>
         </fieldset>
 
         <!-- 相对时间（锚事件 + 偏移；锚链画在轴下） -->
         <fieldset class="flex flex-col gap-2 rounded-lg border border-gray-200 px-3 py-2.5">
           <legend class="px-1 text-xs text-gray-500">
-            <label class="flex items-center gap-1.5">
-              <input type="checkbox" :checked="relativeTimeEnabled" @change="toggleRelativeTime(($event.target as HTMLInputElement).checked)">
+            <label class="flex cursor-pointer items-center gap-1.5 pointer-coarse:min-h-11">
+              <input type="checkbox" data-audit-exempt :checked="relativeTimeEnabled" @change="toggleRelativeTime(($event.target as HTMLInputElement).checked)">
               相对时间（锚事件 + 偏移）
             </label>
           </legend>
@@ -542,7 +547,7 @@ async function removeEvent() {
               锚事件
               <select
                 :value="draft.relativeTime.anchorEventId"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @change="patchRelativeTime({ anchorEventId: ($event.target as HTMLSelectElement).value })"
               >
                 <option value="" disabled>选择锚事件…</option>
@@ -553,7 +558,7 @@ async function removeEvent() {
               方向
               <select
                 :value="draft.relativeTime.direction"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @change="patchRelativeTime({ direction: ($event.target as HTMLSelectElement).value as 'before' | 'after' })"
               >
                 <option value="after">之后</option>
@@ -565,7 +570,7 @@ async function removeEvent() {
               <input
                 :value="draft.relativeTime.offset"
                 type="number"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchRelativeTime({ offset: Number(($event.target as HTMLInputElement).value) || 0 })"
               >
             </label>
@@ -575,7 +580,7 @@ async function removeEvent() {
                 :value="draft.relativeTime.unit"
                 type="text"
                 maxlength="10"
-                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500"
+                class="rounded-lg border border-gray-300 px-2 py-1 text-sm text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
                 @input="patchRelativeTime({ unit: ($event.target as HTMLInputElement).value })"
               >
             </label>
@@ -590,7 +595,7 @@ async function removeEvent() {
               v-model="participantQuery"
               type="text"
               placeholder="搜索要素名称添加…"
-              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
               @input="searchParticipants(participantQuery)"
               @focus="participantOptions.length > 0 && (participantOpen = true)"
               @blur="onPickerBlur(() => (participantOpen = false))"
@@ -602,7 +607,7 @@ async function removeEvent() {
               <li v-for="option in participantOptions" :key="elementRefKey(option)">
                 <button
                   type="button"
-                  class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50"
+                  class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50 pointer-coarse:min-h-11 pointer-coarse:justify-center"
                   @mousedown.prevent="addParticipant(option)"
                 >
                   <span class="text-sm text-gray-800">{{ option.name }} <span class="ml-1 text-xs text-gray-400">{{ option.type }}</span></span>
@@ -612,17 +617,17 @@ async function removeEvent() {
             </ul>
           </div>
           <ul v-if="draft.participants.length > 0" class="flex flex-col gap-1.5">
-            <li v-for="participant in draft.participants" :key="participant.id" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1.5">
+            <li v-for="participant in draft.participants" :key="participant.id" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1.5 pointer-coarse:py-0">
               <span class="min-w-0 flex-1 truncate text-xs text-gray-800">{{ store.elementLabelOf(participant.id) }}</span>
               <input
                 :value="participant.role ?? ''"
                 type="text"
                 maxlength="20"
                 placeholder="角色（如 主帅）"
-                class="w-24 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-700 outline-none focus:border-gray-400"
+                class="w-24 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-700 outline-none focus:border-gray-400 pointer-coarse:min-h-11"
                 @input="setParticipantRole(participant.id, ($event.target as HTMLInputElement).value)"
               >
-              <button type="button" aria-label="移除参与者" class="rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600" @click="removeParticipant(participant.id)">×</button>
+              <button type="button" aria-label="移除参与者" :class="[TOUCH_GLYPH_BUTTON, 'rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600']" @click="removeParticipant(participant.id)">×</button>
             </li>
           </ul>
         </fieldset>
@@ -635,7 +640,7 @@ async function removeEvent() {
               v-model="plotQuery"
               type="text"
               placeholder="搜索情节名称添加…"
-              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500"
+              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-800 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
               @input="searchPlots(plotQuery)"
               @focus="plotOptions.length > 0 && (plotOpen = true)"
               @blur="onPickerBlur(() => (plotOpen = false))"
@@ -647,7 +652,7 @@ async function removeEvent() {
               <li v-for="option in plotOptions" :key="elementRefKey(option)">
                 <button
                   type="button"
-                  class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50"
+                  class="flex w-full flex-col items-start px-3 py-1.5 text-left transition-colors hover:bg-gray-50 pointer-coarse:min-h-11 pointer-coarse:justify-center"
                   @mousedown.prevent="addPlot(option)"
                 >
                   <span class="text-sm text-gray-800">{{ option.name }}</span>
@@ -660,10 +665,10 @@ async function removeEvent() {
             <li
               v-for="plotId in draft.plotIds"
               :key="plotId"
-              class="flex items-center gap-1 rounded-lg bg-gray-50 px-2 py-1 text-xs text-gray-800"
+              class="flex items-center gap-1 rounded-lg bg-gray-50 px-2 py-1 text-xs text-gray-800 pointer-coarse:py-0"
             >
               {{ store.elementLabelOf(plotId) }}
-              <button type="button" aria-label="移除情节" class="rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600" @click="removePlot(plotId)">×</button>
+              <button type="button" aria-label="移除情节" :class="[TOUCH_GLYPH_BUTTON, 'rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600']" @click="removePlot(plotId)">×</button>
             </li>
           </ul>
         </fieldset>
@@ -684,7 +689,7 @@ async function removeEvent() {
             @retry-load="catalog.retryLoad"
           />
           <ul v-if="chapters.length > 0" class="flex flex-col gap-1.5">
-            <li v-for="ref in chapters" :key="ref.chapterNumber" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs">
+            <li v-for="ref in chapters" :key="ref.chapterNumber" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs pointer-coarse:py-0">
               <span class="min-w-0 flex-1 truncate text-gray-800">
                 第 {{ ref.chapterNumber }} 章
                 <template v-if="chapterEntryOf(ref.chapterNumber)">· {{ chapterEntryOf(ref.chapterNumber)!.title }}</template>
@@ -694,12 +699,12 @@ async function removeEvent() {
               <select
                 :value="ref.mode"
                 aria-label="叙述方式"
-                class="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-700 outline-none"
+                class="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-700 outline-none pointer-coarse:min-h-11 pointer-coarse:px-2"
                 @change="setChapterMode(ref.chapterNumber, ($event.target as HTMLSelectElement).value as NarrativeMode)"
               >
                 <option v-for="mode in ['current', 'recall', 'prophecy', 'dream'] as const" :key="mode" :value="mode">{{ narrativeModeLabel(mode) }}</option>
               </select>
-              <button type="button" aria-label="移除章节" class="rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600" @click="removeChapter(ref.chapterNumber)">×</button>
+              <button type="button" aria-label="移除章节" :class="[TOUCH_GLYPH_BUTTON, 'rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600']" @click="removeChapter(ref.chapterNumber)">×</button>
             </li>
           </ul>
         </fieldset>
@@ -710,7 +715,7 @@ async function removeEvent() {
           <div class="relative">
             <button
               type="button"
-              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-left text-xs text-gray-500 transition-colors hover:bg-gray-50"
+              class="w-full rounded-lg border border-gray-300 px-2.5 py-1 text-left text-xs text-gray-500 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
               @click="causedByOpen = !causedByOpen"
             >
               + 添加前驱事件…
@@ -722,7 +727,7 @@ async function removeEvent() {
               <li v-for="option in causedByCandidates" :key="option.eventId">
                 <button
                   type="button"
-                  class="w-full truncate px-3 py-1.5 text-left text-sm text-gray-800 transition-colors hover:bg-gray-50"
+                  class="w-full truncate px-3 py-1.5 text-left text-sm text-gray-800 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11"
                   @mousedown.prevent="addCausedBy(option.eventId)"
                 >
                   {{ option.title }}
@@ -731,14 +736,14 @@ async function removeEvent() {
             </ul>
           </div>
           <ul v-if="draft.causedBy.length > 0" class="flex flex-col gap-1">
-            <li v-for="eventId in draft.causedBy" :key="eventId" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1 text-xs text-gray-800">
+            <li v-for="eventId in draft.causedBy" :key="eventId" class="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-1 text-xs text-gray-800 pointer-coarse:py-0">
               <span class="min-w-0 flex-1 truncate">{{ eventTitleOf(eventId) }}</span>
-              <button type="button" aria-label="移除前驱" class="rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600" @click="removeCausedBy(eventId)">×</button>
+              <button type="button" aria-label="移除前驱" :class="[TOUCH_GLYPH_BUTTON, 'rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600']" @click="removeCausedBy(eventId)">×</button>
             </li>
           </ul>
         </fieldset>
 
-        <p class="text-[11px] text-gray-400">
+        <p class="text-xs text-gray-400">
           区间事件在时间轴上显示为横条，从开始位置画到结束位置；中间可以插入其他事件。
         </p>
       </div>
@@ -747,6 +752,7 @@ async function removeEvent() {
         <button
           type="button"
           :class="[
+            TOUCH_MIN_HEIGHT,
             'w-full rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
             confirmDelete
               ? 'bg-red-600 text-white hover:bg-red-500'

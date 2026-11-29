@@ -199,7 +199,7 @@ function submitCopy() {
           取消
         </button>
       </div>
-      <p v-if="copyHint" class="text-[11px] text-gray-400">{{ copyHint }}</p>
+      <p v-if="copyHint" class="text-xs text-gray-400">{{ copyHint }}</p>
     </div>
 
     <!-- 四个出口：返回 / 另存副本 / 两种需二次确认的有损采用 -->
@@ -244,7 +244,7 @@ function submitCopy() {
         </button>
       </template>
     </div>
-    <p class="shrink-0 text-[11px] leading-4 text-gray-400">
+    <p class="shrink-0 text-xs leading-4 text-gray-400">
       两种「采用」都是有损选择，需要点两次确认；应用不会替你决定，也不提供自动合并。
     </p>
   </div>

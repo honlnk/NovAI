@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 import { searchFilesTool } from './search-text'
 import { createElementManagerTools } from '../agent/element-manager'
 import { createAgentTools } from '../agent/tools'
@@ -338,21 +339,14 @@ describe('SearchFiles 装配面', () => {
   })
 })
 
-// ---------- memory 文件系统（项目惯例：各测试文件自带，参照 file-tools.test.ts） ----------
-
+/** 磁盘是存储包的内存实现：种子文件直接写进目录对象，不伪造浏览器句柄。 */
 function createRuntime(files: Record<string, string>): ToolRuntime {
-  const handle = createMemoryDirectory('novel')
-
-  for (const [path, content] of Object.entries(files)) {
-    seedFile(handle, path, content)
-  }
-
   return {
     project: {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      handle,
+      fs: createMemoryDirectory({ name: 'novel', files }),
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
@@ -361,148 +355,6 @@ function createRuntime(files: Record<string, string>): ToolRuntime {
   }
 }
 
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({
-    kind: 'directory',
-    name,
-    entries: new Map(),
-  })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-/** 直接种文件（绕过 createWritable）：SearchFiles 不依赖 mtime，只需内容。 */
-function seedFile(rootHandle: MemoryDirectoryHandle, path: string, content: string) {
-  let current = rootHandle.__entry
-
-  for (const segment of path.split('/').slice(0, -1)) {
-    let next = current.entries.get(segment)
-
-    if (!next || next.kind !== 'directory') {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-
-    current = next
-  }
-
-  const fileName = path.split('/').pop()!
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
-}
-
 async function readProjectText(runtime: ToolRuntime, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-  let current: FileSystemDirectoryHandle = runtime.project.handle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return (await current.getFileHandle(fileName!)).getFile().then((file) => file.text())
+  return runtime.project.fs.readText(path)
 }

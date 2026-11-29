@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { createChatSession, runChatDriver } from './session'
 import { enqueueToInbox } from './inbox'
 import type { ChatSessionState } from '../../types/chat'
 import type { ProjectConfig, ProjectSnapshot, TreeNode } from '../../types/project'
+import type { Directory } from '../fs/storage'
 
 /**
  * 技能目录会话接线测试（《技能包底层能力施工计划》阶段 2）：
@@ -17,145 +19,33 @@ vi.mock('../logging/agent-log', () => ({
   writeAgentLog: vi.fn(),
 }))
 
-/* ---------- 内存文件系统（与 discovery 测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
 /* ---------- 项目装配 ---------- */
 
-let root: MemoryDirectoryHandle
+let fs: Directory
 
-function seedFile(path: string, content: string) {
-  const segments = path.split('/')
-  const fileName = segments.pop()!
-  let current = root.__entry
-
-  for (const segment of segments) {
-    let next = current.entries.get(segment)
-    if (!next || next.kind !== 'directory') {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-    current = next
-  }
-
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
-}
-
+/** 造项目快照：磁盘是存储包的内存目录，直接放进快照的 fs。 */
 function project(withSkills: boolean): ProjectSnapshot {
-  root = createMemoryDirectory('novel')
-  // 要素：目录接线顺序断言的对照组（技能目录应排在要素目录之后）
-  seedFile(
-    'elements/characters/林晚.md',
-    '---\nname: 林晚\ntype: character\nsummary: 冷静克制的外科医生\n---\n正文',
-  )
+  const files: Record<string, string> = {
+    // 要素：目录接线顺序断言的对照组（技能目录应排在要素目录之后）
+    'elements/characters/林晚.md':
+      '---\nname: 林晚\ntype: character\nsummary: 冷静克制的外科医生\n---\n正文',
+  }
   const tree: TreeNode[] = [
     { name: '林晚.md', path: 'elements/characters/林晚.md', kind: 'file' },
   ]
   if (withSkills) {
-    seedFile(
-      'skills/去AI味/SKILL.md',
-      '---\ndescription: 降低 AI 腔的写作方法\nwhen_to_use: 写正文时用\n---\n\n# 去AI味方法\n避免排比堆叠。',
-    )
-    seedFile('skills/去AI味/references/词表.md', '词一\n词二')
+    files['skills/去AI味/SKILL.md'] =
+      '---\ndescription: 降低 AI 腔的写作方法\nwhen_to_use: 写正文时用\n---\n\n# 去AI味方法\n避免排比堆叠。'
+    files['skills/去AI味/references/词表.md'] = '词一\n词二'
   }
+
+  fs = createMemoryDirectory({ name: 'novel', files })
 
   return {
     id: 'proj-skill-wiring',
     name: '技能接线测试项目',
     rootName: 'novel',
-    handle: root,
+    fs,
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree,
@@ -243,9 +133,9 @@ function createMainSession(): ChatSessionState {
   return session
 }
 
-function createElementManagerSession(): ChatSessionState {
+async function createElementManagerSession(): Promise<ChatSessionState> {
   const session = createChatSession('proj-skill-wiring', { agent: 'element-manager' })
-  seedFile('prompts/ELEMENT.md', '# 要素规范\n一人一文件。')
+  await fs.writeText('prompts/ELEMENT.md', '# 要素规范\n一人一文件。')
   const enqueued = enqueueToInbox(session.inbox, 'next-turn', { text: '整理要素库' })
   session.inbox = enqueued.state
   return session
@@ -303,7 +193,7 @@ describe('技能目录会话接线（阶段 2）', () => {
       return textSse('已尝试加载')
     }
 
-    const session = createElementManagerSession()
+    const session = await createElementManagerSession()
     await runChatDriver({ session, input: buildTurnInput(true) })
 
     // 工具面：LoadSkill 不在要素管理员的白名单工具面里

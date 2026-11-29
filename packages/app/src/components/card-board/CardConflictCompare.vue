@@ -51,7 +51,7 @@ const longFieldDiffs = computed(() =>
       :key="field.key"
       class="mb-2 flex flex-col gap-0.5 border-b border-gray-100 pb-2 last:border-b-0"
     >
-      <p class="px-2 text-[11px] font-medium text-gray-500">{{ field.label }}</p>
+      <p class="px-2 text-xs font-medium text-gray-500">{{ field.label }}</p>
       <div class="whitespace-pre-wrap rounded-sm px-2 text-xs leading-5 conflict-para-del">
         我的：{{ field.mine || '（空）' }}
       </div>
@@ -62,11 +62,11 @@ const longFieldDiffs = computed(() =>
 
     <!-- 长正文字段：单栏差异块（上下文灰显/折叠可展开/红绿对+字级高亮） -->
     <div v-for="entry in longFieldDiffs" :key="entry.key" class="mb-3 last:mb-0">
-      <p class="mb-1 px-2 text-[11px] font-medium text-gray-500">{{ entry.label }}</p>
-      <p v-if="entry.diff.degraded" class="px-2 pb-1 text-[11px] text-amber-700">
+      <p class="mb-1 px-2 text-xs font-medium text-gray-500">{{ entry.label }}</p>
+      <p v-if="entry.diff.degraded" class="px-2 pb-1 text-xs text-amber-700">
         两版差异过大，整块对比（红 = 仅你的内容，绿 = 仅磁盘）。
       </p>
-      <p v-else class="px-2 pb-1 text-[11px] text-gray-400">
+      <p v-else class="px-2 pb-1 text-xs text-gray-400">
         修改 {{ entry.diff.stats.changed }} 段、新增 {{ entry.diff.stats.added }} 段、删除 {{ entry.diff.stats.removed }} 段。
       </p>
       <ConflictDiffBlocks :diff="entry.diff" :fold-prefix="entry.key" :fold-scope="foldScope" />

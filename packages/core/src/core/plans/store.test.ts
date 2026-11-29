@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { scanPlanCards } from './catalog'
 import { derivePlanTitle, parsePlanFile } from './parser'
@@ -6,143 +7,16 @@ import { createPlanCard, deletePlanCard, readPlanCard, updatePlanCard } from './
 import { hashContent } from '../util/hash'
 import { PlanConflictError, PlanError } from '../../types/plans'
 import type { PlanStatus } from '../../types/plans'
-
-import { writeProjectTextFile } from '../fs/project-fs'
-
-/* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({
-    kind: 'directory',
-    name,
-    entries: new Map(),
-  })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = {
-        kind: 'directory',
-        name,
-        entries: new Map(),
-      }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = {
-        kind: 'file',
-        name,
-        content: '',
-        lastModified: Date.now(),
-      }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
+import type { Directory } from '../fs/storage'
 
 /* ---------- 测试脚手架 ---------- */
 
-let root: MemoryDirectoryHandle
+let fs: Directory
 
-const project = () => ({ handle: root as FileSystemDirectoryHandle })
+const project = () => ({ fs })
 
 beforeEach(() => {
-  root = createMemoryDirectory('test-novel')
+  fs = createMemoryDirectory({ name: 'test-novel' })
 })
 
 /** 直接往内存 FS 种一个计划文件（模拟外部编辑器或旧数据）。字段全缺时写纯正文（无 frontmatter）。 */
@@ -159,12 +33,11 @@ async function seedPlanFile(path: string, card: { id?: string; status?: string; 
     ? `${body}\n`
     : lines.join('\n')
 
-  await writeProjectTextFile(root as FileSystemDirectoryHandle, path, content)
+  await fs.writeText(path, content)
 }
 
 async function readRaw(path: string): Promise<string> {
-  const { readProjectTextFile } = await import('../fs/project-fs')
-  return readProjectTextFile(root as FileSystemDirectoryHandle, path)
+  return fs.readText(path)
 }
 
 /* ---------- 扫描 ---------- */
@@ -177,7 +50,7 @@ describe('scanPlanCards', () => {
   })
 
   it('目录为空：空结果', async () => {
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/.keep', '')
+    await fs.writeText('plans/.keep', '')
     const scan = await scanPlanCards(project())
     expect(scan.cards).toEqual([])
   })
@@ -224,7 +97,7 @@ describe('scanPlanCards', () => {
 
   it('子目录与其他后缀不收集', async () => {
     await seedPlanFile('plans/sub/nested.md', { id: 'plan-n' }, '嵌套')
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/notes.txt', '文本')
+    await fs.writeText('plans/notes.txt', '文本')
     const scan = await scanPlanCards(project())
     expect(scan.cards).toEqual([])
   })
@@ -290,10 +163,9 @@ describe('readPlanCard', () => {
   it('文件改名后仍按 id 定位（文件名不是标识）', async () => {
     const created = await createPlanCard(project(), { body: '正文' })
     const content = await readRaw(created.sourcePath)
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, 'plans/外部改名.md', content)
+    await fs.writeText('plans/外部改名.md', content)
 
-    const { removeProjectFile } = await import('../fs/project-fs')
-    await removeProjectFile(root as FileSystemDirectoryHandle, created.sourcePath)
+    await fs.remove(created.sourcePath)
 
     const read = await readPlanCard(project(), created.id)
     expect(read?.card.id).toBe(created.id)
@@ -338,7 +210,7 @@ describe('updatePlanCard', () => {
 
     // 外部编辑器改了文件
     const external = await readRaw(a.sourcePath)
-    await writeProjectTextFile(root as FileSystemDirectoryHandle, a.sourcePath, external.replace('原始正文', '外部改过的正文'))
+    await fs.writeText(a.sourcePath, external.replace('原始正文', '外部改过的正文'))
 
     await expect(
       updatePlanCard(project(), { id: a.id, body: '我的新正文', expectedContentHash: read?.contentHash }),

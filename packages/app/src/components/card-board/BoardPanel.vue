@@ -3,6 +3,8 @@ import { onBeforeUnmount, ref } from 'vue'
 
 import { REPO_URL } from '../../constants/repo'
 import AppIcon from '../ui/AppIcon.vue'
+import Tooltip from '../ui/Tooltip.vue'
+import { TOUCH_ICON_BUTTON_20 } from '../ui/touch-target'
 import {
   boardDropInsertionIndex,
   boardMovePositionForInsertion,
@@ -414,7 +416,9 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
     @dragleave="onBoardDragLeave"
   >
     <!-- 顶栏：结构与其他分类中央头部一致（刷新在左侧标题行，新建在侧栏摘要卡下方） -->
-    <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3">
+    <!-- 触屏下图标按钮放大到 44px，上下内边距收一收，头部不至于被撑高；
+         看板内各处文字按钮（横幅重试、居中重试、空状态新建）触屏下同样保底 44px 高 -->
+    <header class="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3 pointer-coarse:py-2">
       <div class="flex items-center gap-2">
         <button
           :aria-label="isSidebarOpen ? '收起侧边栏' : '展开侧边栏'"
@@ -433,25 +437,28 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
         <slot name="header-extra" />
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        <a
-          :href="REPO_URL"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub 仓库"
-          title="GitHub 仓库"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-        >
-          <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-          </svg>
-        </a>
-        <button
-          :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-          @click="emit('toggleContentPanel')"
-        >
-          <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
-        </button>
+        <Tooltip text="GitHub 仓库">
+          <a
+            :href="REPO_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 仓库"
+            :class="[TOUCH_ICON_BUTTON_20, 'rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100']"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+            </svg>
+          </a>
+        </Tooltip>
+        <Tooltip :text="isContentPanelOpen ? '收起内容面板' : '展开内容面板'">
+          <button
+            :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
+            :class="[TOUCH_ICON_BUTTON_20, 'rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100']"
+            @click="emit('toggleContentPanel')"
+          >
+            <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
+          </button>
+        </Tooltip>
       </div>
     </header>
 
@@ -464,7 +471,7 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
     >
       <span>{{ errorMessage }}</span>
       <button
-        class="shrink-0 rounded-md border border-red-200 px-2 py-0.5 font-medium text-red-600 transition-colors hover:bg-red-100"
+        class="shrink-0 rounded-md border border-red-200 px-2 py-0.5 font-medium text-red-600 transition-colors hover:bg-red-100 pointer-coarse:min-h-11 pointer-coarse:px-3"
         :data-testid="`${testidPrefix}-retry-banner-button`"
         @click="emit('retryLoad')"
       >
@@ -508,7 +515,7 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
     >
       <p class="text-sm text-gray-500">{{ errorMessage }}</p>
       <button
-        class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+        class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 pointer-coarse:min-h-11"
         :data-testid="`${testidPrefix}-retry-button`"
         @click="emit('retryLoad')"
       >
@@ -521,7 +528,7 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
     >
       <p class="text-sm text-gray-500">{{ emptyText }}</p>
       <button
-        class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800"
+        class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 pointer-coarse:min-h-11"
         :data-testid="`${testidPrefix}-empty-create`"
         @click="emit('openCreate')"
       >
@@ -538,7 +545,7 @@ function dropPlaceholderSlotStyle(placeholder: DropPlaceholder): Record<string, 
       >
         <header class="flex items-center gap-2 px-3 py-2.5">
           <h2 class="text-xs font-semibold text-gray-600">{{ column.label }}</h2>
-          <span class="rounded-full bg-gray-200 px-1.5 text-[10px] text-gray-500">{{ column.cards.length }}</span>
+          <span class="rounded-full bg-gray-200 px-1.5 text-xs text-gray-500">{{ column.cards.length }}</span>
         </header>
 
         <!-- 间距由每个卡片槽自带（塌陷/展开时高度与间距一起动画），容器不用 gap -->

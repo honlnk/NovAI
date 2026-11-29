@@ -71,20 +71,20 @@ function isDirExpanded(path: string) {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center justify-between px-4 py-3">
+    <div class="flex items-center justify-between px-4 py-3 pointer-coarse:py-2">
       <h2 class="text-sm font-semibold text-white">章节</h2>
       <!-- 移动端关闭：由 CategoryPanel 注入，并排在标题行右端 -->
       <slot name="mobile-close" />
     </div>
 
-    <div class="flex-1 overflow-y-auto px-2 pb-2">
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
       <!-- 本章相关伏笔：选中章节后实时反查（frontmatter），不写入章节文件 -->
       <div v-if="relatedForeshadowing.length" class="mb-2 rounded-md bg-white/5 px-2 py-2" data-testid="chapter-related-foreshadowing">
         <p class="px-1 pb-1 text-xs font-medium text-gray-500">本章相关伏笔</p>
         <ul class="space-y-0.5">
           <li v-for="card in relatedForeshadowing" :key="card.id">
             <button
-              class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+              class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
               @click="emit('openForeshadowing', card.id)"
             >
               <AppIcon name="eye-off" :size="12" class="h-3 w-3 shrink-0 text-gray-600" />
@@ -99,7 +99,7 @@ function isDirExpanded(path: string) {
       <div v-if="rhythmCard" class="mb-2 rounded-md bg-white/5 px-2 py-2" data-testid="chapter-rhythm-card">
         <p class="px-1 pb-1 text-xs font-medium text-gray-500">本章节奏卡</p>
         <button
-          class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+          class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
           @click="emit('openRhythm', rhythmCard.id)"
         >
           <AppIcon name="activity" :size="12" class="h-3 w-3 shrink-0 text-gray-600" />
@@ -108,7 +108,7 @@ function isDirExpanded(path: string) {
             :class="['shrink-0', rhythmCard.status === 'deviated' ? 'text-red-400' : 'text-gray-600']"
           >{{ rhythmCard.status === 'planned' ? '规划' : rhythmCard.status === 'written' ? '已写' : '偏差' }}</span>
         </button>
-        <p class="px-1 pt-0.5 text-[10px] text-gray-600">
+        <p class="px-1 pt-0.5 text-xs text-gray-600">
           计划 冲突 {{ rhythmCard.plannedConflict }} · {{ rhythmCard.plannedMood }} · 钩子 {{ rhythmCard.plannedHook }} · {{ rhythmCard.plannedPayoff }}
         </p>
       </div>
@@ -119,7 +119,7 @@ function isDirExpanded(path: string) {
         <ul class="space-y-0.5">
           <li v-for="event in relatedTimelineEvents" :key="event.eventId">
             <button
-              class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200"
+              class="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-gray-400 transition-colors hover:bg-white/10 hover:text-gray-200 pointer-coarse:min-h-11"
               @click="emit('openTimelineEvent', event.eventId)"
             >
               <AppIcon name="timeline" :size="12" class="h-3 w-3 shrink-0 text-gray-600" />
@@ -161,7 +161,7 @@ function isDirExpanded(path: string) {
               <button
                 v-if="child.kind === 'file'"
                 :class="[
-                  'flex w-full items-center rounded-md px-2 py-1 text-left text-xs transition-colors',
+                  'flex w-full items-center rounded-md px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11',
                   child.path === activeFilePath
                     ? 'bg-white/15 text-white'
                     : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',
@@ -177,7 +177,7 @@ function isDirExpanded(path: string) {
           <button
             v-if="node.kind === 'file'"
             :class="[
-              'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+              'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11',
               node.path === activeFilePath
                 ? 'bg-white/15 text-white'
                 : 'text-gray-400 hover:bg-white/10 hover:text-gray-200',

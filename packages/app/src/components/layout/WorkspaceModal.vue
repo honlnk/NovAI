@@ -4,11 +4,14 @@
  *
  * 只承担外壳语义：复用 BaseModal 的遮罩/居中/层级/关闭，补齐「标题栏（标题、副标题、
  * 操作区、关闭）+ 可滚动主体 + 可选底部状态行 + 加载/空/错误三态」。
- * 滚动责任在主体区：头部与底部固定，主体内部自行滚动；窄屏（<sm）遮罩留白收窄。
+ * 滚动责任在主体区：头部与底部固定，主体内部自行滚动，滚到头不带出底下的页面；
+ * 遮罩留白与安全区沿用通用外壳的默认值（移动端 UI 适配计划 §5.1、§6.2）。
  * 不含任何领域判断——「关系怎样、时间线怎样」的分支一律住在调用方。
  */
 import BaseModal from '../ui/BaseModal.vue'
+import Tooltip from '../ui/Tooltip.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_ICON_BUTTON_16 } from '../ui/touch-target'
 
 withDefaults(
   defineProps<{
@@ -20,7 +23,7 @@ withDefaults(
     titleId?: string
     /** 内容宽度档位（max-w-*），默认 max-w-5xl */
     widthClass?: string
-    /** 内容高度档位（h-[...]），默认 h-[min(88vh,44rem)] */
+    /** 内容高度档位（h-[...]），默认 h-[min(88dvh,44rem)]（动态视口高度，手机浏览器地址栏收放时跟着变） */
     heightClass?: string
     /** 加载态：替代主体内容（骨架不猜加载样式以外的语义） */
     loading?: boolean
@@ -36,7 +39,7 @@ withDefaults(
     subtitle: '',
     titleId: undefined,
     widthClass: 'max-w-5xl',
-    heightClass: 'h-[min(88vh,44rem)]',
+    heightClass: 'h-[min(88dvh,44rem)]',
     loading: false,
     error: null,
     empty: false,
@@ -53,7 +56,6 @@ const emit = defineEmits<{
 <template>
   <BaseModal
     :is-open="isOpen"
-    backdrop-class="bg-black/50 p-3 sm:p-6"
     :content-class="`flex w-full flex-col overflow-hidden rounded-xl bg-white shadow-2xl ${heightClass} ${widthClass}`"
     :close-on-backdrop="closeOnBackdrop"
     :aria-labelledby="titleId ?? 'workspace-modal-title'"
@@ -69,18 +71,20 @@ const emit = defineEmits<{
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <slot name="actions" />
-        <button
-          aria-label="关闭弹窗"
-          class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-          @click="emit('close')"
-        >
-          <AppIcon name="x" :size="18" class="h-[18px] w-[18px]" />
-        </button>
+        <Tooltip text="关闭弹窗">
+          <button
+            aria-label="关闭弹窗"
+            :class="[TOUCH_ICON_BUTTON_16, 'rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600']"
+            @click="emit('close')"
+          >
+            <AppIcon name="x" :size="18" class="h-[18px] w-[18px]" />
+          </button>
+        </Tooltip>
       </div>
     </header>
 
-    <!-- 主体：唯一滚动区。三态覆盖层优先于默认插槽 -->
-    <div class="min-h-0 flex-1 overflow-y-auto">
+    <!-- 主体：唯一滚动区，带滚动约束。三态覆盖层优先于默认插槽 -->
+    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div v-if="loading" class="flex h-full items-center justify-center px-5 py-8 text-sm text-gray-500">
         <slot name="loading">加载中…</slot>
       </div>

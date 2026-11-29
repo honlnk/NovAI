@@ -6,6 +6,7 @@ import { ELEMENT_MANAGER_PRESET_OPTIONS } from '../../constants/permission-prese
 import { reasoningEffortOptions } from '../../constants/reasoning-efforts'
 import ModelEndpointFields from './ModelEndpointFields.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import { TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
  * 要素管理员（要素管理子代理）配置面板（Phase 2 计划 W1）。
@@ -63,6 +64,7 @@ const effortOptions = computed(() => [
             </p>
           </div>
           <ToggleSwitch
+            :class="TOUCH_SWITCH"
             v-model="form.modelOverride"
             label="独立模型配置"
             @update:model-value="emit('save-immediately')"
@@ -77,7 +79,7 @@ const effortOptions = computed(() => [
             <label class="mb-1 block text-sm font-medium text-gray-700">思考强度</label>
             <select
               v-model="form.reasoningEffort"
-              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
             >
               <option
                 v-for="option in effortOptions"
@@ -104,6 +106,7 @@ const effortOptions = computed(() => [
             </p>
           </div>
           <ToggleSwitch
+            :class="TOUCH_SWITCH"
             v-model="form.permissionOverride"
             label="独立确认档位"
             @update:model-value="emit('save-immediately')"
@@ -113,7 +116,7 @@ const effortOptions = computed(() => [
         <div v-if="form.permissionOverride" class="mt-3">
           <select
             v-model="form.permissionPreset"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           >
             <option
               v-for="option in ELEMENT_MANAGER_PRESET_OPTIONS"
@@ -134,14 +137,14 @@ const effortOptions = computed(() => [
         <label for="element-reminder-template" class="block text-sm font-medium text-gray-900">整理提醒模板</label>
         <p class="mt-0.5 text-xs text-gray-500">
           距上次整理新增 2 章及以上时，输入框上方滑入提醒按钮；点击后模板落入输入框，
-          <code class="rounded bg-gray-100 px-1 py-0.5 text-[11px]">{章节名列表}</code> 由代码替换为新增章节名。留空使用默认模板
+          <code class="rounded bg-gray-100 px-1 py-0.5 text-xs">{章节名列表}</code> 由代码替换为新增章节名。留空使用默认模板
         </p>
         <textarea
           id="element-reminder-template"
           v-model="form.reminderTemplate"
           rows="2"
           :placeholder="DEFAULT_ELEMENT_REMINDER_TEMPLATE"
-          class="mt-2 w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+          class="mt-2 w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           @update:model-value="emit('save-immediately')"
         />
       </div>

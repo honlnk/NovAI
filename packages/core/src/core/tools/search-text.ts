@@ -1,5 +1,5 @@
 import { createSpillFileId, SPILL_DIR } from '../agent/spill'
-import { writeProjectTextFile } from '../fs/project-fs'
+import type { Directory } from '../fs/storage'
 import { isNotFoundError, normalizeProjectDirectoryPath } from './path'
 import { createGlobMatcher, walkFiles } from './directory-tools'
 import { assertReadableDirectoryPath } from './file-tools/common'
@@ -69,21 +69,26 @@ export const searchFilesTool: ToolDefinition<'SearchFiles', SearchFilesInput, Se
   },
   async run(input, runtime) {
     const searchPath = input.path ?? ''
+    const fs = runtime.project.fs
 
-    let directoryHandle: FileSystemDirectoryHandle
-
-    try {
-      directoryHandle = await resolveDirectoryHandle(runtime.project.handle, searchPath)
-    } catch (error) {
-      if (isNotFoundError(error)) {
-        throw new Error(`搜索目录不存在：${searchPath || '项目根目录'}`)
+    if (searchPath) {
+      let exists: boolean
+      try {
+        exists = (await fs.stat(searchPath))?.kind === 'directory'
+      } catch (error) {
+        if (!isNotFoundError(error)) {
+          throw error
+        }
+        exists = false
       }
 
-      throw error
+      if (!exists) {
+        throw new Error(`搜索目录不存在：${searchPath}`)
+      }
     }
 
     const includeMatcher = input.include ? createGlobMatcher(input.include) : undefined
-    const matches = await collectMatches(directoryHandle, searchPath, includeMatcher, input)
+    const matches = await collectMatches(fs, searchPath, includeMatcher, input)
     const truncated = matches.length > input.limit
     const shown = truncated ? matches.slice(0, input.limit) : matches
 
@@ -128,7 +133,7 @@ export const searchFilesTool: ToolDefinition<'SearchFiles', SearchFilesInput, Se
  * 隐藏目录（.novel、.novai 等 . 开头条目）默认跳过；.novel/spill/ 只有显式传 path 才进得来。
  */
 async function collectMatches(
-  directoryHandle: FileSystemDirectoryHandle,
+  fs: Directory,
   searchPath: string,
   includeMatcher: ((path: string, relativeToSearchPath: string) => boolean) | undefined,
   input: Pick<SearchFilesInput, 'query' | 'regex' | 'contextLines'>,
@@ -137,15 +142,14 @@ async function collectMatches(
   // 字面匹配用 includes；正则用 search（无 lastIndex 状态副作用，多次调用行为一致）
   const regex = input.regex ? new RegExp(input.query) : undefined
 
-  for await (const entry of walkFiles(directoryHandle, searchPath)) {
+  for await (const entry of walkFiles(fs, searchPath)) {
     const relativeToSearchPath = searchPath ? entry.path.slice(searchPath.length + 1) : entry.path
 
     if (includeMatcher && !includeMatcher(entry.path, relativeToSearchPath)) {
       continue
     }
 
-    const file = await (await resolveFileHandle(directoryHandle, searchPath, entry.path)).getFile()
-    const content = await file.text()
+    const content = await fs.readText(entry.path)
 
     if (!content) {
       continue
@@ -233,7 +237,7 @@ async function writeSearchSpill(
   ].join('\n')
 
   try {
-    await writeProjectTextFile(runtime.project.handle, path, content)
+    await runtime.project.fs.writeText(path, content)
     return path
   } catch {
     return undefined
@@ -317,35 +321,4 @@ function readOptionalString(value: unknown, label: string) {
   }
 
   return value
-}
-
-async function resolveDirectoryHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return current
-}
-
-/** 从搜索根逐级解析匹配文件的句柄（entry.path 是项目根相对全路径，搜索根可能是其子目录）。 */
-async function resolveFileHandle(
-  searchRootHandle: FileSystemDirectoryHandle,
-  searchPath: string,
-  filePath: string,
-): Promise<FileSystemFileHandle> {
-  const relative = searchPath && filePath.startsWith(`${searchPath}/`)
-    ? filePath.slice(searchPath.length + 1)
-    : filePath
-  const segments = relative.split('/').filter(Boolean)
-  const fileName = segments.pop()
-  let current = searchRootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return current.getFileHandle(fileName!)
 }

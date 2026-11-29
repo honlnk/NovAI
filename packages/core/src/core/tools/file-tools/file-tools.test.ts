@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 import {
   createFileTool,
   deleteFileTool,
@@ -10,6 +11,7 @@ import { createAgentTools } from '../../agent/tools'
 import { createReadFileState } from './read-file-state'
 import { hashContent } from '../../util/hash'
 import type { ProjectSnapshot } from '../../../types/project'
+import type { Directory, TextFile } from '../../fs/storage'
 import type { ToolRuntime } from '../types'
 
 describe('file tools', () => {
@@ -35,7 +37,7 @@ describe('file tools', () => {
     }, runtime)
 
     expect(editOutput.occurrences).toBe(1)
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段修改')
+    await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段修改')
   })
 
   it('rejects EditFile when the file changed after ReadFile', async () => {
@@ -44,7 +46,7 @@ describe('file tools', () => {
     })
 
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
-    await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '外部修改')
+    await fs.writeText('chapters/第001章-初遇.txt', '外部修改')
 
     await expect(editFileTool.run({
       path: 'chapters/第001章-初遇.txt',
@@ -60,7 +62,7 @@ describe('file tools', () => {
 
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
     // 人工在 AI 读取后落盘（自动保存写回磁盘，mtime 与内容都变）
-    await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '人工先落盘的新版本')
+    await fs.writeText('chapters/第001章-初遇.txt', '人工先落盘的新版本')
 
     // AI 持旧读取状态执行编辑：被读后写校验拦截，人工版本不被覆盖
     await expect(editFileTool.run({
@@ -68,7 +70,7 @@ describe('file tools', () => {
       oldText: 'AI 读到的原文',
       newText: 'AI 的修改',
     }, runtime)).rejects.toThrow('已在 ReadFile 之后发生变化')
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('人工先落盘的新版本')
+    await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('人工先落盘的新版本')
 
     // 不存在「工具自动重读」：受控 Agent 收到错误后显式重新 ReadFile，再按新内容编辑成功
     await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
@@ -78,7 +80,7 @@ describe('file tools', () => {
       newText: '重读后的修改',
     }, runtime)
     expect(editOutput.occurrences).toBe(1)
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('重读后的修改')
+    await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('重读后的修改')
   })
 
   describe('空文件特判（D1：oldText="" 填充空文件）', () => {
@@ -106,7 +108,7 @@ describe('file tools', () => {
       expect(output.occurrences).toBe(1)
       expect(output.oldText).toBe('')
       expect(output.newText).toBe('第一段\n第二段')
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段')
+      await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段')
 
       // diff 口径与 CreateFile 一致：oldText 为空、全绿
       expect(editFileTool.extractChangeDiff?.(output)).toEqual({
@@ -128,7 +130,7 @@ describe('file tools', () => {
         newText: '姓名：林婉儿',
       }, runtime)
 
-      await expect(readProjectText(runtime.project.handle, 'elements/characters/空白.md')).resolves.toBe('姓名：林婉儿')
+      await expect(fs.readText('elements/characters/空白.md')).resolves.toBe('姓名：林婉儿')
     })
 
     it('文件非空时拒绝 oldText="" 整体写入', async () => {
@@ -142,7 +144,7 @@ describe('file tools', () => {
         newText: '覆盖内容',
       }, runtime)).rejects.toThrow('非空')
 
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('已有内容')
+      await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('已有内容')
     })
 
     it('空文件 + 非空 oldText 匹配失败时，错误消息教学 oldText="" 入口（ZCode 式错误教学）', async () => {
@@ -200,7 +202,7 @@ describe('file tools', () => {
       }, runtime)
 
       expect(editAgain.occurrences).toBe(1)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段改\n第二段\n第三段改')
+      await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('第一段改\n第二段\n第三段改')
     })
 
     it('Edit 成功后 readFileState 更新为新内容（sourceTool: Edit），文件未变时再次校验直接放行', async () => {
@@ -218,16 +220,23 @@ describe('file tools', () => {
       const state = runtime.readFileStates?.get('chapters/第001章-初遇.txt')
       expect(state).toBeDefined()
       expect(state?.sourceTool).toBe('Edit')
-      expect(state?.contentHash).toBe(createReadFileState('chapters/第001章-初遇.txt', '新内容', new File([], 'x')).contentHash)
+      // 只比内容哈希：它只由内容算出，与文件信息无关
+      const written: TextFile = { name: '第001章-初遇.txt', kind: 'file', size: 9, lastModified: 0, text: '新内容' }
+      expect(state?.contentHash).toBe(createReadFileState('chapters/第001章-初遇.txt', '新内容', written).contentHash)
     })
 
     it('外部 touch（mtime 变新但内容未变）不误拦：hash 兜底放行', async () => {
+      // 这条依赖精确的修改时间（touch 要让 mtime 前进而内容不变）：内存目录的修改时间取写入时的
+      // 系统时间，所以先把系统时间固定住，再由 touchFile 拨动
+      vi.useFakeTimers()
+      vi.setSystemTime(BASE_TIME)
+
       const runtime = createRuntime({
         'chapters/第001章-初遇.txt': '第一段\n第二段',
       })
 
       await readFileTool.run({ path: 'chapters/第001章-初遇.txt' }, runtime)
-      touchMemoryFile(runtime.project.handle, 'chapters/第001章-初遇.txt', 10)
+      await touchFile('chapters/第001章-初遇.txt', 10)
 
       // mtime 前进但内容与 hash 都没变：放行
       await editFileTool.run({
@@ -236,7 +245,7 @@ describe('file tools', () => {
         newText: '第二段改',
       }, runtime)
 
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段改')
+      await expect(fs.readText('chapters/第001章-初遇.txt')).resolves.toBe('第一段\n第二段改')
     })
 
     it('Edit 之后外部再改动，下一次 Edit 仍被正确拦截', async () => {
@@ -252,7 +261,7 @@ describe('file tools', () => {
       }, runtime)
 
       // 外部改动（mtime/size/hash 全变）
-      await writeProjectText(runtime.project.handle, 'chapters/第001章-初遇.txt', '外部完全改写的内容')
+      await fs.writeText('chapters/第001章-初遇.txt', '外部完全改写的内容')
 
       await expect(editFileTool.run({
         path: 'chapters/第001章-初遇.txt',
@@ -272,7 +281,7 @@ describe('file tools', () => {
       content: '新内容',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/新建.md')).resolves.toBe('新内容')
+    await expect(fs.readText('elements/characters/新建.md')).resolves.toBe('新内容')
     await expect(createFileTool.run({
       path: 'elements/characters/已有.md',
       content: '覆盖内容',
@@ -316,8 +325,8 @@ describe('file tools', () => {
       toPath: 'elements/characters/改名.md',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/改名.md')).resolves.toBe('源内容')
-    await expect(readProjectText(runtime.project.handle, 'elements/characters/源.md')).rejects.toThrow('Not found')
+    await expect(fs.readText('elements/characters/改名.md')).resolves.toBe('源内容')
+    await expect(fs.readText('elements/characters/源.md')).rejects.toMatchObject({ code: 'not-found' })
   })
 
   it('allows migrating legacy chapter md files to txt but rejects new md targets', async () => {
@@ -335,8 +344,8 @@ describe('file tools', () => {
       toPath: 'chapters/第001章-旧章节.txt',
     }, runtime)
 
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-旧章节.txt')).resolves.toBe('旧章节')
-    await expect(readProjectText(runtime.project.handle, 'chapters/legacy.md')).rejects.toThrow('Not found')
+    await expect(fs.readText('chapters/第001章-旧章节.txt')).resolves.toBe('旧章节')
+    await expect(fs.readText('chapters/legacy.md')).rejects.toMatchObject({ code: 'not-found' })
   })
 
   it('moves deleted files into the project trash', async () => {
@@ -347,8 +356,8 @@ describe('file tools', () => {
     const output = await deleteFileTool.run({ path: 'chapters/第001章-废稿.txt' }, runtime)
 
     expect(output.trashPath).toMatch(/^\.novel\/trash\/.+\/chapters\/第001章-废稿\.txt$/)
-    await expect(readProjectText(runtime.project.handle, output.trashPath)).resolves.toBe('废稿')
-    await expect(readProjectText(runtime.project.handle, 'chapters/第001章-废稿.txt')).rejects.toThrow('Not found')
+    await expect(fs.readText(output.trashPath)).resolves.toBe('废稿')
+    await expect(fs.readText('chapters/第001章-废稿.txt')).rejects.toMatchObject({ code: 'not-found' })
   })
 
   describe('extractFileChange', () => {
@@ -686,7 +695,7 @@ describe('file tools', () => {
         path: 'chapters/第002章-抉择.txt',
         content: '新章节',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第002章-抉择.txt')).resolves.toBe('新章节')
+      await expect(fs.readText('chapters/第002章-抉择.txt')).resolves.toBe('新章节')
 
       // 同编号不同标题，被重号检测拦下
       await expect(createFileTool.run({
@@ -728,7 +737,7 @@ describe('file tools', () => {
         fromPath: 'chapters/第001章-源.txt',
         toPath: 'chapters/第001章-改标题.txt',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-改标题.txt')).resolves.toBe('源内容')
+      await expect(fs.readText('chapters/第001章-改标题.txt')).resolves.toBe('源内容')
     })
 
     it('legacy non-compliant chapters do not pollute the used number set', async () => {
@@ -742,7 +751,7 @@ describe('file tools', () => {
         path: 'chapters/第001章-新.txt',
         content: '新',
       }, runtime)
-      await expect(readProjectText(runtime.project.handle, 'chapters/第001章-新.txt')).resolves.toBe('新')
+      await expect(fs.readText('chapters/第001章-新.txt')).resolves.toBe('新')
     })
   })
 
@@ -883,24 +892,23 @@ describe('file tools', () => {
       }, runtime)
 
       expect(editOutput.occurrences).toBe(1)
-      await expect(readProjectText(runtime.project.handle, 'skills/去AI味/references/词表.md')).resolves.toBe('词一\n词二改')
+      await expect(fs.readText('skills/去AI味/references/词表.md')).resolves.toBe('词一\n词二改')
     })
   })
 })
 
-function createRuntime(files: Record<string, string>): ToolRuntime {
-  const handle = createMemoryDirectory('novel')
+/** 当前用例的磁盘（存储包的内存实现）：createRuntime 每次重建，要直接读写文件的辅助函数从这里取。 */
+let fs: Directory
 
-  for (const [path, content] of Object.entries(files)) {
-    writeProjectTextSync(handle, path, content)
-  }
+function createRuntime(files: Record<string, string>): ToolRuntime {
+  fs = createMemoryDirectory({ name: 'novel', files })
 
   return {
     project: {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      handle,
+      fs,
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
@@ -910,223 +918,20 @@ function createRuntime(files: Record<string, string>): ToolRuntime {
   }
 }
 
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
+/** 用了假时钟的用例（外部 touch）跑完恢复真时钟，不外溢到后面的用例。 */
+afterEach(() => {
+  vi.useRealTimers()
+})
 
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
+/** 外部 touch 用例的基准时间：那条用例把系统时间固定在这里，再由 touchFile 拨动。 */
+const BASE_TIME = 1700000000000
 
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({
-    kind: 'directory',
-    name,
-    entries: new Map(),
-  })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = {
-        kind: 'directory',
-        name,
-        entries: new Map(),
-      }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = {
-        kind: 'file',
-        name,
-        content: '',
-        lastModified: Date.now(),
-      }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-function writeProjectTextSync(rootHandle: MemoryDirectoryHandle, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-
-  if (!fileName) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  let current = rootHandle.__entry
-
-  for (const segment of segments) {
-    const existing = current.entries.get(segment)
-
-    if (existing?.kind === 'file') {
-      throw new Error(`Not a directory: ${segment}`)
-    }
-
-    if (existing?.kind === 'directory') {
-      current = existing
-      continue
-    }
-
-    const next: MemoryDirectoryEntry = {
-      kind: 'directory',
-      name: segment,
-      entries: new Map(),
-    }
-    current.entries.set(segment, next)
-    current = next
-  }
-
-  current.entries.set(fileName, {
-    kind: 'file',
-    name: fileName,
-    content,
-    lastModified: Date.now(),
-  })
-}
-
-async function writeProjectText(rootHandle: FileSystemDirectoryHandle, path: string, content: string) {
-  const fileHandle = await resolveMemoryFileHandle(rootHandle, path, true)
-  const writable = await fileHandle.createWritable()
-  await writable.write(content)
-  await writable.close()
-}
-
-/** 模拟外部 touch：只把 memory 条目的 lastModified 前进 deltaMs，内容不动。 */
-function touchMemoryFile(rootHandle: MemoryDirectoryHandle, path: string, deltaMs: number) {
-  let current: MemoryEntry = rootHandle.__entry
-
-  for (const segment of path.split('/')) {
-    if (current.kind !== 'directory') {
-      throw new Error(`Not a directory: ${path}`)
-    }
-
-    const next = current.entries.get(segment)
-
-    if (!next) {
-      throw new Error(`Not found: ${path}`)
-    }
-
-    current = next
-  }
-
-  if (current.kind !== 'file') {
-    throw new Error(`Not a file: ${path}`)
-  }
-
-  current.lastModified += deltaMs
-}
-
-async function readProjectText(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const fileHandle = await resolveMemoryFileHandle(rootHandle, path, false)
-  return (await fileHandle.getFile()).text()
-}
-
-async function resolveMemoryFileHandle(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-  create: boolean,
-) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-
-  if (!fileName) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment, { create })
-  }
-
-  return current.getFileHandle(fileName, { create })
+/**
+ * 模拟外部 touch：只把修改时间前进 deltaMs，内容不动。内存目录没有单独的 touch 动作，
+ * 修改时间取写入时的系统时间——所以调用方要先启用假时钟，这里拨完时钟再把原内容原样写回。
+ */
+async function touchFile(path: string, deltaMs: number) {
+  const content = await fs.readText(path)
+  vi.setSystemTime(Date.now() + deltaMs)
+  await fs.writeText(path, content)
 }

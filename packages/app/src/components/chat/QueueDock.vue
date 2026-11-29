@@ -5,6 +5,7 @@ import type { QueuedMessageView } from '@novai/core/services/types'
 import { expandSlashCommand } from '../../constants/slash-commands'
 import { expandSkillMentions } from '../../constants/skill-mention'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_INLINE_ACTION } from '../ui/touch-target'
 
 /**
  * QueueDock（文档 4 S5）：渲染在输入框正上方。
@@ -75,33 +76,37 @@ function cancelEdit() {
 <template>
   <div
     v-if="queue.length > 0"
-    class="mb-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2"
+    class="mb-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 max-sm:max-h-[40dvh] max-sm:overflow-y-auto max-sm:overscroll-contain"
   >
     <!-- 多条：折叠计数头 -->
     <button
       v-if="queue.length > 1"
       type="button"
-      class="mb-0 flex w-full items-center gap-2 text-xs font-medium text-blue-700"
+      class="mb-0 flex w-full items-center gap-2 text-xs font-medium text-blue-700 pointer-coarse:min-h-11"
       @click="expanded = !expanded"
     >
       <AppIcon name="chevron-right" :size="12" class="h-3 w-3 transition-transform" :class="expanded ? 'rotate-90' : ''" />
       {{ headerLabel }}
     </button>
 
-    <!-- 消息行：多条折叠时只显示计数头，展开显示全部 -->
+    <!-- 消息行：多条折叠时只显示计数头，展开显示全部。
+         触屏（移动端 UI 适配计划 §1.4、§4.3）：动作按钮视觉高度 32px、所在行高 44px、文字不折行；
+         命中区靠伪元素外扩到 44 档（ui/touch-target.ts），左右的外扩占的是按钮之间让出的 20px 间距。
+         窄屏：消息文字换行最多 3 行，动作按钮组整体落到下一行靠右——留在同一行时三个按钮会把消息
+         挤到每行只有几个字（360 宽实测只剩 88px，补上 44px 触点后更窄） -->
     <div
       v-for="message in visibleMessages"
       :key="message.id"
-      class="flex items-center gap-2 py-1 text-sm"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm max-sm:items-start pointer-coarse:items-start"
     >
       <span
-        class="shrink-0 rounded px-1 py-0.5 text-[10px]"
+        class="shrink-0 rounded px-1 py-0.5 text-xs"
         :class="message.placement === 'steering' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'"
       >
         {{ message.placement === 'steering' ? '插话' : '排队' }}
       </span>
 
-      <!-- 编辑态：行内 input，Enter 存 Esc 取消 -->
+      <!-- 编辑态：行内 input，Enter 存 Esc 取消（单行输入框的回车提交不在此列，照常生效） -->
       <input
         v-if="editingId === message.id"
         v-model="editingText"
@@ -111,41 +116,46 @@ function cancelEdit() {
         @keydown.esc.prevent="cancelEdit"
         @blur="commitEdit"
       >
+      <!-- 消息文字：桌面单行截断；窄屏直接换行显示，最多 3 行，超出省略 -->
       <span
         v-else
-        class="min-w-0 flex-1 truncate text-gray-700"
+        class="min-w-0 flex-1 truncate break-words text-gray-700 max-sm:whitespace-normal max-sm:line-clamp-3"
         :title="message.displayLabel ?? message.text"
       >{{ message.displayLabel ?? message.text }}</span>
 
-      <!-- 行操作：编辑 / 删除 / 立即插话（仅运行中可用） -->
-      <button
-        v-if="editingId !== message.id"
-        type="button"
-        class="shrink-0 text-xs text-gray-400 transition-colors hover:text-blue-600"
-        title="编辑"
-        @click="startEdit(message)"
-      >
-        编辑
-      </button>
-      <button
-        type="button"
-        class="shrink-0 text-xs text-gray-400 transition-colors hover:text-red-600"
-        title="撤回这条排队消息"
-        @click="emit('remove', message.id)"
-      >
-        删除
-      </button>
-      <button
-        v-if="message.placement === 'queued'"
-        type="button"
-        class="shrink-0 text-xs transition-colors"
-        :class="running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300'"
-        :disabled="!running"
-        title="升级为插话：下一 step 边界生效（仅运行中可用）"
-        @click="running && emit('steer', message.id)"
-      >
-        立即插话
-      </button>
+      <!-- 行操作：编辑 / 删除 / 立即插话（仅运行中可用）。宽屏在消息右侧；窄屏独占一行靠右 -->
+      <div class="flex shrink-0 items-center gap-2 max-sm:basis-full max-sm:justify-end pointer-coarse:min-h-11 pointer-coarse:gap-5">
+        <button
+          v-if="editingId !== message.id"
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-blue-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="TOUCH_INLINE_ACTION"
+          title="编辑"
+          @click="startEdit(message)"
+        >
+          编辑
+        </button>
+        <button
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs text-gray-400 transition-colors hover:text-red-600 pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="TOUCH_INLINE_ACTION"
+          title="撤回这条排队消息"
+          @click="emit('remove', message.id)"
+        >
+          删除
+        </button>
+        <button
+          v-if="message.placement === 'queued'"
+          type="button"
+          class="shrink-0 whitespace-nowrap text-xs transition-colors pointer-coarse:flex pointer-coarse:min-h-8 pointer-coarse:items-center"
+          :class="[TOUCH_INLINE_ACTION, running ? 'text-gray-400 hover:text-amber-600' : 'cursor-not-allowed text-gray-300']"
+          :disabled="!running"
+          title="升级为插话：下一 step 边界生效（仅运行中可用）"
+          @click="running && emit('steer', message.id)"
+        >
+          立即插话
+        </button>
+      </div>
     </div>
   </div>
 </template>

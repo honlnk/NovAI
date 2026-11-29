@@ -128,3 +128,19 @@ export function panelCloseTarget(
   }
   return null
 }
+
+/** 内容面板改走右侧抽屉的断点（80rem，与 Tailwind xl 断点一致；抽屉样式写在 ContentPanel 上） */
+export const CONTENT_PANEL_DRAWER_QUERY = '(width < 80rem)'
+
+/**
+ * 从工具栏选分类时，内容面板要不要先收起（移动端 UI 适配计划阶段 5 实测发现）。
+ * 面板正以抽屉形式盖在页面上时才收起：抽屉的层级比分类抽屉高、范围又把它盖住，不让开的话
+ * 分类抽屉开在它底下，看上去就是点了没反应。并排模式（桌面）下面板不挡分类，不动。
+ * 收起走面板自己的关闭入口（见 panelCloseTarget），只影响可见性，待写内容照常收口。
+ */
+export function shouldDismissContentPanelForCategoryPick(
+  panel: Pick<WorkspacePanelState, 'visible'>,
+  isDrawerLayout: boolean,
+): boolean {
+  return panel.visible && isDrawerLayout
+}

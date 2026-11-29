@@ -471,7 +471,7 @@ watch(() => props.sessionKey, () => {
 
 .chapter-picker-tag-badge {
   color: #92400e;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-tag.tone-danger .chapter-picker-tag-badge {
@@ -579,12 +579,12 @@ watch(() => props.sessionKey, () => {
 
 .chapter-picker-option-directory {
   color: #6b7280;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-option-duplicate {
   color: #b91c1c;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chapter-picker-hint,
@@ -681,5 +681,31 @@ watch(() => props.sessionKey, () => {
 .chapter-picker-create-actions button[type='button'] {
   border: 1px solid var(--color-border, #d1d5db);
   background: transparent;
+}
+
+/* 触屏（移动端 UI 适配计划 §4.3）：命中区不小于 44px 高——输入框、候选项、按钮自己撑到 44px，
+   视觉上只是行高大了一些。标签里的上移／下移／删除三个按钮并排，各占 44×44。 */
+@media (pointer: coarse) {
+  .chapter-picker-input,
+  .chapter-picker-create-field input {
+    min-height: 44px;
+  }
+
+  .chapter-picker-options li {
+    min-height: 44px;
+  }
+
+  .chapter-picker-tag-tools button,
+  .chapter-picker-tags-clear button,
+  .chapter-picker-single .chapter-picker-tag-remove,
+  .chapter-picker-error button,
+  .chapter-picker-create > button,
+  .chapter-picker-create-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 </style>

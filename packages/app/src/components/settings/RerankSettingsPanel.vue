@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ModelEndpointFields from './ModelEndpointFields.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import { TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
  * Rerank 配置面板：重排序模型（两阶段检索的精排）。
@@ -36,7 +37,7 @@ const emit = defineEmits<{
           <span class="block text-sm font-medium text-gray-900">启用 Rerank</span>
           <p class="mt-0.5 text-xs text-gray-500">关闭后直接使用粗召回排序</p>
         </div>
-        <ToggleSwitch v-model="form.enabled" label="启用 Rerank" @update:model-value="emit('save-immediately')" />
+        <ToggleSwitch :class="TOUCH_SWITCH" v-model="form.enabled" label="启用 Rerank" @update:model-value="emit('save-immediately')" />
       </div>
 
       <template v-if="form.enabled">
@@ -49,7 +50,7 @@ const emit = defineEmits<{
             type="number"
             min="1"
             max="50"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500"
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
           />
           <p class="mt-1.5 text-xs text-gray-500">精排后保留的候选要素数量</p>
         </div>

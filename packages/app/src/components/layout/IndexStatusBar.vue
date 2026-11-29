@@ -121,56 +121,72 @@ function formatTime(iso: string) {
 <template>
   <!-- z-[46]：应用骨架层（与 ActivityBar 同级）。高于左右抽屉遮罩（z-40）——
        抽屉/内容面板蒙层不压状态栏；低于全屏弹窗与 toast（z-50） -->
+  <!-- 触屏两档里的 24 档紧凑带（移动端 UI 适配计划 §4.3、§4.5）：栏内目标占满 28px 栏高；
+       大纲名与运行状态点按看全文（通用提示组件长按显示），不再用原生悬停提示 -->
+  <!-- 栏内文案一律单行截断（放不下时省略）：320 宽下文案折成两行会高出定高的栏，把文档撑高 -->
+  <!-- 外层负责占位与安全区（移动端 UI 适配计划 §6.2）：底部横条与左右刘海垫成内边距，背景色铺满；
+       栏本身是内层那一行，内容位置不随安全区变化。触屏紧凑档的标记挂在外层，里面的目标照样按 24 档量。
+       栏高按「分隔线 + 内层」合计算：鼠标环境 1 + 27 = 28px（与拆层前同一个高度，页面其余部分不挪动）；
+       触屏下内层自己就占满 28px，栏内目标连同分隔线那 1px 一起撑到 28 档 -->
   <div
-    class="z-[46] flex h-7 shrink-0 items-center gap-3 border-t border-gray-200 bg-gray-50 px-3 text-xs text-gray-600"
+    data-touch-tier="compact"
+    class="z-[46] shrink-0 border-t border-gray-200 bg-gray-50 pb-[env(safe-area-inset-bottom)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[env(safe-area-inset-right)]"
   >
+  <div class="flex h-[27px] items-center gap-3 pr-3 text-xs text-gray-600 pointer-coarse:h-7">
     <!-- 左侧：项目层状态（索引 + 大纲） -->
-    <div class="flex min-w-0 items-center gap-3">
+    <div class="flex min-w-0 items-center gap-3 pointer-coarse:self-stretch pointer-coarse:items-stretch">
       <!-- 索引状态 -->
       <Tooltip
         :text="tooltipText"
         preferred-placement="top"
         multiline
+        trigger-class="min-w-0"
       >
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors"
+          class="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors pointer-coarse:h-full"
           :class="actionable ? 'cursor-pointer hover:bg-gray-200 hover:text-gray-900' : 'cursor-default'"
           :disabled="!actionable"
           @click="handleIndexClick"
         >
           <span :class="['h-2 w-2 rounded-full', dotClass]" />
-          <span>{{ indexLabel }}</span>
+          <span class="truncate">{{ indexLabel }}</span>
         </button>
       </Tooltip>
 
       <!-- 当前激活大纲（紧凑内联，无壳）：定位图标 名称 × -->
       <div
         v-if="activeOutlineName"
-        class="flex min-w-0 items-center gap-1 text-green-600"
+        class="flex min-w-0 items-center gap-1 text-green-600 pointer-coarse:items-stretch"
         title="当前写作大纲"
       >
-        <AppIcon name="map-pin" :size="12" class="shrink-0" />
-        <span class="truncate font-medium">{{ activeOutlineName }}</span>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-green-500 transition-colors hover:bg-green-200 hover:text-green-800"
-          title="关闭大纲"
-          @click="handleClearOutline"
-        >
-          <AppIcon name="x" :size="12" class="h-3 w-3" />
-        </button>
+        <AppIcon name="map-pin" :size="12" class="shrink-0 self-center" />
+        <Tooltip :text="activeOutlineName" preferred-placement="top" multiline trigger-class="min-w-0">
+          <span class="truncate font-medium">{{ activeOutlineName }}</span>
+        </Tooltip>
+        <Tooltip text="关闭大纲" preferred-placement="top">
+          <button
+            type="button"
+            aria-label="关闭大纲"
+            class="shrink-0 rounded p-0.5 text-green-500 transition-colors hover:bg-green-200 hover:text-green-800 pointer-coarse:p-2"
+            @click="handleClearOutline"
+          >
+            <AppIcon name="x" :size="12" class="h-3 w-3" />
+          </button>
+        </Tooltip>
       </div>
     </div>
 
     <!-- 右侧：会话层执行状态 -->
-    <div class="ml-auto flex items-center gap-2">
-      <span v-if="indexStore.errorMessage" class="text-red-500">{{ indexStore.errorMessage }}</span>
-      <span
-        class="truncate"
-        :class="runStatusClass"
-        :title="runStatus"
-      >{{ runStatus }}</span>
+    <div class="ml-auto flex min-w-0 items-center gap-2 pointer-coarse:self-stretch pointer-coarse:items-stretch">
+      <span v-if="indexStore.errorMessage" class="min-w-0 truncate self-center text-red-500">{{ indexStore.errorMessage }}</span>
+      <Tooltip :text="runStatus" preferred-placement="top" multiline trigger-class="min-w-0">
+        <span
+          class="truncate"
+          :class="runStatusClass"
+        >{{ runStatus }}</span>
+      </Tooltip>
     </div>
+  </div>
   </div>
 </template>

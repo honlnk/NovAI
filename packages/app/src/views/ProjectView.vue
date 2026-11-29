@@ -21,7 +21,9 @@ import {
 } from '../composables/editor-session'
 import { setupDraftBackupLifecycle } from '../composables/draft-backup'
 import { setupCardBackupLifecycle } from '../composables/card-backup'
+import { useDelayedFlag } from '../composables/use-delayed-flag'
 import { flushTimelineBackup, setupTimelineBackupLifecycle } from '../composables/timeline-backup'
+import { useChapterCatalog } from '../composables/chapter-catalog'
 import { clearChangeHighlights } from '../composables/useChangeHighlights'
 import { useCardChangeFeedback } from '../composables/useCardChangeFeedback'
 import { useFileChangeFeedback } from '../composables/useFileChangeFeedback'
@@ -52,17 +54,31 @@ import SettingsModal from '../components/settings/SettingsModal.vue'
 import RagIndexModal from '../components/rag/RagIndexModal.vue'
 import RelationModal from '../components/relation/RelationModal.vue'
 import TimelineModal from '../components/timeline/TimelineModal.vue'
+import ProjectLoadProgress from '../components/project/ProjectLoadProgress.vue'
+import ProjectPermissionGate from '../components/project/ProjectPermissionGate.vue'
+import WorkspaceLoadStrip from '../components/project/WorkspaceLoadStrip.vue'
 import Toast from '../components/ui/Toast.vue'
+import { TOUCH_TOAST } from '../components/ui/touch-target'
 import FirstTimeGuide from '../components/ui/FirstTimeGuide.vue'
 import type { Category } from '../constants/category'
 import {
+  CONTENT_PANEL_DEFAULT_WIDTH,
+  LEGACY_CONTENT_PANEL_WIDTH_KEY,
   loadLegacyContentPanelWidth,
   loadWorkspaceState,
+  resolveContentPanelWidth,
   saveWorkspaceState,
 } from '../utils/workspace-state'
+import { resolveProjectEntryOutcome } from '../utils/project-load-progress'
+import type { ProjectEntryOutcome } from '../utils/project-load-progress'
 import type { ChangedFileView, ForeshadowingStatusView, PlanStatusView, RhythmStatusView } from '@novai/core/services/types'
 import { pickDirectoryChildren } from '../utils/file-tree'
-import { panelCloseTarget, resolveWorkspacePanel } from '../utils/workspace-panel'
+import {
+  CONTENT_PANEL_DRAWER_QUERY,
+  panelCloseTarget,
+  resolveWorkspacePanel,
+  shouldDismissContentPanelForCategoryPick,
+} from '../utils/workspace-panel'
 import { useForeshadowingStore } from '../stores/foreshadowing'
 import { useRhythmStore } from '../stores/rhythm'
 import { useTimelineStore } from '../stores/timeline'
@@ -124,18 +140,14 @@ setEditorProbeHandler(editorProbeService)
 setAutosaveInputEnabled(true)
 
 /**
- * 内容面板宽度（R7）：从 localStorage 读取，clamp 到 240~720，无记录时默认 320。
+ * 内容面板宽度（R7）：从 localStorage 读取，clamp 到 240~720，无记录时默认 320
+ *（换算规则见 workspace-state 的 resolveContentPanelWidth）。
  * 持久化到 localStorage（界面偏好），不进 config（项目数据）。
  */
-const CONTENT_PANEL_MIN = 240
-const CONTENT_PANEL_MAX = 720
-const CONTENT_PANEL_DEFAULT = 320
-const CONTENT_PANEL_WIDTH_KEY = 'novai:contentPanelWidth'
+const CONTENT_PANEL_WIDTH_KEY = LEGACY_CONTENT_PANEL_WIDTH_KEY
 
 function loadContentPanelWidth(): number {
-  const raw = Number(localStorage.getItem(CONTENT_PANEL_WIDTH_KEY))
-  if (!Number.isFinite(raw)) return CONTENT_PANEL_DEFAULT
-  return Math.max(CONTENT_PANEL_MIN, Math.min(CONTENT_PANEL_MAX, raw))
+  return resolveContentPanelWidth(localStorage.getItem(CONTENT_PANEL_WIDTH_KEY))
 }
 
 const contentPanelWidth = ref(loadContentPanelWidth())
@@ -197,7 +209,7 @@ async function restoreWorkspaceState() {
     // 面板宽度：项目记录优先，回退旧全局 key（历史 installations 只有全局一份）
     const width = record.contentPanelWidth ?? loadLegacyContentPanelWidth()
     if (width !== null) {
-      contentPanelWidth.value = Math.max(CONTENT_PANEL_MIN, Math.min(CONTENT_PANEL_MAX, width))
+      contentPanelWidth.value = resolveContentPanelWidth(String(width))
     }
   }
 
@@ -274,18 +286,94 @@ const activeOutlineName = computed(() => {
   return node ? node.name.replace(/\.md$/i, '') : null
 })
 
-onMounted(async () => {
-  // 如果没有当前项目，尝试恢复
-  if (!projectStore.currentProject) {
-    await projectStore.loadLastProjectSummary()
-    const restored = await projectStore.openRecentProject(projectId.value)
+// —— 进入流程（项目打开进度与移动端授权修复计划 §7）——
+
+/** 恢复结果分流：项目一致进工作区；未获授权留在小说页显示整页授权卡片；其它失败回首页 */
+const entryOutcome = ref<ProjectEntryOutcome | null>(null)
+
+/** 整页进度：恢复持续超过 300 毫秒才显示；点授权卡片重试后立刻显示 */
+const pageProgressSource = ref(false)
+const pageProgressImmediate = ref(false)
+const pageProgressDelayed = useDelayedFlag(pageProgressSource)
+const showPageProgress = computed(
+  () => pageProgressSource.value && (pageProgressImmediate.value || pageProgressDelayed.value),
+)
+
+/** 顶部细条：从「刚完成一次打开」进入时立即显示，其它情况延迟 300 毫秒 */
+const workspaceInitActive = ref(false)
+const workspaceInitImmediate = ref(false)
+const workspaceInitDelayed = useDelayedFlag(workspaceInitActive)
+const showWorkspaceStrip = computed(
+  () => workspaceInitActive.value && (workspaceInitImmediate.value || workspaceInitDelayed.value),
+)
+
+/** 尝试恢复本项目（最近项目记录），失败再尝试恢复上次项目 */
+async function restoreForEntry() {
+  await projectStore.loadLastProjectSummary()
+  pageProgressSource.value = true
+  try {
+    return await projectStore.openRecentProject(projectId.value)
       || await projectStore.restoreLastOpenedProject()
-    if (!restored || restored.id !== projectId.value) {
-      router.push('/')
+  } finally {
+    pageProgressSource.value = false
+  }
+}
+
+/** 恢复并按结果分流；「进入工作区」由调用方接续初始化 */
+async function enterProject() {
+  const restored = await restoreForEntry()
+  const outcome = resolveProjectEntryOutcome(restored, projectId.value, projectStore.notice)
+  entryOutcome.value = outcome
+  if (outcome === 'home') {
+    router.push('/')
+  }
+}
+
+/** 授权卡片「重新授权并打开」：在点击手势内重新恢复，立刻显示整页进度 */
+async function handleGateAuthorize() {
+  entryOutcome.value = null
+  pageProgressImmediate.value = true
+  try {
+    await enterProject()
+    if (projectStore.currentProject) {
+      await initWorkspace()
+    }
+  } finally {
+    pageProgressImmediate.value = false
+  }
+}
+
+function handleGateBack() {
+  router.push('/')
+}
+
+/** 工作区初始化：顶部细条期间执行，结束（含失败）必定收起 */
+async function initWorkspace() {
+  workspaceInitImmediate.value = projectStore.consumePendingWorkspaceInit()
+  workspaceInitActive.value = true
+  projectStore.setWorkspaceLoading(true)
+  try {
+    await runWorkspaceInit()
+  } finally {
+    workspaceInitActive.value = false
+    workspaceInitImmediate.value = false
+    projectStore.setWorkspaceLoading(false)
+  }
+}
+
+onMounted(async () => {
+  // 如果没有当前项目，尝试恢复：未获授权停在授权卡片，其它失败已回首页
+  if (!projectStore.currentProject) {
+    await enterProject()
+    if (!projectStore.currentProject) {
       return
     }
   }
 
+  await initWorkspace()
+})
+
+async function runWorkspaceInit() {
   // 初始化聊天会话并恢复上次工作区现场（恢复内部含会话首选/回退与文件恢复）
   await restoreWorkspaceState()
 
@@ -381,7 +469,7 @@ onMounted(async () => {
       showGuide.value = true
     }
   }
-})
+}
 
 onUnmounted(() => {
   if (mobileReopenTimer !== null) window.clearTimeout(mobileReopenTimer)
@@ -1293,6 +1381,111 @@ function handleForeshadowingConfirmAbandon() {
 /** 冲突/守护出口（阶段 3，与计划域同构） */
 const foreshadowingConflictHandlers = makeCardConflictHandlers(foreshadowingStore)
 
+/* ---------- 章节目录接线（作者字段控制权计划阶段 2） ---------- */
+
+/** 目录随项目文件树纯派生；真实新建经 core chapter-service 落盘并刷新树 */
+const chapterCatalog = useChapterCatalog()
+
+/** 「章节已创建，卡片引用尚未保存」提示：切卡/保存收口后清除 */
+const chapterCreateNotice = ref<string | null>(null)
+watch(
+  () => [projectId.value, foreshadowingStore.activeCard?.id, rhythmStore.activeCard?.id] as const,
+  () => {
+    chapterCreateNotice.value = null
+  },
+)
+watch(
+  () => [foreshadowingStore.savePhase, rhythmStore.savePhase] as const,
+  ([foreshadowingPhase, rhythmPhase]) => {
+    if (foreshadowingPhase === 'clean' || rhythmPhase === 'clean') {
+      chapterCreateNotice.value = null
+    }
+  },
+)
+
+/** 选择器的真实新建出口：成功后提示「引用尚未保存」，失败信息由选择器自显 */
+async function handlePickerChapterCreate(input: { chapterNumber: number; title: string | null }) {
+  const outcome = await chapterCatalog.createChapter(input)
+  if (outcome.kind === 'created') {
+    chapterCreateNotice.value = `章节已创建（${outcome.entry.ref}），卡片引用尚未保存。`
+  }
+  return outcome
+}
+
+/** 详情高级信息的选择器接线（会话键随项目 + 卡片变化，晚到结果不串卡） */
+const foreshadowingPicker = computed(() => ({
+  catalog: chapterCatalog.catalog.value,
+  catalogReady: chapterCatalog.catalogReady.value,
+  loading: false,
+  loadError: null,
+  suggestedNumber: chapterCatalog.suggestedNumber.value,
+  createHandler: handlePickerChapterCreate,
+  sessionKey: `${projectId.value}:${foreshadowingStore.activeCard?.id ?? 'none'}`,
+  latestChapterNumber: latestChapterNumber.value,
+}))
+
+/** 新建面板的选择器接线（会话键固定 :create，与详情互不串扰） */
+const foreshadowingCreatePicker = computed(() => ({
+  catalog: chapterCatalog.catalog.value,
+  catalogReady: chapterCatalog.catalogReady.value,
+  loading: false,
+  loadError: null,
+  suggestedNumber: chapterCatalog.suggestedNumber.value,
+  createHandler: handlePickerChapterCreate,
+  sessionKey: `${projectId.value}:create`,
+  latestChapterNumber: latestChapterNumber.value,
+}))
+
+/** 节奏详情/新建面板的选择器接线（阶段 3：关联章节同走目录选择器） */
+const rhythmPicker = computed(() => ({
+  catalog: chapterCatalog.catalog.value,
+  catalogReady: chapterCatalog.catalogReady.value,
+  loading: false,
+  loadError: null,
+  suggestedNumber: chapterCatalog.suggestedNumber.value,
+  createHandler: handlePickerChapterCreate,
+  sessionKey: `${projectId.value}:rhythm:${rhythmStore.activeCard?.id ?? 'none'}`,
+  latestChapterNumber: latestChapterNumber.value,
+}))
+
+const rhythmCreatePicker = computed(() => ({
+  catalog: chapterCatalog.catalog.value,
+  catalogReady: chapterCatalog.catalogReady.value,
+  loading: false,
+  loadError: null,
+  suggestedNumber: chapterCatalog.suggestedNumber.value,
+  createHandler: handlePickerChapterCreate,
+  sessionKey: `${projectId.value}:rhythm:create`,
+  latestChapterNumber: latestChapterNumber.value,
+}))
+
+/* ---------- 放弃原因修订（阶段 2：明确操作，应用时立即保存） ---------- */
+
+function handleForeshadowingStartReasonRevision() {
+  foreshadowingStore.startReasonRevision(projectId.value)
+}
+
+function handleForeshadowingUpdateReasonRevision(reason: string) {
+  foreshadowingStore.updateReasonRevision(projectId.value, reason)
+}
+
+function handleForeshadowingCancelReasonRevision() {
+  foreshadowingStore.cancelReasonRevision(projectId.value)
+}
+
+function handleForeshadowingConfirmReasonRevision() {
+  void foreshadowingStore.confirmReasonRevision(projectId.value)
+}
+
+/** 回收窗口三出口（阶段 2 §八.1）：成功才改变有效结果 */
+function handleAdoptStructuredWindow() {
+  void foreshadowingStore.adoptWindowResolution(projectId.value, 'structured')
+}
+
+function handleAdoptLegacyWindow() {
+  void foreshadowingStore.adoptWindowResolution(projectId.value, 'legacy')
+}
+
 // 自动保存重命名伏笔文件（伏笔名改动触发）后刷新文件树：同卡前后路径变化才触发
 watch(
   () => foreshadowingStore.lastSavedCard,
@@ -1438,7 +1631,7 @@ async function handleRhythmSubmitCreate() {
   }
 }
 
-/** 看板列内重排（跨列拖拽在 constants/rhythm.ts 落点放行处已被忽略） */
+/** 看板列内重排（即时生效，不改判定） */
 async function handleRhythmMove(id: string, status: RhythmStatusView, afterId: string | null, beforeId?: string | null) {
   if (!projectStore.currentProject) {
     return
@@ -1449,6 +1642,14 @@ async function handleRhythmMove(id: string, status: RhythmStatusView, afterId: s
   if (!ok) {
     toast.error(rhythmStore.actionError || '移动节奏卡失败')
   }
+}
+
+/** 跨列拖拽松手（阶段 5 §六）：打开详情进作者校正操作态，应用前看板不动 */
+async function handleRhythmCrossMove(id: string, status: RhythmStatusView, afterId: string | null, beforeId?: string | null) {
+  if (!projectStore.currentProject) {
+    return
+  }
+  await rhythmStore.crossMoveCard(projectId.value, id, status, afterId, beforeId)
 }
 
 /** 状态条「重试」（阶段 2 无保存心智）：手动重开当前节奏卡的失败保存 */
@@ -1516,6 +1717,20 @@ function selectCategory(category: Category) {
   }, 220)
 }
 
+/**
+ * 工具栏选分类。内容面板正以抽屉形式盖在页面上时（窄于 xl）先让它收起——抽屉的层级比分类
+ * 抽屉高、范围又把它盖住，不让开的话分类抽屉开在它底下，看上去就是点了没反应
+ * （规则见 workspace-panel 的 shouldDismissContentPanelForCategoryPick）。走面板自己的关闭入口：
+ * 只收起可见性，待写内容照常收口。并排模式（桌面）下面板不挡分类，照旧不动
+ */
+function handleSelectCategoryFromToolbar(category: Category) {
+  const isDrawerLayout = window.matchMedia(CONTENT_PANEL_DRAWER_QUERY).matches
+  if (shouldDismissContentPanelForCategoryPick(workspacePanel.value, isDrawerLayout)) {
+    handleCloseContentPanel()
+  }
+  selectCategory(category)
+}
+
 function toggleSidebar() {
   isCategoryOpen.value = !isCategoryOpen.value
 }
@@ -1540,7 +1755,13 @@ function handleGoToSettings() {
 </script>
 
 <template>
-  <div class="flex h-screen flex-col bg-white">
+  <!-- h-dvh 而非 h-screen：手机浏览器地址栏占掉一段屏幕，按静态视口算的是地址栏收起时的大视口，
+       会让底部输入区等被挡住；动态视口高度跟随真实可见高度（内核门槛 ≥111，dvh 必然支持）。
+       touch-manipulation 去掉双击缩放的点击延迟（移动端 UI 适配计划 §6.3） -->
+  <div class="flex h-dvh touch-manipulation flex-col bg-white">
+    <!-- 工作区载入细条：占据文档流的最顶部整行（项目打开进度与移动端授权修复计划 §5） -->
+    <WorkspaceLoadStrip v-if="showWorkspaceStrip" />
+
     <div class="flex min-h-0 flex-1">
       <!-- 移动端分类面板遮罩：全屏铺满（与右侧内容面板遮罩一致）。工具栏 z-[46]
            高于遮罩 z-40，侧栏始终可见可点——展开态点其他分类触发「关旧开新」，
@@ -1553,10 +1774,10 @@ function handleGoToSettings() {
         />
       </Transition>
 
-      <!-- Activity Bar（最左竖条） -->
+      <!-- Activity Bar（最左竖条）。选分类走 handleSelectCategoryFromToolbar：内容面板抽屉盖着时先让它收起 -->
       <ActivityBar
         :active-category="activeCategory"
-        @select="selectCategory"
+        @select="handleSelectCategoryFromToolbar"
         @open-settings="handleOpenSettings"
         @back-to-home="handleBackToHome"
         @proofread="handleNotImplemented('校对')"
@@ -1668,6 +1889,7 @@ function handleGoToSettings() {
         @open-create="handleOpenRhythmCreate"
         @open-card="handleOpenRhythmCard"
         @move-card="handleRhythmMove"
+        @cross-move="handleRhythmCrossMove"
         @retry-load="handleRhythmRefresh"
         @toggle-sidebar="toggleSidebar"
         @toggle-content-panel="handleToggleRhythmPanel"
@@ -1704,7 +1926,7 @@ function handleGoToSettings() {
         :width="contentPanelWidth"
         @close="handleCloseContentPanel"
         @resize="contentPanelWidth = $event"
-        @reset-width="contentPanelWidth = CONTENT_PANEL_DEFAULT"
+        @reset-width="contentPanelWidth = CONTENT_PANEL_DEFAULT_WIDTH"
       >
         <!-- 普通文件：v-show 保挂载——编辑会话与草稿状态跨分类切换不得丢失（D12 §2.6-4）；
              kind 互斥由 workspacePanel 规则保证，计划两侧各自 v-if -->
@@ -1779,6 +2001,22 @@ function handleGoToSettings() {
           :draft-reader-view="foreshadowingStore.draftReaderView"
           :draft-author-truth="foreshadowingStore.draftAuthorTruth"
           :draft-status="foreshadowingStore.draftStatus"
+          :draft-planted-at="foreshadowingStore.draftPlantedAt"
+          :draft-payoff-start="foreshadowingStore.draftPayoffStart"
+          :draft-payoff-end="foreshadowingStore.draftPayoffEnd"
+          :draft-related-characters-text="foreshadowingStore.draftRelatedCharactersText"
+          :draft-related-entities-text="foreshadowingStore.draftRelatedEntitiesText"
+          :draft-related-chapters="foreshadowingStore.draftRelatedChapters"
+          :draft-is-red-herring="foreshadowingStore.draftIsRedHerring"
+          :draft-resolved-at="foreshadowingStore.draftResolvedAt"
+          :picker="foreshadowingPicker"
+          :chapter-create-notice="chapterCreateNotice"
+          :window-mismatch="foreshadowingStore.windowMismatch"
+          :window-mismatch-views="foreshadowingStore.windowMismatchViews"
+          :can-adopt-window="foreshadowingStore.savePhase === 'clean'"
+          :reason-revision="foreshadowingStore.reasonRevisionIntent"
+          :can-confirm-reason-revision="foreshadowingStore.canConfirmReasonRevision"
+          :is-confirming-reason-revision="foreshadowingStore.isConfirmingReasonRevision"
           :detail-mode="foreshadowingStore.detailMode"
           :save-phase="foreshadowingStore.savePhase"
           :conflict="foreshadowingStore.conflictView"
@@ -1795,6 +2033,21 @@ function handleGoToSettings() {
           @update-draft-reader-view="foreshadowingStore.updateDraftReaderView"
           @update-draft-author-truth="foreshadowingStore.updateDraftAuthorTruth"
           @update-draft-status="foreshadowingStore.updateDraftStatus"
+          @update-draft-planted-at="foreshadowingStore.updateDraftPlantedAt"
+          @update-draft-payoff-start="foreshadowingStore.updateDraftPayoffStart"
+          @update-draft-payoff-end="foreshadowingStore.updateDraftPayoffEnd"
+          @update-draft-related-characters-text="foreshadowingStore.updateDraftRelatedCharactersText"
+          @update-draft-related-entities-text="foreshadowingStore.updateDraftRelatedEntitiesText"
+          @update-draft-related-chapters="foreshadowingStore.updateDraftRelatedChapters"
+          @update-draft-is-red-herring="foreshadowingStore.updateDraftIsRedHerring"
+          @update-draft-resolved-at="foreshadowingStore.updateDraftResolvedAt"
+          @retry-chapter-load="() => chapterCatalog.retryLoad()"
+          @adopt-structured-window="handleAdoptStructuredWindow"
+          @adopt-legacy-window="handleAdoptLegacyWindow"
+          @start-reason-revision="handleForeshadowingStartReasonRevision"
+          @update-reason-revision="handleForeshadowingUpdateReasonRevision"
+          @cancel-reason-revision="handleForeshadowingCancelReasonRevision"
+          @confirm-reason-revision="handleForeshadowingConfirmReasonRevision"
           @start-abandon="handleForeshadowingStartAbandon"
           @update-abandon-reason="(reason: string) => foreshadowingStore.updateAbandonReason(projectId, reason)"
           @cancel-abandon="() => foreshadowingStore.cancelAbandon(projectId)"
@@ -1818,6 +2071,8 @@ function handleGoToSettings() {
           :new-planted-at="foreshadowingStore.newCardPlantedAt"
           :new-payoff-start="foreshadowingStore.newCardPayoffStart"
           :new-payoff-end="foreshadowingStore.newCardPayoffEnd"
+          :picker="foreshadowingCreatePicker"
+          :latest-chapter-number="latestChapterNumber"
           :can-submit="foreshadowingStore.hasRequiredCreateInput"
           :is-creating="foreshadowingStore.isCreating"
           :action-error="foreshadowingStore.actionError"
@@ -1831,6 +2086,7 @@ function handleGoToSettings() {
           v-if="workspacePanel.kind === 'rhythm-detail' && rhythmStore.activeCard"
           :active-card="rhythmStore.activeCard"
           :draft-name="rhythmStore.draftName"
+          :draft-chapter-ref="rhythmStore.draftChapterRef"
           :draft-planned-conflict="rhythmStore.draftPlannedConflict"
           :draft-planned-mood="rhythmStore.draftPlannedMood"
           :draft-planned-hook="rhythmStore.draftPlannedHook"
@@ -1838,6 +2094,15 @@ function handleGoToSettings() {
           :draft-planned-characters="rhythmStore.draftPlannedCharacters"
           :draft-planned-note="rhythmStore.draftPlannedNote"
           :draft-intent-body="rhythmStore.draftIntentBody"
+          :draft-actual-conflict="rhythmStore.draftActualConflict"
+          :draft-actual-mood="rhythmStore.draftActualMood"
+          :draft-actual-hook="rhythmStore.draftActualHook"
+          :draft-actual-payoff="rhythmStore.draftActualPayoff"
+          :draft-actual-note="rhythmStore.draftActualNote"
+          :draft-link-body="rhythmStore.draftLinkBody"
+          :draft-author-note-body="rhythmStore.draftAuthorNoteBody"
+          :picker="rhythmPicker"
+          :chapter-create-notice="chapterCreateNotice"
           :detail-mode="rhythmStore.detailMode"
           :save-phase="rhythmStore.savePhase"
           :conflict="rhythmStore.conflictView"
@@ -1846,10 +2111,22 @@ function handleGoToSettings() {
           :conflict-copy-busy="rhythmStore.conflictCopyBusy"
           :conflict-copy-error="rhythmStore.conflictCopyError"
           :action-error="rhythmStore.actionError"
+          :judgment-source="rhythmStore.judgmentSource"
+          :threshold-pending="rhythmStore.thresholdPending"
+          :historical-author-note="rhythmStore.historicalAuthorNote"
+          :comparison-edit-warning="rhythmStore.comparisonEditWarning"
+          :restore-auto-preview="rhythmStore.restoreAutoPreview"
+          :author-correction="rhythmStore.authorCorrectionIntent"
+          :correction-placement="rhythmStore.correctionPlacementLabel"
+          :restore-auto-pending="rhythmStore.isRestoreAutoPending"
+          :can-confirm-author-correction="rhythmStore.canConfirmAuthorCorrection"
+          :can-confirm-restore-auto="rhythmStore.canConfirmRestoreAuto"
+          :is-confirming-judgment="rhythmStore.isConfirmingJudgment"
           @close="handleCloseContentPanel"
           @update-draft="rhythmStore.updateDraft"
           @set-detail-mode="rhythmStore.setDetailMode"
           @retry-save="handleRhythmRetrySave"
+          @retry-chapter-load="() => chapterCatalog.retryLoad()"
           @expand-conflict="rhythmConflictHandlers.expandConflict"
           @collapse-conflict="rhythmConflictHandlers.collapseConflict"
           @adopt-disk="rhythmConflictHandlers.adoptDisk"
@@ -1857,7 +2134,14 @@ function handleGoToSettings() {
           @save-copy="rhythmConflictHandlers.saveCopy"
           @restore-as-copy="rhythmConflictHandlers.restoreAsCopy"
           @discard-guard="rhythmConflictHandlers.discardGuard"
-          />
+          @start-author-correction="rhythmStore.startAuthorCorrection(projectId)"
+          @update-author-correction="rhythmStore.updateAuthorCorrection(projectId, $event)"
+          @cancel-author-correction="rhythmStore.cancelAuthorCorrection(projectId)"
+          @confirm-author-correction="rhythmStore.confirmAuthorCorrection(projectId)"
+          @start-restore-auto="rhythmStore.startRestoreAuto(projectId)"
+          @cancel-restore-auto="rhythmStore.cancelRestoreAuto(projectId)"
+          @confirm-restore-auto="rhythmStore.confirmRestoreAuto(projectId)"
+        />
         <!-- 规划节奏卡 -->
         <RhythmCreatePanel
           v-if="workspacePanel.kind === 'rhythm-create'"
@@ -1869,12 +2153,14 @@ function handleGoToSettings() {
           :new-planned-payoff="rhythmStore.newCardPlannedPayoff"
           :new-planned-characters="rhythmStore.newCardPlannedCharacters"
           :new-intent-body="rhythmStore.newCardIntentBody"
+          :picker="rhythmCreatePicker"
           :can-submit="rhythmStore.hasRequiredCreateInput"
           :is-creating="rhythmStore.isCreating"
           :action-error="rhythmStore.actionError"
           @close="handleCloseContentPanel"
           @update-create-draft="rhythmStore.updateCreateDraft"
           @submit-create="handleRhythmSubmitCreate"
+          @retry-chapter-load="() => chapterCatalog.retryLoad()"
           @cancel="rhythmStore.closeCreate(false)"
         />
       </ContentPanel>
@@ -1917,9 +2203,22 @@ function handleGoToSettings() {
       @close="isTimelineOpen = false"
     />
 
+    <!-- 进入小说页时的恢复进度与授权卡片：铺满屏幕的覆盖层，叠在工作区之上 -->
+    <ProjectLoadProgress
+      v-if="showPageProgress && projectStore.loadProgress"
+      variant="page"
+      :progress="projectStore.loadProgress"
+    />
+    <ProjectPermissionGate
+      v-if="entryOutcome === 'permission'"
+      :project-name="projectStore.notice?.projectName"
+      @authorize="handleGateAuthorize"
+      @back="handleGateBack"
+    />
+
     <!-- Toast 提示：容器统一定位，多条并存纵向堆叠不遮挡（交互优化计划 §3） -->
     <div class="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
-      <div v-for="t in toast.toasts.value" :key="t.id" class="pointer-events-auto">
+      <div v-for="t in toast.toasts.value" :key="t.id" :class="['pointer-events-auto', TOUCH_TOAST]">
         <Toast
           :message="t.message"
           :type="t.type"

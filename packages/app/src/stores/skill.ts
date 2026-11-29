@@ -109,15 +109,11 @@ export const useSkillStore = defineStore('skill', () => {
 
   /**
    * 导入选中候选（§3.1 importSkills 的 store 接线）：复制 → 刷文件树与技能
-   * 列表，返回逐个成功/跳过结果（对话框结果态展示）。扫描（scanImportSource，
-   * 只读）由组件直调服务。
+   * 列表，返回逐个成功/跳过结果（对话框结果态展示）。准备（选目录 + 扫描）由
+   * 组件直调服务；这里拿到的 `sourceId` 是引擎给的来源编号，目录不经过界面。
    */
-  async function importSkillsFrom(
-    projectId: string,
-    sourceHandle: FileSystemDirectoryHandle,
-    folderNames: string[],
-  ) {
-    const outcome = await importSkills(projectId, sourceHandle, folderNames)
+  async function importSkillsFrom(projectId: string, sourceId: string, folderNames: string[]) {
+    const outcome = await importSkills(projectId, sourceId, folderNames)
     await flushAfterWrite(projectId)
     return outcome
   }

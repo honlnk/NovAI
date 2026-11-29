@@ -9,6 +9,9 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
  *   空间不足时自动翻转；交叉轴超出视口时自动 clamp
  * - 箭头始终指向 trigger 中心，随翻转/避让一起移动
  * - hoverable + hideDelay 允许鼠标移入气泡内部（适合气泡内含可交互内容）
+ * - 触屏长按（移动端 UI 适配计划 §4.2）：手指按住满 400ms 显示，松手后保留 1 秒再消失；
+ *   没按满就松手是普通点按，不显示；手指挪动（滚动）长按作废。长按出提示后松手不触发
+ *   包裹按钮的动作。鼠标悬停与键盘聚焦的行为不变——点按带来的兼容悬停、聚焦事件不算数
  * - 滚动 / resize 期间实时跟随；卸载时清理所有定时器与监听
  * - 带 a11y：role="tooltip" 与 aria-describedby 联动
  *
@@ -31,6 +34,11 @@ const props = withDefaults(
     multiline?: boolean
     /** 禁用 tooltip（不显示，但仍渲染 slot） */
     disabled?: boolean
+    /**
+     * 追加到触发内容外壳上的类。外壳包住插槽内容，外面传不进 class；
+     * 触发内容要在外层弹性布局里收缩截断时，这里传 min-w-0
+     */
+    triggerClass?: string
   }>(),
   {
     preferredPlacement: 'bottom',
@@ -39,6 +47,7 @@ const props = withDefaults(
     hoverable: false,
     multiline: false,
     disabled: false,
+    triggerClass: '',
   },
 )
 
@@ -49,6 +58,23 @@ const isVisible = ref(false)
 let delayTimer: ReturnType<typeof setTimeout> | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let isHovered = false
+
+/** 触屏长按：按住多久算长按、松手后提示保留多久（ms） */
+const TOUCH_HOLD_MS = 400
+const TOUCH_KEEP_MS = 1000
+/** 手指挪动超过这个距离（px）按滚动处理，长按作废 */
+const TOUCH_SLOP_PX = 8
+
+let holdTimer: ReturnType<typeof setTimeout> | null = null
+let keepTimer: ReturnType<typeof setTimeout> | null = null
+/** 手指是否按在触发内容上 */
+let touchHeld = false
+/** 这次触摸是否已经长按出提示 */
+let touchShown = false
+let touchStartX = 0
+let touchStartY = 0
+/** 最近一次触摸结束的时刻：其后保留时长内的悬停、聚焦都是点按带来的兼容事件 */
+let touchEndedAt = Number.NEGATIVE_INFINITY
 
 /** 翻转后的实际落点方向 */
 const side = ref<'top' | 'bottom' | 'left' | 'right'>('bottom')
@@ -99,6 +125,111 @@ function clearTimers() {
     clearTimeout(hideTimer)
     hideTimer = null
   }
+  clearHoldTimer()
+  clearKeepTimer()
+}
+
+function clearHoldTimer() {
+  if (holdTimer) {
+    clearTimeout(holdTimer)
+    holdTimer = null
+  }
+}
+
+function clearKeepTimer() {
+  if (keepTimer) {
+    clearTimeout(keepTimer)
+    keepTimer = null
+  }
+}
+
+/** 点按之后一小段时间内的悬停、聚焦是触摸兼容出来的鼠标事件，不当真 */
+function isTouchEcho() {
+  return performance.now() - touchEndedAt < TOUCH_KEEP_MS
+}
+
+function handleMouseEnter() {
+  if (isTouchEcho()) return
+  showTooltip()
+}
+
+function handleFocusIn() {
+  if (isTouchEcho()) return
+  showTooltip()
+}
+
+function handleTouchStart(event: TouchEvent) {
+  const touch = event.touches[0]
+  if (!touch) return
+  // 再按一次：上一条长按提示收起，重新计长按
+  clearKeepTimer()
+  touchShown = false
+  if (isVisible.value && !isHovered) isVisible.value = false
+  clearHoldTimer()
+  touchHeld = event.touches.length === 1
+  touchStartX = touch.clientX
+  touchStartY = touch.clientY
+  if (!touchHeld) return
+  holdTimer = setTimeout(() => {
+    holdTimer = null
+    if (!props.disabled && props.text) {
+      touchShown = true
+      updatePosition()
+    }
+  }, TOUCH_HOLD_MS)
+}
+
+function handleTouchMove(event: TouchEvent) {
+  if (!touchHeld) return
+  const touch = event.touches[0]
+  if (!touch) return
+  if (
+    Math.abs(touch.clientX - touchStartX) > TOUCH_SLOP_PX ||
+    Math.abs(touch.clientY - touchStartY) > TOUCH_SLOP_PX
+  ) {
+    touchHeld = false
+    clearHoldTimer()
+    // 提示已经长按出来了：挪走等同松手。随后的松手事件不再处理，这里不排收起的话提示会一直挂着
+    if (touchShown) keepTooltipThenHide()
+  }
+}
+
+/** 长按出过提示后手指离开（松手，或出提示后挪走）：提示保留一小段时间再收起 */
+function keepTooltipThenHide() {
+  clearKeepTimer()
+  keepTimer = setTimeout(() => {
+    keepTimer = null
+    touchShown = false
+    isVisible.value = false
+  }, TOUCH_KEEP_MS)
+}
+
+function handleTouchEnd() {
+  touchEndedAt = performance.now()
+  if (!touchHeld) return
+  touchHeld = false
+  clearHoldTimer()
+  if (!touchShown) return
+  keepTooltipThenHide()
+}
+
+function handleTouchCancel() {
+  touchHeld = false
+  clearHoldTimer()
+  clearKeepTimer()
+  touchShown = false
+  if (isVisible.value && !isHovered) isVisible.value = false
+}
+
+function handleContextMenu(event: MouseEvent) {
+  // 长按是为了看提示：不弹系统的长按菜单（链接地址、文本选择）
+  if (touchHeld) event.preventDefault()
+}
+
+function handleTriggerClick(event: MouseEvent) {
+  if (!touchShown) return
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 async function updatePosition() {
@@ -185,6 +316,8 @@ function showTooltip() {
 
 function hideTooltip() {
   isHovered = false
+  clearKeepTimer()
+  touchShown = false
   if (delayTimer) {
     clearTimeout(delayTimer)
     delayTimer = null
@@ -230,14 +363,23 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- 触屏：按住满 400ms 显示提示。触屏下不选中触发内容里的文字（长按选字会盖掉提示）、
+       不弹系统的长按菜单 -->
   <span
     ref="triggerRef"
-    class="inline-flex max-w-full"
+    class="inline-flex max-w-full pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+    :class="triggerClass"
     :aria-describedby="isVisible && text ? tooltipId : undefined"
-    @focusin="showTooltip"
+    @focusin="handleFocusIn"
     @focusout="hideTooltip"
-    @mouseenter="showTooltip"
+    @mouseenter="handleMouseEnter"
     @mouseleave="hideTooltip"
+    @touchstart.passive="handleTouchStart"
+    @touchmove.passive="handleTouchMove"
+    @touchend.passive="handleTouchEnd"
+    @touchcancel.passive="handleTouchCancel"
+    @contextmenu="handleContextMenu"
+    @click.capture="handleTriggerClick"
   >
     <slot />
   </span>
@@ -255,7 +397,7 @@ onUnmounted(() => {
         :id="tooltipId"
         ref="tooltipRef"
         role="tooltip"
-        class="fixed z-50 max-w-[calc(100vw-16px)] rounded-lg bg-gray-800 px-3 py-1.5 text-[11px] leading-snug text-white shadow-lg"
+        class="fixed z-50 max-w-[calc(100vw-16px)] rounded-lg bg-gray-800 px-3 py-1.5 text-xs leading-snug text-white shadow-lg"
         :class="[
           hoverable ? 'pointer-events-auto' : 'pointer-events-none',
           multiline

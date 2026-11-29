@@ -8,7 +8,7 @@ import type { PermissionPreset, ProjectSnapshot } from '../../types/project'
 
 function makeProject(preset?: PermissionPreset | string): ProjectSnapshot {
   return {
-    handle: {},
+    fs: {},
     config: {
       settings: preset === undefined
         ? {} // 旧配置无 permissionPreset 字段：应回退默认档

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   createForeshadowingTool,
@@ -12,97 +13,19 @@ import {
 } from './foreshadowing-tools'
 import { scanForeshadowingCards } from '../foreshadowing/catalog'
 import type { ToolRuntime } from './types'
-import { writeProjectTextFile } from '../fs/project-fs'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
+/* ---------- 磁盘（存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-let root: MemoryDirectoryHandle
+/** 当前用例的磁盘：beforeEach 每次重建，用例里要直接读写盘就经它。 */
+let fs: Directory
 
 function runtime(): ToolRuntime {
-  return { project: { handle: root } as never }
+  return { project: { fs } as never }
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('project')
+  fs = createMemoryDirectory({ name: 'project' })
 })
 
 async function createSample() {
@@ -213,7 +136,7 @@ describe('UpdateForeshadowing', () => {
 
     expect(output.status).toBe('hinted')
 
-    const scan = await scanForeshadowingCards({ handle: root })
+    const scan = await scanForeshadowingCards({ fs })
     expect(scan.cards[0]!.relatedChapters).toEqual(['第一卷/第028章'])
   })
 
@@ -226,9 +149,8 @@ describe('UpdateForeshadowing', () => {
   it('带旧 hash 且文件被外部改过时执行失败', async () => {
     const created = await createSample()
     const read = await readForeshadowingTool.run(readForeshadowingTool.validateInput({ id: created.id }), runtime())
-    const raw = (await import('../fs/project-fs')).readProjectTextFile
-    const content = await raw(root, created.sourcePath)
-    await writeProjectTextFile(root, created.sourcePath, `${content}\n<!-- 外部 -->`)
+    const content = await fs.readText(created.sourcePath)
+    await fs.writeText(created.sourcePath, `${content}\n<!-- 外部 -->`)
 
     const validated = updateForeshadowingTool.validateInput({
       id: created.id,
@@ -252,7 +174,7 @@ describe('DeleteForeshadowing', () => {
 
     expect(output.trashPath.startsWith('.novel/trash/')).toBe(true)
     expect(deleteForeshadowingTool.extractFileChange(output)).toMatchObject({ type: 'deleted', path: created.sourcePath })
-    const scan = await scanForeshadowingCards({ handle: root })
+    const scan = await scanForeshadowingCards({ fs })
     expect(scan.cards).toHaveLength(0)
   })
 })
@@ -276,7 +198,7 @@ describe('ForeshadowingCheck / ForeshadowingSync（写前/写后高层工具）'
   function runtimeWithChapters(): ToolRuntime {
     return {
       project: {
-        handle: root,
+        fs,
         tree: [
           {
             kind: 'directory',
@@ -341,7 +263,7 @@ describe('ForeshadowingCheck / ForeshadowingSync（写前/写后高层工具）'
   it('Sync：本章关联含真相与 contentHash，该收未收单列，当量标准与章节路径齐备', async () => {
     await createSample() // F-001 埋于第 12 章
     await createDueSample() // F-002 窗口覆盖第 12 章、未收
-    await writeProjectTextFile(root, 'chapters/第一卷/第012章-旧书店.txt', '第012章 旧书店\n\n正文……')
+    await fs.writeText('chapters/第一卷/第012章-旧书店.txt', '第012章 旧书店\n\n正文……')
 
     const output = await foreshadowingSyncTool.run(
       foreshadowingSyncTool.validateInput({ chapter: 12 }),

@@ -1,4 +1,4 @@
-import { getProjectTextFile } from '../../fs/project-fs'
+import type { TextFile } from '../../fs/storage'
 import { hashContent } from '../../util/hash'
 import { normalizeProjectPath } from '../path'
 import type { ReadFileState, ToolRuntime } from '../types'
@@ -26,7 +26,7 @@ export function readReadFileState(value: unknown, label: string): ReadFileState 
   }
 }
 
-export function createReadFileState(path: string, content: string, file: File): ReadFileState {
+export function createReadFileState(path: string, content: string, file: TextFile): ReadFileState {
   return {
     path,
     contentHash: hashContent(content),
@@ -39,8 +39,8 @@ export function createReadFileState(path: string, content: string, file: File): 
 /**
  * EditFile 写入成功后刷新读取状态（D2）：条目更新为刚写入的新内容（新 hash、新 mtime、
  * 新 size），标记 sourceTool: 'Edit'——模型连续编辑同一文件时不再需要重新 ReadFile。
- * 需要重新取一次文件句柄拿写入后的真实 mtime/size（内容本身已知，不必重读文本）。
- * 返回刷新后的状态供调用方复用（改动账本记 afterVersion 免二次取句柄）；
+ * 需要重新读一次拿写入后的真实 mtime/size（内容本身已知，重读出来的文本不用）。
+ * 返回刷新后的状态供调用方复用（改动账本记 afterVersion 免二次读取）；
  * 无读取状态注册表时仍计算并返回，只是不落表。
  */
 export async function updateReadFileStateAfterWrite(
@@ -48,7 +48,7 @@ export async function updateReadFileStateAfterWrite(
   path: string,
   nextContent: string,
 ): Promise<ReadFileState> {
-  const file = await getProjectTextFile(runtime.project.handle, path)
+  const file = await runtime.project.fs.readTextWithStat(path)
   const state: ReadFileState = {
     path,
     contentHash: hashContent(nextContent),

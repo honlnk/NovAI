@@ -9,6 +9,7 @@ import { hashContent } from '@novai/core'
 import { useProjectStore } from '../../stores/project'
 import PanelHeader from './PanelHeader.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 import {
   buildPendingReplaceSegments,
   type TextHighlightSegment,
@@ -491,13 +492,19 @@ const staleExplain = computed(() => {
   <div v-if="candidate" class="flex min-h-0 flex-1 flex-col">
     <PanelHeader @close="emit('close')">
       <template #leading>
-        <h2 class="truncate text-sm font-semibold text-gray-800">
-          {{ isCreate ? '新建文件确认' : '编辑确认' }}
-        </h2>
-        <span class="shrink-0 text-xs text-gray-500">{{ fileName }}</span>
-        <span
-          class="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-700"
-        >待审阅 {{ totalCount }} 项</span>
+        <!-- 文件名允许收缩、换行：不收缩时长文件名会把「待审阅」徽标和关闭按钮推出屏幕（移动端 UI 适配
+             计划阶段 2 的 360 宽体检发现）。窄屏下文件名与徽标另起一行；宽屏放得下时仍与标题同行 -->
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="truncate text-sm font-semibold text-gray-800">
+            {{ isCreate ? '新建文件确认' : '编辑确认' }}
+          </h2>
+          <div class="flex min-w-0 items-center gap-2 max-sm:basis-full">
+            <span class="min-w-0 break-all text-xs text-gray-500">{{ fileName }}</span>
+            <span
+              class="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700"
+            >待审阅 {{ totalCount }} 项</span>
+          </div>
+        </div>
       </template>
     </PanelHeader>
 
@@ -508,9 +515,9 @@ const staleExplain = computed(() => {
       <span>{{ props.confirmation.summary }}</span>
       <span
         v-if="props.confirmation.agentLabel"
-        class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-[10px] text-gray-500"
+        class="ml-1 rounded bg-gray-100 px-1 py-0.5 text-xs text-gray-500"
       >{{ props.confirmation.agentLabel }}</span>
-      <span class="ml-1 font-mono text-[10px] text-gray-400">{{ candidate.path }}</span>
+      <span class="ml-1 font-mono text-xs text-gray-400">{{ candidate.path }}</span>
       <span v-if="replaceCount > 1" class="ml-1 text-amber-600">（共 {{ replaceCount }} 处替换）</span>
     </div>
 
@@ -541,6 +548,7 @@ const staleExplain = computed(() => {
         <button
           type="button"
           class="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+          :class="TOUCH_MIN_HEIGHT"
           :disabled="draftActionBusy"
           @click="handleSaveDraft"
         >
@@ -550,6 +558,7 @@ const staleExplain = computed(() => {
           v-if="!copyRenameOpen"
           type="button"
           class="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+          :class="TOUCH_MIN_HEIGHT"
           @click="openCopyRename"
         >
           另存副本后放弃当前内容
@@ -564,7 +573,7 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-white transition-colors disabled:opacity-40"
-            :class="copySaveConfirmed ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500'"
+            :class="[copySaveConfirmed ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500', TOUCH_MIN_HEIGHT]"
             :disabled="draftActionBusy || !copyTarget.trim()"
             @click="handleKeepCopyDraft"
           >
@@ -573,6 +582,7 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="shrink-0 rounded-md px-1.5 py-1 text-xs text-amber-700 hover:underline"
+            :class="TOUCH_MIN_HEIGHT"
             @click="copyRenameOpen = false; draftActionError = ''"
           >
             取消
@@ -595,14 +605,17 @@ const staleExplain = computed(() => {
       <button
         type="button"
         class="shrink-0 rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-100"
+        :class="[TOUCH_MIN_HEIGHT, 'pointer-coarse:self-center']"
         @click="loadDisk"
       >重新校验</button>
     </div>
 
-    <!-- 文件不存在（与读取失败分开）：沿用版本失配出口 -->
+    <!-- 文件不存在（与读取失败分开）：沿用版本失配出口。
+         窄屏下出口按钮另起一行：两个按钮与说明同行时，说明被挤成每行三四个字的竖条（移动端 UI 适配
+         计划阶段 2 的 360 宽体检发现） -->
     <div
       v-if="draftBranch === 'missing'"
-      class="flex shrink-0 items-start gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800"
+      class="flex shrink-0 flex-wrap items-start gap-1.5 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800"
       role="alert"
     >
       <AppIcon name="triangle-alert" :size="14" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
@@ -611,16 +624,18 @@ const staleExplain = computed(() => {
         <p v-if="isCreate">可拒绝此请求，或等待目标路径释放后重新校验；新建操作不会覆盖已有文件。</p>
         <p v-else>可拒绝此请求，或仍要同意（以真实工具结果为准，工具会自行报错或按实际情况执行）。</p>
       </div>
-      <div class="flex shrink-0 gap-2">
+      <div class="flex shrink-0 gap-2 max-sm:basis-full max-sm:pl-5">
         <button
           type="button"
           class="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+          :class="TOUCH_MIN_HEIGHT"
           @click="loadDisk"
         >重新校验</button>
         <button
           v-if="!isCreate"
           type="button"
           class="rounded px-2 py-0.5 font-medium text-amber-800 underline-offset-2 hover:underline"
+          :class="TOUCH_MIN_HEIGHT"
           @click="handleConfirm"
         >仍要同意（以工具结果为准）</button>
       </div>
@@ -640,11 +655,13 @@ const staleExplain = computed(() => {
           <button
             type="button"
             class="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+            :class="TOUCH_MIN_HEIGHT"
             @click="loadDisk"
           >重新校验</button>
           <button
             type="button"
             class="rounded px-2 py-0.5 font-medium text-amber-800 underline-offset-2 hover:underline"
+            :class="TOUCH_MIN_HEIGHT"
             @click="handleConfirm"
           >仍要同意（以工具结果为准）</button>
         </div>
@@ -660,7 +677,7 @@ const staleExplain = computed(() => {
       <template v-else-if="draftConflictRows && (draftBranch === 'draft-clean' || draftBranch === 'draft-diverged')">
         <div class="grid grid-cols-2 gap-2 overflow-hidden" :style="{ maxHeight: '100%' }">
           <div class="flex flex-col rounded border border-gray-200 bg-white">
-            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600">人工草稿（未保存）</p>
+            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-600">人工草稿（未保存）</p>
             <div class="overflow-y-auto p-2">
               <div
                 v-for="(row, index) in draftConflictRows"
@@ -671,7 +688,7 @@ const staleExplain = computed(() => {
             </div>
           </div>
           <div class="flex flex-col rounded border border-gray-200 bg-white">
-            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600">AI 写入后的结果（未写盘）</p>
+            <p class="border-b border-gray-100 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-600">AI 写入后的结果（未写盘）</p>
             <div class="overflow-y-auto p-2">
               <div
                 v-for="(row, index) in draftConflictRows"
@@ -700,7 +717,7 @@ const staleExplain = computed(() => {
 
     <!-- 底部固定操作（§8）：同意写入 / 拒绝；有人工草稿时同意被阻止（§3-5） -->
     <div class="flex shrink-0 items-center justify-between gap-3 border-t border-gray-200 px-4 py-3">
-      <p class="min-w-0 text-[11px] leading-4 text-gray-400">
+      <p class="min-w-0 text-xs leading-4 text-gray-400">
         {{ canDirectConfirm
           ? '拒绝不写入；同意后由 Agent 真实执行写盘，结果以工具返回为准。'
           : '目标文件有你的未保存草稿（或磁盘不可读）：先处理上方草稿分支，才能同意写入。' }}
@@ -709,11 +726,13 @@ const staleExplain = computed(() => {
         <button
           type="button"
           class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50"
+          :class="TOUCH_PRIMARY_BUTTON"
           @click="emit('reject')"
         >拒绝</button>
         <button
           type="button"
           class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+          :class="TOUCH_PRIMARY_BUTTON"
           :disabled="staleState !== 'idle' || deciding || loadingDisk || !canDirectConfirm"
           :title="canDirectConfirm ? undefined : '先处理人工草稿（或等待磁盘可读）才能同意'"
           @click="handleConfirm"

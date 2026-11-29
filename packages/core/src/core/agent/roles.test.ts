@@ -18,7 +18,7 @@ import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
 const stubProject = {
   id: 'proj-roles',
   name: '角色测试项目',
-  handle: {},
+  fs: {},
 } as unknown as ProjectSnapshot
 
 function toolNames(tools: Record<string, unknown>): string[] {

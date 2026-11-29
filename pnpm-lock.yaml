@@ -117,6 +117,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@novai/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@orama/orama':
         specifier: ^3.1.18
         version: 3.1.18
@@ -130,6 +133,12 @@ importers:
       vite:
         specifier: ^6.2.0
         version: 6.4.2(@types/node@25.9.1)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.99.0)(yaml@2.9.0)
+
+  packages/storage:
+    devDependencies:
+      typescript:
+        specifier: ^6.0.2
+        version: 6.0.3
 
 packages:
 

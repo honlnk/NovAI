@@ -1,4 +1,4 @@
-import { isFileSystemAccessSupported } from '../core/fs/project-fs'
+import { getStorage } from '../core/fs/storage'
 import type { EnvironmentBlockerReason, EnvironmentReportView } from './types'
 
 /**
@@ -45,6 +45,9 @@ function supportsModernCss(): boolean {
  * 对当前浏览器做一次性环境自检（同步、无副作用）。
  * usable=false 时 blocker/blockerMessage 指向首要阻塞原因：HomeView 据此整页替换为
  * 不可用提示，project-service 的入口断言复用同一份报告，保证两条路径文案一致。
+ *
+ * 文件读写能力有没有，问存储包的自检（《存储层抽离施工计划》§8）：它按环境选后端，
+ * 一个都选不上就是没有；这里不自己看浏览器有没有目录选择器。
  */
 export function inspectBrowserEnvironment(): EnvironmentReportView {
   const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : ''
@@ -69,7 +72,7 @@ function detectBlocker(userAgent: string): EnvironmentBlockerReason | null {
   if (!isSecureContext()) {
     return 'insecure-context'
   }
-  if (!isFileSystemAccessSupported()) {
+  if (!getStorage().checkAvailability().usable) {
     return 'file-system-access-missing'
   }
   if (!supportsModernCss()) {

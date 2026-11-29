@@ -99,12 +99,12 @@ function isSkipped(folderName: string): boolean {
         </button>
       </div>
       <p class="px-4 pb-2 text-xs text-gray-500">
-        在 <span class="rounded bg-white/10 px-1 font-mono text-[11px]">{{ sourceName }}/</span> 中找到
+        在 <span class="rounded bg-white/10 px-1 font-mono text-xs">{{ sourceName }}/</span> 中找到
         {{ candidates.length }} 个技能，勾选要导入的：
       </p>
 
       <!-- 候选列表：勾选 + 同名已存在不可选 -->
-      <div class="min-h-0 flex-1 overflow-y-auto px-2" data-testid="skill-import-candidates">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2" data-testid="skill-import-candidates">
         <label
           v-for="candidate in candidates"
           :key="candidate.folderName"

@@ -30,7 +30,7 @@ defineProps<{
       <div class="min-w-0 flex-1 text-xs leading-5 text-amber-800">
         <p class="font-medium">{{ title }}</p>
         <p class="text-amber-700">{{ description }}</p>
-        <p v-if="detail" class="truncate text-[11px] text-amber-600" :title="detail.value">
+        <p v-if="detail" class="truncate text-xs text-amber-600" :title="detail.value">
           {{ detail.label }}：{{ detail.value }}
         </p>
       </div>

@@ -1,9 +1,4 @@
-import {
-  readProjectTextFile,
-  writeProjectTextFile,
-  removeProjectFile,
-  listFilesInDirectory,
-} from '../fs/project-fs'
+import { listFilesInDirectory } from '../fs/project-fs'
 import { createModelView } from '../agent/model-view'
 import type { AgentRoleId } from '../agent/roles'
 import type { AgentMessage } from '../agent/messages'
@@ -13,7 +8,7 @@ import type { ChatSessionState } from '../../types/chat'
 /**
  * 会话持久化存储目录，落在 `.novel/sessions/` 下，与 `.novel/logs/`、`.novel/trash/`
  * 同级，遵循「NovAI 内部数据按功能分子目录」的现有约定。
- * writeProjectTextFile 会自动创建中间目录，无需预建。
+ * 写入会自动创建中间目录，无需预建。
  */
 export const SESSIONS_DIR = '.novel/sessions'
 
@@ -37,7 +32,7 @@ export async function saveSession(
     session.updatedAt = new Date().toISOString()
   }
   const text = JSON.stringify(session, null, 2)
-  await writeProjectTextFile(project.handle, buildSessionFilePath(session.sessionId), text)
+  await project.fs.writeText(buildSessionFilePath(session.sessionId), text)
 }
 
 /** 读取单个会话。文件缺失或解析失败时返回 null（兜底，不抛）。 */
@@ -46,7 +41,7 @@ export async function loadSession(
   sessionId: string,
 ): Promise<ChatSessionState | null> {
   try {
-    const text = await readProjectTextFile(project.handle, buildSessionFilePath(sessionId))
+    const text = await project.fs.readText(buildSessionFilePath(sessionId))
     return parseSession(text)
   } catch {
     return null
@@ -59,7 +54,7 @@ export async function deleteSessionFile(
   sessionId: string,
 ): Promise<void> {
   try {
-    await removeProjectFile(project.handle, buildSessionFilePath(sessionId))
+    await project.fs.remove(buildSessionFilePath(sessionId))
   } catch {
     // 文件已不存在视为删除成功
   }
@@ -75,7 +70,7 @@ export async function deleteSessionFile(
 export async function listSessionMetas(
   project: ProjectSnapshot,
 ): Promise<SessionMeta[]> {
-  const allPaths = await listFilesInDirectory(project.handle, SESSIONS_DIR)
+  const allPaths = await listFilesInDirectory(project.fs, SESSIONS_DIR)
   const sessionPaths = allPaths.filter((path) => path.endsWith('.json'))
   if (sessionPaths.length === 0) {
     return []
@@ -84,7 +79,7 @@ export async function listSessionMetas(
   const metas = await Promise.all(
     sessionPaths.map(async (path) => {
       try {
-        const text = await readProjectTextFile(project.handle, path)
+        const text = await project.fs.readText(path)
         return parseSessionMeta(text)
       } catch {
         return null

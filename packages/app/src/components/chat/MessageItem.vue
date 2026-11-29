@@ -7,6 +7,7 @@ import AskUserQuestionCard from './AskUserQuestionCard.vue'
 import ReasoningCollapse from './ReasoningCollapse.vue'
 import TurnChangesPanel from './TurnChangesPanel.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { writeClipboard } from '../../utils/clipboard'
 
 const props = defineProps<{
   message: ChatMessageView
@@ -47,18 +48,17 @@ async function copyDetail() {
   if (!(props.message.role === 'system' && props.message.kind === 'local-command' && props.message.detail)) {
     return
   }
-  try {
-    await navigator.clipboard.writeText(props.message.detail)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 1500)
-  } catch {
-    // 剪贴板不可用（权限拒绝等）：静默，用户仍可手动选择文本复制
-  }
+  // 剪贴板接口缺失或写入被拒时工具函数会退到旧的复制命令；两条路都不通才不提示成功，
+  // 用户仍可手动选择文本复制
+  if (!(await writeClipboard(props.message.detail))) return
+  copied.value = true
+  setTimeout(() => (copied.value = false), 1500)
 }
 </script>
 
 <template>
-  <!-- 用户消息：右对齐气泡，去头像（dsh 风） -->
+  <!-- 用户消息：右对齐气泡，去头像（dsh 风）。段落允许在任意位置断行，长路径、长英文串留在气泡内；
+       窄屏下 16px（移动端 UI 适配计划 §2.2、§3.2） -->
   <div
     v-if="message.role === 'user'"
     class="flex justify-end"
@@ -69,9 +69,9 @@ async function copyDetail() {
         v-if="message.quote"
         class="mb-2 border-l-2 border-blue-300 bg-blue-500/40 py-1 pl-2 pr-1"
       >
-        <p class="whitespace-pre-wrap text-xs text-blue-100">{{ message.quote }}</p>
+        <p class="whitespace-pre-wrap wrap-anywhere text-xs text-blue-100">{{ message.quote }}</p>
       </div>
-      <p class="whitespace-pre-wrap text-sm text-white">{{ message.displayLabel ?? message.text }}</p>
+      <p class="whitespace-pre-wrap wrap-anywhere text-sm text-white max-sm:text-base max-sm:leading-relaxed">{{ message.displayLabel ?? message.text }}</p>
       <p class="mt-1 text-right text-xs text-blue-200">{{ formatTime(message.createdAt) }}</p>
     </div>
   </div>
@@ -122,7 +122,8 @@ async function copyDetail() {
     :message="message"
   />
 
-  <!-- 本地命令状态行（§3.2：图标 + 命令名 + 状态的紧凑行；失败可展开详情并复制） -->
+  <!-- 本地命令状态行（§3.2：图标 + 命令名 + 状态的紧凑行；失败可展开详情并复制）。
+       窄屏下状态文字换到下一行、多行显示，不再单行截断（移动端 UI 适配计划 §2.3） -->
   <div
     v-else-if="message.role === 'system' && message.kind === 'local-command'"
     class="flex justify-center"
@@ -130,7 +131,7 @@ async function copyDetail() {
     <div class="w-[90%] max-w-[90%]">
       <button
         type="button"
-        class="flex w-full items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-left transition-colors"
+        class="flex w-full items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-left transition-colors max-sm:flex-wrap"
         :class="canExpand ? 'cursor-pointer hover:bg-gray-100' : 'cursor-default'"
         :aria-expanded="canExpand ? detailExpanded : undefined"
         @click="canExpand && (detailExpanded = !detailExpanded)"
@@ -142,16 +143,19 @@ async function copyDetail() {
         <AppIcon name="zap" :size="16" class="h-4 w-4 shrink-0 text-gray-400" v-else />
         <span class="shrink-0 text-xs font-medium text-gray-700">{{ message.command }}</span>
         <span
-          class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] leading-none"
+          class="shrink-0 rounded-full px-1.5 py-0.5 text-xs leading-none"
           :class="outcomeMeta.class"
         >{{ outcomeMeta.label }}</span>
-        <span class="min-w-0 flex-1 truncate text-xs text-gray-500" :title="message.text">{{ message.text }}</span>
+        <span
+          class="min-w-0 flex-1 truncate text-xs text-gray-500 max-sm:basis-full max-sm:whitespace-normal max-sm:break-words"
+          :title="message.text"
+        >{{ message.text }}</span>
       </button>
 
-      <!-- 展开区：错误详情（内部滚动 + 可复制；不展示异常堆栈） -->
+      <!-- 展开区：错误详情（内部滚动 + 可复制；不展示异常堆栈）。详情可收缩、自动断行，复制按钮不会被挤走 -->
       <div v-if="canExpand && detailExpanded" class="rounded-b-lg border border-t-0 border-gray-100 bg-white px-3 py-2">
         <div class="flex items-start justify-between gap-2">
-          <p class="max-h-32 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-600">{{ message.detail }}</p>
+          <p class="max-h-32 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-gray-600">{{ message.detail }}</p>
           <button
             type="button"
             class="shrink-0 text-xs text-gray-400 transition-colors hover:text-blue-600"

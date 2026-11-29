@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   createSession,
@@ -11,6 +12,7 @@ import {
 } from './agent-service'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
+import type { Directory } from '../core/fs/storage'
 import type { AgentUiEvent, RunAgentTurnResult } from './types'
 
 /**
@@ -22,7 +24,7 @@ import type { AgentUiEvent, RunAgentTurnResult } from './types'
  * confirmations-updated 携委派 sessionId，不穿透主会话）。
  *
  * 全链只 stub fetch（SSE 编排）；session/driver/委派工具/确认链/配置合成全真实。
- * 文件系统用内存 handle（会话落盘/提示词读取/真实写文件走它）。
+ * 文件系统用存储包的内存目录（会话落盘/提示词读取/真实写文件走它）。
  */
 
 let logIdCounter = 0
@@ -137,16 +139,12 @@ const stubConfig = {
   },
 } as unknown as ProjectConfig
 
-function buildProject(): ProjectSnapshot {
-  const handle = createMemoryDirectory('novel')
-  // readSystemPrompt 不容缺省：预置 prompts/system.md；ELEMENT.md 供要素管理员 reminder 注入
-  seedFile(handle, 'prompts/system.md', '系统提示')
-  seedFile(handle, 'prompts/ELEMENT.md', '# 测试要素规范\n\n一人一文件。')
+function buildProject(root: Directory): ProjectSnapshot {
   return {
     id: 'proj-delegate',
     name: 'Delegation Test',
     rootName: 'novel',
-    handle,
+    fs: root,
     config: stubConfig,
     manifest: {
       projectId: 'proj-delegate',
@@ -159,91 +157,8 @@ function buildProject(): ProjectSnapshot {
   }
 }
 
-function seedFile(root: MemoryDirectoryHandle, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()!
-  let current = root.__entry
-  for (const segment of segments) {
-    let next = current.entries.get(segment)
-    if (!next) {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-    if (next.kind !== 'directory') throw new Error(`fixture 冲突：${segment}`)
-    current = next
-  }
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
-}
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob ? await data.text() : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-/** 项目根 entry（读回真实写入的文件用）。 */
-let projectRoot: MemoryDirectoryHandle
+/** 项目根目录对象（读回真实写入的文件用）。 */
+let projectRoot: Directory
 
 // ---------- 用例 ----------
 
@@ -278,11 +193,15 @@ describe('委派会话化（service 层端到端）', () => {
   beforeEach(async () => {
     _clearSessionCacheForTest()
     clearRuntimeProjects()
-    projectRoot = buildProject().handle as MemoryDirectoryHandle
-    setRuntimeProject({
-      ...buildProject(),
-      handle: projectRoot,
+    // readSystemPrompt 不容缺省：预置 prompts/system.md；ELEMENT.md 供要素管理员 reminder 注入
+    projectRoot = createMemoryDirectory({
+      name: 'novel',
+      files: {
+        'prompts/system.md': '系统提示',
+        'prompts/ELEMENT.md': '# 测试要素规范\n\n一人一文件。',
+      },
     })
+    setRuntimeProject(buildProject(projectRoot))
     const main = await createSession('proj-delegate')
     mainSessionId = main.sessionId
   })
@@ -401,20 +320,13 @@ describe('委派会话化（service 层端到端）', () => {
     const delegationView = await getSession('proj-delegate', delegationSessionId)
     const ledger = (delegationView?.changedFiles ?? [])
     expect(ledger.some((file) => 'path' in file && file.path === 'elements/characters/角色甲.md')).toBe(true)
-    const written = readSeededFile('elements/characters/角色甲.md')
+    const written = await readSeededFile('elements/characters/角色甲.md')
     expect(written).toContain('name: 角色甲')
   })
 })
 
 /** 从内存项目根读回真实写入的文件内容；文件不存在返回 null。 */
-function readSeededFile(path: string): string | null {
-  let current: MemoryEntry = projectRoot.__entry
-  for (const segment of path.split('/').filter(Boolean)) {
-    const next = current.kind === 'directory' ? current.entries.get(segment) : undefined
-    if (!next) {
-      return null
-    }
-    current = next
-  }
-  return current.kind === 'file' ? current.content : null
+async function readSeededFile(path: string): Promise<string | null> {
+  const info = await projectRoot.stat(path)
+  return info?.kind === 'file' ? projectRoot.readText(path) : null
 }

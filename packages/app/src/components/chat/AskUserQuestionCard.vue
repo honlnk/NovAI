@@ -43,19 +43,19 @@ const isInterrupted = computed(
         <span v-if="card.header" class="text-xs font-medium text-blue-700">{{ card.header }}</span>
         <span
           v-if="isPendingHere"
-          class="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700"
+          class="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-700"
         >等待回答 · 请在下方输入区作答</span>
         <span
           v-else-if="card.answer?.outcome === 'answered'"
-          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500"
+          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500"
         >已回答</span>
         <span
           v-else-if="card.answer?.outcome === 'cancelled'"
-          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500"
+          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500"
         >已跳过</span>
         <span
           v-else-if="isInterrupted"
-          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500"
+          class="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500"
         >等待已中断</span>
       </div>
 

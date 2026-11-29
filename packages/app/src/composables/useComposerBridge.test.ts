@@ -138,6 +138,33 @@ describe('useComposerBridge Enter 命令兜底', () => {
     expect(nullSeen).toEqual([null])
     expect(nullBridge.draft.value).toBe('ab')
   })
+
+  it('触屏主输入（enterInsertsLineBreak）：裸回车不再被命令层吞掉，放行给 plain-text 换行（移动端 UI 适配计划 1.1）', () => {
+    let touch = false
+    const bridge = useComposerBridge({ enterInsertsLineBreak: () => touch })
+    bridge.setDraft('第一行')
+    // 同优先级探针注册在兜底之后：兜底返回 true 时探针收不到事件（同上方残行回归的证法）
+    const seen: boolean[] = []
+    bridge.editor.registerCommand(
+      KEY_ENTER_COMMAND,
+      (event) => {
+        seen.push(event?.shiftKey ?? false)
+        return true
+      },
+      COMMAND_PRIORITY_CRITICAL,
+    )
+
+    touch = true
+    bridge.editor.dispatchCommand(KEY_ENTER_COMMAND, enterEvent())
+    // 探针收到了裸回车：兜底放行——真实编辑器里接手的是 plain-text 的换行 fallback
+    expect(seen).toEqual([false])
+
+    // 切回鼠标键盘：同一条链路恢复「吞掉回车」的旧行为
+    touch = false
+    bridge.editor.dispatchCommand(KEY_ENTER_COMMAND, enterEvent())
+    expect(seen).toEqual([false])
+    expect(bridge.draft.value).toBe('第一行')
+  })
 })
 
 describe('useComposerBridge insertAtCaret', () => {

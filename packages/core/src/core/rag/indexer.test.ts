@@ -96,7 +96,7 @@ const baseConfig = {
 function makeProject(tree: ProjectSnapshot['tree']): ProjectSnapshot {
   return {
     id: PROJECT_ID,
-    handle: {} as ProjectSnapshot['handle'],
+    fs: {} as ProjectSnapshot['fs'],
     config: baseConfig,
     tree,
   } as ProjectSnapshot

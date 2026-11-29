@@ -3,12 +3,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ProjectFileNodeView, SkillView } from '@novai/core/services/types'
 import { checkElementReminder, markElementReminderShown } from '@novai/core/services/element-reminder-service'
 import { useChatStore } from '../../stores/chat'
-import { resolveSubmitMode, shouldBlockImeDefault } from '../../composables/keyboard'
+import {
+  isTouchPrimaryInput,
+  resolveSubmitMode,
+  shouldBlockImeDefault,
+  shouldConfirmPopupOnEnter,
+} from '../../composables/keyboard'
 import { useInlineCompletion } from '../../composables/useInlineCompletion'
+import { useChatFollow } from '../../composables/useChatFollow'
 import { useComposerBridge } from '../../composables/useComposerBridge'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
 import AppIcon from '../ui/AppIcon.vue'
+import { TOUCH_PRIMARY_BUTTON, TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
+import Tooltip from '../ui/Tooltip.vue'
 import MessageItem from '../chat/MessageItem.vue'
 import PermissionPresetPicker from '../chat/PermissionPresetPicker.vue'
 import QueueDock from '../chat/QueueDock.vue'
@@ -22,6 +30,7 @@ import {
   type TextRefLexicon,
 } from '../chat/text-ref'
 import GhostTextOverlay from '../chat/GhostTextOverlay.vue'
+import { fitComposerHeight } from '../chat/composer-height'
 import ToolCallRow from '../chat/ToolCallRow.vue'
 import TurnProcessGroup from '../chat/TurnProcessGroup.vue'
 import WriteActionTakeover from '../chat/WriteActionTakeover.vue'
@@ -39,6 +48,7 @@ import {
 import { expandSkillMentions } from '../../constants/skill-mention'
 import type { ChatRenderItem } from '../../stores/chat-render'
 import { AGENT_ROLE_META } from '../../constants/agent-roles'
+import { composerPlaceholder } from '../../constants/composer-copy'
 import { REPO_URL } from '../../constants/repo'
 import type { PermissionPreset } from '@novai/core/types/project'
 import type { ReasoningEffort } from '@novai/core/types/ai'
@@ -87,13 +97,25 @@ const roleMeta = computed(() =>
     ? AGENT_ROLE_META[chatStore.sessionView.agent]
     : null,
 )
+/** 输入框占位：按「空闲／运行中」与「鼠标键盘／触屏」切换文案（见 constants/composer-copy.ts） */
+const inputPlaceholder = computed(() =>
+  composerPlaceholder({
+    running: chatStore.isRunning,
+    touch: isTouchPrimaryInput(),
+    rolePlaceholder: roleMeta.value?.inputPlaceholder,
+  }),
+)
 /** Lexical 编辑器宿主（contenteditable 根元素；富文本化 W1 起 textarea 退役） */
 const editorHostRef = ref<HTMLDivElement | null>(null)
 
 // 编辑器桥：Lexical 是草稿唯一真值，draft 是纯文本投影（onTextChange 等价旧 @input 回调：
-// 自适应高度 + 指令检测 + 补全调度；selection-only 更新不触发，与旧 textarea 行为一致）
+// 自适应高度 + 指令检测 + 补全调度；selection-only 更新不触发，与旧 textarea 行为一致）。
+// 触屏（主输入设备为触摸，`(pointer: coarse)`，移动端 UI 适配计划 §1.1）上软键盘的回车是换行键：
+// enterInsertsLineBreak 让命令层不再吞掉裸回车（否则换行键按了没反应），放行给编辑器插入换行；
+// 发送、排队发送、插话、停止走工具行按钮，Ctrl/Cmd+Enter 仍是插话（外接键盘照常可用）。
 const composer = useComposerBridge({
   nodes: [TextRefNode],
+  enterInsertsLineBreak: isTouchPrimaryInput,
   onTextChange: () => {
     autoResizeEditor()
     detectCommands()
@@ -257,41 +279,10 @@ const inlineSuggestion = computed(
   () => bareSlashCommandHint(draft.value) || (isCompletionVisible.value ? completionSuggestion.value : ''),
 )
 
-// 自动滚动到底部
-async function scrollToBottom() {
-  await nextTick()
-  if (messagesContainer.value) {
-    messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
-  }
-}
-
-// ===== 跟随语义（借鉴 duet 的严格贴底判定）：仅当用户停留在底部时才自动吸底 =====
-/** 是否跟随：上翻读历史即退出跟随，此后运行期新输出不再拽人 */
-const isFollowing = ref(true)
-/** 未跟随期间是否有新内容到达底部（驱动浮钮「有新内容」文案） */
-const hasNewBelow = ref(false)
-
-/**
- * 依真实滚动位置刷新跟随状态；回到底部时顺带清掉「有新内容」标记。
- * 跟随判定必须完全贴底（distance <= 0），上翻任意 1px 即退出——阈值式判定
- * （距底 N px 内算跟随）会在流式贴底与用户小幅上翻之间制造拉扯带，上翻被
- * 下一次自动吸底覆盖，表现为抖动（duet 的实践经验）。
- * distance < 0 的情况：内容不足一页、未出现滚动条，同样视为贴底。
- */
-function updateFollowState(container: HTMLDivElement) {
-  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 0
-  isFollowing.value = atBottom
-  if (atBottom) {
-    hasNewBelow.value = false
-  }
-}
-
-/** 用户主动表达「要看最新」时（发送/切会话/点浮钮）恢复跟随并吸底 */
-function followAndScrollToBottom() {
-  isFollowing.value = true
-  hasNewBelow.value = false
-  void scrollToBottom()
-}
+// ===== 跟随语义：仅当用户停留在底部时才自动吸底；上翻读历史即退出跟随，此后新输出不再拽人。
+// 贴底判定的容差、挂载后回到底部都收在 useChatFollow =====
+const { isFollowing, hasNewBelow, syncFollowState, scrollToBottom, followAndScrollToBottom } =
+  useChatFollow(messagesContainer)
 
 // ===== 历史翻页（借鉴 dsh：滚动到顶自动加载 + 位置锚定） =====
 /** 距顶多少 px 内触发向前翻页 */
@@ -310,7 +301,7 @@ const isPrepending = ref(false)
 async function handleMessagesScroll() {
   const container = messagesContainer.value
   if (!container) return
-  updateFollowState(container)
+  syncFollowState()
   if (container.scrollTop >= OLDER_LOAD_THRESHOLD_PX) return
   if (!chatStore.hasMoreHistory || chatStore.loadingOlder || isPrepending.value) return
 
@@ -461,7 +452,9 @@ function handleKeydown(event: KeyboardEvent) {
       return
     }
   }
-  // 斜杠命令菜单打开时：拦截导航键交给菜单
+  // 斜杠命令菜单 / @大纲 / #技能 弹层打开时：拦截导航键交给菜单。
+  // 回车确认只在鼠标键盘下生效——触屏上这些菜单用点按选择，回车仍是换行键（shouldConfirmPopupOnEnter）
+  const submitOptions = { touch: isTouchPrimaryInput() }
   if (isSlashMenuOpen.value && slashMenuRef.value) {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -473,7 +466,7 @@ function handleKeydown(event: KeyboardEvent) {
       slashMenuRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       slashMenuRef.value.confirm()
       return
@@ -496,7 +489,7 @@ function handleKeydown(event: KeyboardEvent) {
       outlinePopoverRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       outlinePopoverRef.value.confirm()
       return
@@ -519,7 +512,7 @@ function handleKeydown(event: KeyboardEvent) {
       skillPopoverRef.value.moveUp()
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (shouldConfirmPopupOnEnter(event, submitOptions)) {
       event.preventDefault()
       skillPopoverRef.value.confirm()
       return
@@ -532,8 +525,9 @@ function handleKeydown(event: KeyboardEvent) {
   }
   // 发送模式（dsh resolveSubmitMode）：Enter = 发送/排队，Ctrl/Cmd+Enter = 插话，
   // Shift+Enter 换行（contenteditable 的默认行为是产生段落，交给 Lexical）；
+  // 触屏上裸 Enter 同样换行（不发送、不排队），Ctrl/Cmd+Enter 仍是插话；
   // 空草稿 + Ctrl/Cmd+Enter = 全部排队消息逐条插话
-  const submitMode = resolveSubmitMode(event)
+  const submitMode = resolveSubmitMode(event, submitOptions)
   if (submitMode) {
     event.preventDefault()
     if (submitMode === 'steer' && !draft.value.trim()) {
@@ -546,12 +540,10 @@ function handleKeydown(event: KeyboardEvent) {
   // Shift+Enter 换行：默认行为即可（Lexical insertParagraph），无需处理
 }
 
-/** 编辑区自适应高度：与旧 textarea 同语义（auto → scrollHeight，上限 200px） */
+/** 编辑区自适应高度：与旧 textarea 同语义（auto → scrollHeight 钳上限），量完保住滚动位置 */
 function autoResizeEditor() {
   const host = editorHostRef.value
-  if (!host) return
-  host.style.height = 'auto'
-  host.style.height = `${Math.min(host.scrollHeight, 200)}px`
+  if (host) fitComposerHeight(host)
 }
 
 /**
@@ -828,9 +820,14 @@ defineExpose({ prefillDraft })
 </script>
 
 <template>
-  <section class="relative flex min-w-0 flex-1 flex-col">
+  <!-- 安全区（移动端 UI 适配计划 §6.2）：顶部与右侧（刘海机全屏或横屏时）垫成内边距，
+       头部与消息右缘不上到刘海下面；左侧由工具栏自己让开。安全区为 0 时无变化 -->
+  <section
+    class="relative flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]"
+  >
     <!-- 头部 -->
-    <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+    <!-- 触屏下图标按钮放大到 44px，上下内边距收一收，头部不至于被撑高 -->
+    <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3 pointer-coarse:py-2">
       <div class="flex items-center gap-2">
         <button
           :aria-label="isSidebarOpen ? '收起侧边栏' : '展开侧边栏'"
@@ -845,25 +842,29 @@ defineExpose({ prefillDraft })
         <h1 class="text-base font-semibold text-gray-800">AI 对话</h1>
       </div>
       <div class="flex items-center gap-1">
-        <a
-          :href="REPO_URL"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub 仓库"
-          title="GitHub 仓库"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-        >
-          <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-          </svg>
-        </a>
-        <button
-          :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
-          class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-          @click="emit('toggleContentPanel')"
-        >
-          <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
-        </button>
+        <Tooltip text="GitHub 仓库">
+          <a
+            :href="REPO_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 仓库"
+            :class="[TOUCH_ICON_BUTTON_20, 'rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100']"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+            </svg>
+          </a>
+        </Tooltip>
+        <Tooltip :text="isContentPanelOpen ? '收起内容面板' : '展开内容面板'">
+          <button
+            :aria-label="isContentPanelOpen ? '收起内容面板' : '展开内容面板'"
+            :class="TOUCH_ICON_BUTTON_20"
+            class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
+            @click="emit('toggleContentPanel')"
+          >
+            <AppIcon name="chevron-right" :size="20" class="h-5 w-5 transition-transform duration-200" :class="isContentPanelOpen ? '' : 'rotate-180'" />
+          </button>
+        </Tooltip>
       </div>
     </header>
 
@@ -880,7 +881,7 @@ defineExpose({ prefillDraft })
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div
         ref="messagesContainer"
-        class="flex-1 overflow-y-auto"
+        class="flex-1 overflow-y-auto overscroll-contain"
         @scroll="handleMessagesScroll"
       >
         <div class="mx-auto max-w-3xl px-4 py-6">
@@ -940,10 +941,13 @@ defineExpose({ prefillDraft })
         </div>
       </div>
 
-      <!-- 回到底部浮钮：退出跟随后出现；未跟随期间来过新内容时换文案提示 -->
+      <!-- 回到底部浮钮：退出跟随后出现；未跟随期间来过新内容时换文案提示。
+           浮钮本来就盖在消息上方（可滚动避开），触屏体检时不按「压到相邻目标」计 -->
       <button
         v-if="!isFollowing && chatStore.messages.length > 0"
+        data-audit-exempt
         class="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 shadow-md transition-colors hover:bg-gray-50"
+        :class="TOUCH_MIN_HEIGHT"
         @click="followAndScrollToBottom"
       >
         <AppIcon name="arrow-down" :size="14" class="h-3.5 w-3.5" />
@@ -951,18 +955,21 @@ defineExpose({ prefillDraft })
       </button>
     </div>
 
-    <!-- 写入确认分流（§8）：create/edit 确认迁入右侧内容面板，聊天区只留「等待审阅」标记与返回入口 -->
+    <!-- 写入确认分流（§8）：create/edit 确认迁入右侧内容面板，聊天区只留「等待审阅」标记与返回入口。
+         宽度钉在所在列上：只靠自动外边距居中时它按内容撑开，长文件名会把消息列撑破（移动端 UI 适配
+         计划阶段 2 的 360 宽体检发现）。窄屏下说明文字换行显示，文件名不被省略 -->
     <div
       v-if="chatStore.activeWriteConfirmation"
-      class="mx-auto mb-2 flex max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600"
+      class="mx-auto mb-2 flex w-full min-w-0 max-w-3xl items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 pointer-coarse:py-0"
     >
       <AppIcon name="file-text" :size="14" class="h-3.5 w-3.5 shrink-0 text-gray-400" />
-      <span class="min-w-0 flex-1 truncate">
+      <span class="min-w-0 flex-1 truncate max-sm:whitespace-normal max-sm:break-words">
         等待你审阅「{{ confirmFileName }}」的{{ confirmKindLabel }}请求（待确认 {{ chatStore.pendingConfirmationCount }} 项）
       </span>
       <button
         type="button"
         class="shrink-0 rounded-md bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-700"
+        :class="TOUCH_MIN_HEIGHT"
         @click="emit('openConfirmReview')"
       >去审阅</button>
     </div>
@@ -1039,8 +1046,10 @@ defineExpose({ prefillDraft })
           />
           <!-- 卡片式输入框：Lexical 编辑器 + ghost text 覆盖层 + 工具行（发送按钮） -->
           <div v-show="!chatStore.pendingQuestion && !structureConfirmation" class="chat-input-card">
-            <!-- 编辑器 + ghost text 覆盖层（斜杠裸发提示或 FIM 补全建议，二者合流） -->
-            <div class="relative">
+            <!-- 编辑器 + ghost text 覆盖层（斜杠裸发提示或 FIM 补全建议，二者合流）。
+                 宿主与占位层叠在同一个网格单元里、谁高谁撑开这一格：占位文字不会被裁掉
+                 （窄屏 16px 下带按键说明的占位要占三行，见移动端 UI 适配计划 §3.3） -->
+            <div class="relative grid">
               <GhostTextOverlay
                 v-if="inlineSuggestion.length > 0"
                 :input-text="draft"
@@ -1050,32 +1059,38 @@ defineExpose({ prefillDraft })
               <!-- 占位符：空草稿时显示（Lexical 根节点恒有段落元素，CSS :empty 不可用） -->
               <div
                 v-if="draft === ''"
-                class="chat-input-base pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words text-gray-400"
+                class="chat-input-base pointer-events-none col-start-1 row-start-1 whitespace-pre-wrap break-words text-gray-400"
                 aria-hidden="true"
-              >{{ chatStore.isRunning
-                ? 'Agent 运行中：Enter 排队发送，Ctrl/Cmd+Enter 插话，Shift+Enter 换行'
-                : (roleMeta?.inputPlaceholder
-                  ?? '输入创作指令... (Enter 发送，Shift+Enter 换行；输入 @ 切换大纲)') }}</div>
-              <!-- Lexical 编辑器宿主：contenteditable 由 setRootElement 接管，键入与选区归编辑器管 -->
+              >{{ inputPlaceholder }}</div>
+              <!-- Lexical 编辑器宿主：contenteditable 由 setRootElement 接管，键入与选区归编辑器管。
+                   enterkeyhint="enter"：软键盘的回车键显示成换行样式（触屏下回车就是换行，见 §1.1）。
+                   self-start：宿主高度只跟自己的内容走，不被同一格里的占位层撑高 -->
               <div
                 ref="editorHostRef"
-                class="chat-input-base chat-input-editable text-gray-800 outline-none"
+                class="chat-input-base chat-input-editable col-start-1 row-start-1 self-start text-gray-800 outline-none"
                 role="textbox"
                 aria-multiline="true"
                 aria-label="聊天输入框"
+                enterkeyhint="enter"
                 @keydown="handleKeydown"
               />
             </div>
             <!-- 工具行：左侧权限档位，右侧发送（模式感知文案）/ 停止按钮（独立位置，仅运行中显示）。
-                 思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出 -->
-            <div class="mt-1 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
+                 思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出。
+                 行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
+                 下一行右对齐——按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片（工具行超出视口时
+                 手机浏览器会把整页缩小以塞进屏幕）。思考强度与发送绑成一组不拆开，保持「紧贴发送按钮左侧」 -->
+            <div class="mt-1 flex flex-wrap items-center justify-end gap-2">
+              <div class="mr-auto flex items-center gap-2">
                 <PermissionPresetPicker
                   :preset="currentPermissionPreset"
                   @select="handlePermissionPresetSelect"
                 />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
-                     × 忽略（同一批新增不再弹，之后有新章节会再提醒） -->
+                     × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
+                     提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3）。
+                     鼠标环境照拆分前的尺寸排：提醒右侧留 6px，× 是垂直居中的 16×16（外边距让出间距），
+                     右缘到边框 12px -->
                 <Transition
                   enter-active-class="transition duration-300 ease-out"
                   enter-from-class="-translate-x-3 opacity-0"
@@ -1084,54 +1099,64 @@ defineExpose({ prefillDraft })
                   leave-from-class="translate-x-0 opacity-100"
                   leave-to-class="-translate-x-3 opacity-0"
                 >
-                  <button
+                  <div
                     v-if="isReminderVisible"
-                    type="button"
-                    class="flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100"
-                    title="距上次整理已新增多章；点击把整理任务模板落入输入框，可编辑后发送"
-                    @click="handleReminderApply"
+                    class="flex shrink-0 items-stretch rounded-lg border border-amber-300 bg-amber-50 text-amber-700 pointer-coarse:min-h-12"
                   >
-                    <AppIcon name="bell" :size="14" class="h-3.5 w-3.5" />
-                    <span>整理提醒</span>
+                    <button
+                      type="button"
+                      class="flex items-center gap-1.5 py-1.5 pl-2.5 pr-1.5 text-xs font-medium transition-colors hover:bg-amber-100 pointer-coarse:pr-0"
+                      title="距上次整理已新增多章；点击把整理任务模板落入输入框，可编辑后发送"
+                      @click="handleReminderApply"
+                    >
+                      <AppIcon name="bell" :size="14" class="h-3.5 w-3.5" />
+                      <span>整理提醒</span>
+                    </button>
                     <span
                       role="button"
                       aria-label="忽略本次提醒"
-                      class="ml-0.5 cursor-pointer rounded p-0.5 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700"
+                      class="flex cursor-pointer items-center justify-center rounded p-0.5 text-amber-400 transition-colors hover:bg-amber-200 hover:text-amber-700 self-center ml-0.5 mr-2.5 pointer-coarse:self-stretch pointer-coarse:ml-0 pointer-coarse:mr-0 pointer-coarse:px-4 pointer-coarse:py-0"
                       @click.stop="dismissReminder"
                     ><AppIcon name="x" :size="12" /></span>
-                  </button>
+                  </div>
                 </Transition>
               </div>
-              <div class="flex items-center gap-2">
+              <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
+              <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
                 <button
-                  v-if="isStopping"
-                  class="shrink-0 rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
-                  title="正在停止…"
+                  class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                  :class="TOUCH_PRIMARY_BUTTON"
+                  aria-label="正在停止…"
                   disabled
                 >
                   <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
                 </button>
+              </Tooltip>
+              <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
                 <button
-                  v-else-if="chatStore.isRunning"
-                  class="shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                  title="停止运行"
+                  class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                  :class="TOUCH_PRIMARY_BUTTON"
+                  aria-label="停止运行"
                   @click="handleStop"
                 >
                   <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
                   </svg>
                 </button>
-                <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
-                     等待提问期间输入区整体被提问接管，本就不可见 -->
-                <button
-                  v-if="chatStore.isRunning && !chatStore.pendingQuestion"
-                  class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
-                  :disabled="!draft.trim()"
-                  title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
-                  @click="handleSend('steer')"
-                >
-                  插话
-                </button>
+              </Tooltip>
+              <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
+                   等待提问期间输入区整体被提问接管，本就不可见 -->
+              <button
+                v-if="chatStore.isRunning && !chatStore.pendingQuestion"
+                class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
+                :class="TOUCH_PRIMARY_BUTTON"
+                :disabled="!draft.trim()"
+                title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
+                @click="handleSend('steer')"
+              >
+                插话
+              </button>
+              <div class="flex items-center gap-2">
                 <ReasoningEffortPicker
                   :effort="currentReasoningEffort"
                   :options="reasoningEffortOptionList"
@@ -1140,6 +1165,7 @@ defineExpose({ prefillDraft })
                 />
                 <button
                   class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
+                  :class="TOUCH_PRIMARY_BUTTON"
                   :disabled="!draft.trim()"
                   :title="chatStore.isRunning
                     ? '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'

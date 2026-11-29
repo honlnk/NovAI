@@ -24,7 +24,7 @@ import type { ProjectSnapshot } from '../../types/project'
 function makeProject(): ProjectSnapshot {
   return {
     id: 'proj-load-elements',
-    handle: {} as ProjectSnapshot['handle'],
+    fs: {} as ProjectSnapshot['fs'],
     tree: [
       {
         kind: 'directory',

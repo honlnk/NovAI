@@ -26,7 +26,7 @@ const emit = defineEmits<{
     </p>
     <button
       type="button"
-      class="shrink-0 rounded-md bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-800"
+      class="shrink-0 rounded-md bg-gray-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-gray-800 pointer-coarse:min-h-11"
       :data-testid="`${testidPrefix}-detail-retry`"
       @click="emit('retry')"
     >

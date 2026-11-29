@@ -1,4 +1,5 @@
-import { listFilesInDirectory, readProjectTextFile } from '../fs/project-fs'
+import { listFilesInDirectory } from '../fs/project-fs'
+import type { Directory } from '../fs/storage'
 import type { CardBoardScanIssue, CardBoardScanResult } from '../../types/card-board'
 
 /**
@@ -7,7 +8,7 @@ import type { CardBoardScanIssue, CardBoardScanResult } from '../../types/card-b
  */
 
 export type CardProjectSnapshot = {
-  handle: FileSystemDirectoryHandle
+  fs: Directory
 }
 
 export type ScanCardDirectoryOptions<TCard> = {
@@ -29,7 +30,7 @@ export async function scanCardDirectory<TCard extends { id: string; sourcePath: 
   project: CardProjectSnapshot,
   options: ScanCardDirectoryOptions<TCard>,
 ): Promise<CardBoardScanResult<TCard>> {
-  const paths = await listFilesInDirectory(project.handle, options.directory)
+  const paths = await listFilesInDirectory(project.fs, options.directory)
   const cardPaths = paths.filter(options.isCardPath)
 
   const cards: TCard[] = []
@@ -37,7 +38,7 @@ export async function scanCardDirectory<TCard extends { id: string; sourcePath: 
 
   for (const path of cardPaths) {
     try {
-      const content = await readProjectTextFile(project.handle, path)
+      const content = await project.fs.readText(path)
       cards.push(options.parseCard(path, content))
     } catch (error) {
       issues.push({

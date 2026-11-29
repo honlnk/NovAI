@@ -27,7 +27,7 @@ const emit = defineEmits<{
     </p>
     <button
       type="button"
-      class="shrink-0 rounded-md bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-200"
+      class="shrink-0 rounded-md bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-200 pointer-coarse:min-h-11"
       :data-testid="testidPrefix ? `${testidPrefix}-detail-conflict-compare` : undefined"
       @click="emit('expand')"
     >

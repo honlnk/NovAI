@@ -10,6 +10,7 @@ import {
   type ForeshadowingColumnMode,
 } from '../../constants/foreshadowing'
 import BoardPanel from '../card-board/BoardPanel.vue'
+import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 伏笔看板主面板：通用看板骨架（components/card-board/BoardPanel.vue）的伏笔领域
@@ -99,7 +100,8 @@ function statusLabel(status: ForeshadowingStatus): string {
     <template #header-extra>
       <button
         :class="[
-          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors',
+          TOUCH_MIN_HEIGHT,
+          'ml-1 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors pointer-coarse:py-0',
           columnMode === 'full'
             ? 'border-gray-900 bg-gray-900 text-white'
             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100',
@@ -118,13 +120,13 @@ function statusLabel(status: ForeshadowingStatus): string {
         <!-- 该收了：最新章号已进入回收窗口（§七高亮规则） -->
         <span
           v-if="isDue(card)"
-          class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+          class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700"
           title="最新章节已进入该伏笔的回收窗口"
         >
           该收了
         </span>
       </div>
-      <p class="mt-1 text-[11px] text-gray-500">
+      <p class="mt-1 text-xs text-gray-500">
         埋于 {{ card.plantedAt || '未填章节' }}
         <template v-if="card.payoffWindow">
           · 回收 {{ card.payoffWindow[0] }} ~ {{ card.payoffWindow[1] }}
@@ -134,7 +136,7 @@ function statusLabel(status: ForeshadowingStatus): string {
         </template>
       </p>
       <p v-if="card.summary" class="mt-1 line-clamp-2 text-xs text-gray-400">{{ card.summary }}</p>
-      <p class="mt-1.5 flex items-center gap-1.5 text-[10px] text-gray-400">
+      <p class="mt-1.5 flex items-center gap-1.5 text-xs text-gray-400">
         <span
           v-if="card.isRedHerring"
           class="rounded bg-gray-100 px-1 py-px text-gray-500"
