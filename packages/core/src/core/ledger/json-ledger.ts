@@ -1,4 +1,5 @@
 import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
+import { isNotFoundError } from '../fs/storage'
 import { hashContent } from '../util/hash'
 
 /**
@@ -79,7 +80,7 @@ export async function readJsonLedger<T>(options: ReadJsonLedgerOptions<T>): Prom
   try {
     raw = await readProjectTextFile(project.handle, path)
   } catch (error) {
-    if (isFsNotFoundError(error)) {
+    if (isNotFoundError(error)) {
       return null
     }
     throw error
@@ -145,14 +146,9 @@ async function readRaw(handle: FileSystemDirectoryHandle, path: string): Promise
   try {
     return await readProjectTextFile(handle, path)
   } catch (error) {
-    if (isFsNotFoundError(error)) {
+    if (isNotFoundError(error)) {
       return null
     }
     throw error
   }
-}
-
-/** FSA NotFoundError 判定（与 tools/path.ts 的 isNotFoundError 同语义，本模块不依赖工具层）。 */
-function isFsNotFoundError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'NotFoundError'
 }

@@ -1,3 +1,4 @@
+import { createDirectoryFromHandle, isNotFoundError, type Directory, type FileEntry } from '../core/fs/storage'
 import { discoverSkills } from '../core/skills/discovery'
 import {
   SKILLS_DIRECTORY,
@@ -5,9 +6,7 @@ import {
   SKILL_DESCRIPTION_MAX_LENGTH,
   type SkillDiagnostic,
 } from '../core/skills/types'
-import { removeDirectoryEntry } from '../core/fs/remove-directory'
 import { writeProjectTextFile } from '../core/fs/project-fs'
-import { recordProjectDirectoryCreated, recordProjectRemoval } from '../core/fs/project-tree-cache'
 
 import { requireRuntimeProject } from './project-runtime'
 import type {
@@ -21,11 +20,11 @@ import type {
 
 /**
  * 技能服务（技能包 UI/UX 施工计划 §3.1）：服务层桥接——发现/诊断走领域层
- * `discoverSkills`，写操作走 project-fs，不改领域层与 Agent 链路。
+ * `discoverSkills`，写操作走项目文件层与目录对象的动作，不改领域层与 Agent 链路。
  *
  * 界面上的新建、导入、删除是作者本人操作（决策 9）：不走 AI 写入确认卡、
  * 不进变更账本；写操作后的项目文件刷新由调用方（UI store）按现有文件操作
- * 同一通道触发，技能列表随重算。
+ * 同一通道触发，技能列表随重算。改动由目录对象通知树缓存登记，这里不手工登记。
  */
 
 /** 新建空白技能时目标文件夹已存在：不覆盖，调用方提示换个名字。 */
@@ -168,21 +167,22 @@ export async function scanImportSource(
   sourceHandle: FileSystemDirectoryHandle,
 ): Promise<SkillImportScanView> {
   requireRuntimeProject(projectId)
+  const source = createDirectoryFromHandle(sourceHandle)
+  const rootEntries = await source.list('')
 
-  if (await hasSkillFile(sourceHandle)) {
+  if (hasSkillFile(rootEntries)) {
     return {
       mode: 'single',
-      candidates: [await toCandidate(projectId, sourceHandle.name)],
+      candidates: [await toCandidate(projectId, source.name)],
     }
   }
 
   const candidates: SkillImportCandidateView[] = []
-  for await (const entry of sourceHandle.values()) {
+  for (const entry of rootEntries) {
     if (entry.kind !== 'directory' || entry.name.startsWith('.')) {
       continue
     }
-    const folder = entry as FileSystemDirectoryHandle
-    if (await hasSkillFile(folder)) {
+    if (await hasSkillFileIn(source, entry.name)) {
       candidates.push(await toCandidate(projectId, entry.name))
     }
   }
@@ -213,24 +213,22 @@ export async function importSkills(
     return { imported: [], skipped: [] }
   }
 
-  const rootIsSkill = await hasSkillFile(sourceHandle)
-  const skillsDir = await project.handle.getDirectoryHandle(SKILLS_DIRECTORY, { create: true })
-  recordProjectDirectoryCreated(project.handle, SKILLS_DIRECTORY)
+  const source = createDirectoryFromHandle(sourceHandle)
+  const fs = createDirectoryFromHandle(project.handle)
+  const rootIsSkill = hasSkillFile(await source.list(''))
+  await fs.ensureDirectory(SKILLS_DIRECTORY)
 
   const outcome: SkillImportOutcomeView = { imported: [], skipped: [] }
   for (const folderName of folderNames) {
     // 单技能模式源是根本身（folderName 即根名）；合集模式源是一级子文件夹
-    const source = rootIsSkill
-      ? sourceHandle
-      : await sourceHandle.getDirectoryHandle(assertSkillFolderName(folderName))
+    const from = rootIsSkill ? '' : assertSkillFolderName(folderName)
+    const to = `${SKILLS_DIRECTORY}/${folderName}`
 
-    if (await directoryExists(skillsDir, folderName)) {
+    if (await directoryExists(project.handle, to)) {
       outcome.skipped.push({ folderName, reason: 'exists' })
       continue
     }
-    const target = await skillsDir.getDirectoryHandle(folderName, { create: true })
-    await copyDirectoryTree(source, target)
-    recordProjectDirectoryCreated(project.handle, `${SKILLS_DIRECTORY}/${folderName}`)
+    await copySkillFolder(fs, source, from, to)
     outcome.imported.push(folderName)
   }
   return outcome
@@ -241,15 +239,10 @@ export async function deleteSkill(projectId: string, name: string): Promise<void
   const project = requireRuntimeProject(projectId)
   const folderName = assertSkillFolderName(name)
 
-  const skillsDir = await getDirectoryIfExists(project.handle, SKILLS_DIRECTORY)
-  if (!skillsDir) {
-    throw new SkillNotFoundError(folderName)
-  }
   try {
-    await removeDirectoryEntry(skillsDir, folderName)
-    recordProjectRemoval(project.handle, `${SKILLS_DIRECTORY}/${folderName}`)
+    await createDirectoryFromHandle(project.handle).remove(`${SKILLS_DIRECTORY}/${folderName}`, { recursive: true })
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') {
+    if (isNotFoundError(error)) {
       throw new SkillNotFoundError(folderName)
     }
     throw error
@@ -267,57 +260,34 @@ function assertSkillFolderName(name: string): string {
   return trimmed
 }
 
-/** 大小写精确判定文件夹根下是否有 SKILL.md（与发现层口径一致）。 */
-async function hasSkillFile(folder: FileSystemDirectoryHandle): Promise<boolean> {
+/** 目录列表里是否有大小写精确的 SKILL.md（与发现层口径一致）。 */
+function hasSkillFile(entries: FileEntry[]): boolean {
+  return entries.some((entry) => entry.kind === 'file' && entry.name === SKILL_FILE_NAME)
+}
+
+/** 列一个文件夹看里面有没有 SKILL.md；读不到（没有权限等）按没有处理。 */
+async function hasSkillFileIn(source: Directory, path: string): Promise<boolean> {
   try {
-    const fileHandle = await folder.getFileHandle(SKILL_FILE_NAME)
-    return fileHandle.name === SKILL_FILE_NAME
+    return hasSkillFile(await source.list(path))
   } catch {
     return false
   }
 }
 
-/** 逐级解析目录路径；不存在返回 null（不创建）。 */
-async function getDirectoryIfExists(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-): Promise<FileSystemDirectoryHandle | null> {
-  let current = rootHandle
-  for (const segment of path.split('/').filter(Boolean)) {
-    try {
-      current = await current.getDirectoryHandle(segment)
-    } catch {
-      return null
-    }
-  }
-  return current
-}
-
+/** 路径是否是一个存在的目录。 */
 async function directoryExists(rootHandle: FileSystemDirectoryHandle, path: string): Promise<boolean> {
-  return (await getDirectoryIfExists(rootHandle, path)) !== null
+  return (await createDirectoryFromHandle(rootHandle).stat(path))?.kind === 'directory'
 }
 
 /**
- * 递归复制目录树（整体复制）。跳过点开头条目（.DS_Store 等：发现与清单层都
+ * 整体复制一个技能文件夹。跳过点开头条目（.DS_Store 等：发现与清单层都
  * 不见它们，复制只浪费空间——见施工日志）；文件按二进制流复制，内容原样。
  */
-async function copyDirectoryTree(
-  source: FileSystemDirectoryHandle,
-  target: FileSystemDirectoryHandle,
+async function copySkillFolder(
+  fs: Directory,
+  source: Directory,
+  from: string,
+  to: string,
 ): Promise<void> {
-  for await (const entry of source.values()) {
-    if (entry.name.startsWith('.')) {
-      continue
-    }
-    if (entry.kind === 'directory') {
-      const subTarget = await target.getDirectoryHandle(entry.name, { create: true })
-      await copyDirectoryTree(entry as FileSystemDirectoryHandle, subTarget)
-      continue
-    }
-    const file = await (entry as FileSystemFileHandle).getFile()
-    const targetHandle = await target.getFileHandle(entry.name, { create: true })
-    const writable = await targetHandle.createWritable()
-    await writable.write(file)
-    await writable.close()
-  }
+  await fs.copyFrom(source, from, to, { skip: (_, entry) => entry.name.startsWith('.') })
 }

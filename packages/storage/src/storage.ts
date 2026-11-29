@@ -1,4 +1,5 @@
 import { StorageError } from './errors'
+import { createBrowserStorage } from './browser/storage'
 import type {
   Directory,
   OpenProjectOptions,
@@ -15,7 +16,7 @@ type BackendFactory = () => Storage | null
  * 后端表，按优先级排列；每次都现取，环境的判断留在后端自己的自检里。
  * 内存实现只给测试用，由测试直接创建，不进这张表。
  */
-const backends: BackendFactory[] = []
+const backends: BackendFactory[] = [createBrowserStorage]
 
 /** 取表里第一个自检可用的后端。 */
 function selectBackend(): Storage | null {

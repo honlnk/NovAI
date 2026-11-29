@@ -9,7 +9,7 @@ import {
   rescanProject,
   writeProjectTextFile,
 } from './project-fs'
-import { getProjectContentStamp, getCachedFileHandle, isProjectStorageSlow } from './project-tree-cache'
+import { getProjectContentStamp, isProjectStorageSlow } from './project-tree-cache'
 import { buildElementReferenceIndex } from '../elements/reference-index'
 import { sweepExpiredSpillFiles } from '../agent/spill'
 import { AGENT_LOG_PATH, writeAgentLog } from '../logging/agent-log'
@@ -188,7 +188,6 @@ describe('慢存储：目录树留用', () => {
     expect(pathsOf(tree)).toEqual(expect.arrayContaining(['plans/主线（改）.md']))
     expect(pathsOf(tree)).not.toContain('plans/主线.md')
     expect(pathsOf(tree)).not.toContain('chapters/第001章-开端.txt')
-    expect(getCachedFileHandle(root, 'elements/characters/林澜.md')).toBeUndefined()
     // plans 列一次（移动的新文件），chapters 列一次，elements/characters 列一次
     expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path).sort()).toEqual([
       'chapters',

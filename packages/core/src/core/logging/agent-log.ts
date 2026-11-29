@@ -1,4 +1,4 @@
-import { recordProjectWrite } from "../fs/project-tree-cache";
+import { createDirectoryFromHandle } from "../fs/storage";
 import type { ProjectSnapshot } from "../../types/project";
 
 export const AGENT_LOG_PATH = ".novel/logs/agent.log.jsonl";
@@ -49,7 +49,10 @@ export async function writeAgentLog(
   const nextWrite = previousWrite
     .catch(() => undefined)
     .then(() =>
-      appendText(project.handle, AGENT_LOG_PATH, `${JSON.stringify(entry)}\n`),
+      createDirectoryFromHandle(project.handle).appendText(
+        AGENT_LOG_PATH,
+        `${JSON.stringify(entry)}\n`,
+      ),
     )
     .catch((error) => {
       console.warn("写入 Agent 日志失败", error);
@@ -146,39 +149,4 @@ function formatLocalIsoWithOffset(date: Date) {
     ":",
     minutes,
   ].join("");
-}
-
-async function appendText(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-  content: string,
-) {
-  const fileHandle = await ensureFileHandle(rootHandle, path);
-  const file = await fileHandle.getFile();
-  const writable = await fileHandle.createWritable({ keepExistingData: true });
-
-  await writable.seek(file.size);
-  await writable.write(content);
-  await writable.close();
-  recordProjectWrite(rootHandle, path, fileHandle);
-}
-
-async function ensureFileHandle(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-) {
-  const segments = path.split("/").filter(Boolean);
-  const fileName = segments.pop();
-
-  if (!fileName) {
-    throw new Error(`Invalid log file path: ${path}`);
-  }
-
-  let current = rootHandle;
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment, { create: true });
-  }
-
-  return current.getFileHandle(fileName, { create: true });
 }

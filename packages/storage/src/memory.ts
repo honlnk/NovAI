@@ -86,6 +86,7 @@ function toStat(node: MemoryNode): FileStat {
 function bind(node: MemoryDirectory, container: Container | null, traits: Traits): Directory {
   const notifier = createNotifier()
   const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
   let selfRemoved = false
 
   /** 目录被删掉（自己删了自己，或被上一级删掉）之后，对它的一切动作都按不存在处理。 */
@@ -172,7 +173,7 @@ function bind(node: MemoryDirectory, container: Container | null, traits: Traits
 
     async readText(path) {
       requireAlive()
-      return new TextDecoder().decode(await directory.readBytes(path))
+      return decoder.decode(await directory.readBytes(path))
     },
 
     async readBytes(path) {
@@ -185,6 +186,18 @@ function bind(node: MemoryDirectory, container: Container | null, traits: Traits
         throw typeMismatch(path)
       }
       return target.data.slice()
+    },
+
+    async readTextWithStat(path) {
+      requireAlive()
+      const target = resolve(node, path)
+      if (!target) {
+        throw notFound(path)
+      }
+      if (isDirectory(target)) {
+        throw typeMismatch(path)
+      }
+      return { ...toStat(target), text: decoder.decode(target.data) }
     },
 
     async writeText(path, content) {

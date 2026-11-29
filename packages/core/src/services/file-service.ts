@@ -3,6 +3,7 @@ import {
   rescanProject,
   writeProjectTextFile,
 } from '../core/fs/project-fs'
+import { isNotFoundError } from '../core/fs/storage'
 import { hashContent } from '../core/util/hash'
 
 import {
@@ -17,6 +18,14 @@ import type {
   FileContentView,
   ProjectFileNodeView,
 } from './types'
+
+/**
+ * 读文件时的「文件或目录不存在」。界面据此把「文件已被外部删除」与「读取失败」区分开：
+ * 判定只有引擎里的一份（认存储层的错误码），界面不自己看错误对象。
+ */
+export function isFileNotFound(error: unknown): boolean {
+  return isNotFoundError(error)
+}
 
 export async function listFiles(projectId: string): Promise<ProjectFileNodeView[]> {
   const project = requireRuntimeProject(projectId)

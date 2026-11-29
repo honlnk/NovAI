@@ -16,6 +16,9 @@ export type FileStat = {
   lastModified?: number
 }
 
+/** 读出来的一个文本文件：内容加上文件的状态。 */
+export type TextFile = FileStat & { text: string }
+
 export type WalkEntry = FileEntry & {
   /** 相对目录对象根的路径。 */
   path: string
@@ -68,6 +71,8 @@ export interface Directory {
   stat(path: string): Promise<FileStat | null>
   readText(path: string): Promise<string>
   readBytes(path: string): Promise<Uint8Array>
+  /** 读文本并带回文件的状态，只读一次磁盘（`stat` 加 `readText` 要读两次）。 */
+  readTextWithStat(path: string): Promise<TextFile>
   /** 自动创建父目录。 */
   writeText(path: string, content: string): Promise<void>
   writeBytes(path: string, data: Uint8Array): Promise<void>

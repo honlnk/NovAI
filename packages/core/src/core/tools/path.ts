@@ -188,6 +188,5 @@ export function assertWritableTextFilePath(path: string): void {
   }
 }
 
-export function isNotFoundError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'NotFoundError'
-}
+/** 找不到的判定在存储层接缝里，全引擎共用一份。 */
+export { isNotFoundError } from '../fs/storage'

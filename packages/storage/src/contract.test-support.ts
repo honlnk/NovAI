@@ -28,7 +28,7 @@ export type StorageFixture = {
   cancelled: Storage
 }
 
-async function rejectionCode(action: PromiseLike<unknown>): Promise<StorageErrorCode> {
+export async function rejectionCode(action: PromiseLike<unknown>): Promise<StorageErrorCode> {
   let caught: unknown
   try {
     await action
@@ -169,6 +169,18 @@ export function describeDirectoryContract(label: string, make: DirectoryFactory)
       expect(await rejectionCode(collect(fs.walk('nope')))).toBe('not-found')
     })
 
+    it('读文本并带回状态：内容与状态一起给回', async () => {
+      const fs = await make({ 'a/b.md': '正文', 'dir/c.md': 'c' })
+
+      const file = await fs.readTextWithStat('a/b.md')
+      expect(file).toMatchObject({ name: 'b.md', kind: 'file', size: 6, text: '正文' })
+      expect(file.lastModified).toEqual(expect.any(Number))
+
+      expect(await rejectionCode(fs.readTextWithStat('dir'))).toBe('type-mismatch')
+      expect(await rejectionCode(fs.readTextWithStat('nope.md'))).toBe('not-found')
+      expect(await rejectionCode(fs.readTextWithStat('a//b/./c.md'))).toBe('not-found')
+    })
+
     it('追加：文件不存在则创建（含父目录）；已有内容接在后面', async () => {
       const fs = await make()
 
@@ -304,6 +316,7 @@ export function describeDirectoryContract(label: string, make: DirectoryFactory)
       const bad = ['../x', 'a/../b', 'dir/../../x', '/abs', '//x']
       const actions: Array<[string, (path: string) => PromiseLike<unknown>]> = [
         ['readText', (path) => fs.readText(path)],
+        ['readTextWithStat', (path) => fs.readTextWithStat(path)],
         ['writeText', (path) => fs.writeText(path, 'x')],
         ['appendText', (path) => fs.appendText(path, 'x')],
         ['stat', (path) => fs.stat(path)],
@@ -327,7 +340,13 @@ export function describeDirectoryContract(label: string, make: DirectoryFactory)
       }
 
       // 指不到条目的空路径同样不合法；能指自身的动作除外
-      for (const action of [fs.readText(''), fs.appendText('', 'x'), fs.move('', 'x'), fs.remove('')]) {
+      for (const action of [
+        fs.readText(''),
+        fs.readTextWithStat(''),
+        fs.appendText('', 'x'),
+        fs.move('', 'x'),
+        fs.remove(''),
+      ]) {
         expect(await rejectionCode(action)).toBe('invalid-path')
       }
 

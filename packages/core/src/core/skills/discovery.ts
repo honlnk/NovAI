@@ -1,3 +1,4 @@
+import { createDirectoryFromHandle, isNotFoundError, type Directory, type FileEntry } from '../fs/storage'
 import { parseSkillFile } from './frontmatter'
 import {
   SKILL_DESCRIPTION_MAX_LENGTH,
@@ -17,7 +18,7 @@ import type { ProjectSnapshot } from '../../types/project'
  * 子文件夹，含 `SKILL.md`（大小写精确）者为技能候选；解析 frontmatter、产出
  * 包内清单与诊断。
  *
- * 遍历走活句柄（`skills/` 子树）而非快照 `project.tree`（施工偏差，见施工日志）：
+ * 遍历走磁盘（`skills/` 子树）而非快照 `project.tree`（施工偏差，见施工日志）：
  * 快照树在 AI 同轮新建/修改后不刷新，无法满足「LoadSkill 每次调用重新发现、
  * 同轮新建立即可加载」；只扫 `skills/` 子树，成本远小于全树重扫（对齐 timeline
  * 工具按需自扫描的先例）。没有 `skills/` 目录或目录为空：发现结果为空，不注入、不报错。
@@ -25,17 +26,21 @@ import type { ProjectSnapshot } from '../../types/project'
 export async function discoverSkills(project: ProjectSnapshot): Promise<SkillDiscoveryOutcome> {
   const skills: SkillMetadata[] = []
   const diagnostics: SkillDiagnostic[] = []
+  const fs = createDirectoryFromHandle(project.handle)
 
-  const skillsDir = await getDirectoryIfExists(project.handle, SKILLS_DIRECTORY)
-  if (!skillsDir) {
+  let entries: FileEntry[]
+  try {
+    entries = await fs.list(SKILLS_DIRECTORY)
+  } catch {
+    // 没有 skills/ 目录（或读不到）：发现结果为空
     return { skills, diagnostics }
   }
 
-  for await (const entry of skillsDir.values()) {
+  for (const entry of entries) {
     if (entry.kind !== 'directory' || entry.name.startsWith('.')) {
       continue
     }
-    const skill = await discoverSkillFolder(entry as FileSystemDirectoryHandle, entry.name, diagnostics)
+    const skill = await discoverSkillFolder(fs, entry.name, diagnostics)
     if (skill) {
       skills.push(skill)
     }
@@ -47,7 +52,7 @@ export async function discoverSkills(project: ProjectSnapshot): Promise<SkillDis
 
 /** 发现单个技能文件夹：无 SKILL.md（或大小写不符）静默跳过；一个坏技能不阻塞他者。 */
 async function discoverSkillFolder(
-  folder: FileSystemDirectoryHandle,
+  fs: Directory,
   folderName: string,
   diagnostics: SkillDiagnostic[],
 ): Promise<SkillMetadata | null> {
@@ -56,15 +61,14 @@ async function discoverSkillFolder(
 
   let content: string
   try {
-    const fileHandle = await folder.getFileHandle(SKILL_FILE_NAME)
-    // 大小写精确（§3.1）：大小写不敏感文件系统上 getFileHandle 可能命中 skill.md 变体
-    if (fileHandle.name !== SKILL_FILE_NAME) {
+    const info = await fs.stat(skillFilePath)
+    // 大小写精确（§3.1）：大小写不敏感文件系统上同名的变体也可能被找到，只认磁盘上就叫 SKILL.md 的
+    if (!info || info.kind !== 'file' || info.name !== SKILL_FILE_NAME) {
       return null
     }
-    content = await (await fileHandle.getFile()).text()
+    content = await fs.readText(skillFilePath)
   } catch (error) {
-    const isMissing = error instanceof DOMException && error.name === 'NotFoundError'
-    if (isMissing) {
+    if (isNotFoundError(error)) {
       // 无 SKILL.md：不是技能候选（skills/ 根自身的 SKILL.md 天然不认——只遍历子文件夹）
       return null
     }
@@ -125,7 +129,7 @@ async function discoverSkillFolder(
     })
   }
 
-  const { files, filesOmitted } = await collectManifest(folder)
+  const { files, filesOmitted } = await collectManifest(fs, directory)
   if (filesOmitted !== undefined) {
     diagnostics.push({
       code: 'skill_too_many_files',
@@ -153,11 +157,11 @@ async function discoverSkillFolder(
  * 包内清单：递归遍历技能文件夹（跳过点开头条目），不含 SKILL.md；按 path 排序。
  * 上限 SKILL_MANIFEST_MAX_FILES 条，超出截断并返回未列出数（诊断由调用方发）。
  */
-async function collectManifest(folder: FileSystemDirectoryHandle): Promise<{
+async function collectManifest(fs: Directory, directory: string): Promise<{
   files: SkillFileEntry[]
   filesOmitted?: number
 }> {
-  const rawEntries = await walkFolder(folder, '')
+  const rawEntries = await walkFolder(fs, directory, '')
 
   rawEntries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 
@@ -173,23 +177,25 @@ async function collectManifest(folder: FileSystemDirectoryHandle): Promise<{
 
 type RawManifestEntry = { path: string; size: number }
 
-async function walkFolder(folder: FileSystemDirectoryHandle, prefix: string): Promise<RawManifestEntry[]> {
+/** 逐层列出技能文件夹；文件大小问一次路径状态。 */
+async function walkFolder(fs: Directory, directory: string, prefix: string): Promise<RawManifestEntry[]> {
   const entries: RawManifestEntry[] = []
 
-  for await (const entry of folder.values()) {
+  for (const entry of await fs.list(directory)) {
     if (entry.name.startsWith('.')) {
       continue
     }
+    const entryPath = `${directory}/${entry.name}`
     if (entry.kind === 'directory') {
-      entries.push(...(await walkFolder(entry as FileSystemDirectoryHandle, `${prefix}${entry.name}/`)))
+      entries.push(...(await walkFolder(fs, entryPath, `${prefix}${entry.name}/`)))
       continue
     }
     if (prefix === '' && entry.name === SKILL_FILE_NAME) {
       continue
     }
     try {
-      const file = await (entry as FileSystemFileHandle).getFile()
-      entries.push({ path: `${prefix}${entry.name}`, size: file.size })
+      const info = await fs.stat(entryPath)
+      entries.push({ path: `${prefix}${entry.name}`, size: info?.size ?? 0 })
     } catch {
       // 单个附属文件读取失败：清单里少一条即可，不阻塞技能整体
     }
@@ -204,20 +210,4 @@ function toSkillFileEntry(entry: RawManifestEntry): SkillFileEntry {
     size: entry.size,
     kind: classifySkillFile(entry.path),
   }
-}
-
-/** 逐级解析目录路径；不存在返回 null（不创建）。 */
-async function getDirectoryIfExists(
-  rootHandle: FileSystemDirectoryHandle,
-  path: string,
-): Promise<FileSystemDirectoryHandle | null> {
-  let current = rootHandle
-  for (const segment of path.split('/').filter(Boolean)) {
-    try {
-      current = await current.getDirectoryHandle(segment)
-    } catch {
-      return null
-    }
-  }
-  return current
 }

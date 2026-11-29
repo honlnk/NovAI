@@ -1,19 +1,10 @@
+import { createDirectoryFromHandle } from '../fs/storage'
+
 const DATABASE_NAME = 'novai-projects'
 const DATABASE_VERSION = 2
 const STORE_NAME = 'recent-projects'
 const LAST_PROJECT_KEY = 'last-opened'
 const MAX_RECENT_PROJECTS = 8
-
-type PermissionMode = 'read' | 'readwrite'
-
-type FileSystemPermissionDescriptor = {
-  mode?: PermissionMode
-}
-
-type PersistableDirectoryHandle = FileSystemDirectoryHandle & {
-  queryPermission?: (descriptor?: FileSystemPermissionDescriptor) => Promise<PermissionState>
-  requestPermission?: (descriptor?: FileSystemPermissionDescriptor) => Promise<PermissionState>
-}
 
 export type LastProjectRecord = {
   key: typeof LAST_PROJECT_KEY | `project-${string}`
@@ -189,14 +180,9 @@ export async function updateRecentProjectCounts(
   }
 }
 
+/** 目录是否仍持有读写权限（只查询，不弹框）。 */
 export async function hasProjectPermission(handle: FileSystemDirectoryHandle) {
-  const target = handle as PersistableDirectoryHandle
-
-  if (!target.queryPermission) {
-    return false
-  }
-
-  return (await target.queryPermission({ mode: 'readwrite' }).catch(() => null)) === 'granted'
+  return createDirectoryFromHandle(handle).checkAccess()
 }
 
 /**
@@ -205,17 +191,7 @@ export async function hasProjectPermission(handle: FileSystemDirectoryHandle) {
  * 这不是真实失败，由上层转成待授权提醒。
  */
 export async function requestProjectPermission(handle: FileSystemDirectoryHandle) {
-  const target = handle as PersistableDirectoryHandle
-
-  if (await hasProjectPermission(handle)) {
-    return true
-  }
-
-  if (!target.requestPermission) {
-    return false
-  }
-
-  return (await target.requestPermission({ mode: 'readwrite' }).catch(() => null)) === 'granted'
+  return createDirectoryFromHandle(handle).requestAccess()
 }
 
 export function toLastProjectSummary(record: LastProjectRecord): LastProjectSummary {

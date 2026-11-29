@@ -1,14 +1,6 @@
 import { createDefaultConfig, createDefaultManifest, DEFAULT_CONFIG, DEFAULT_ELEMENT_SCHEMA, DEFAULT_OUTLINE_TEMPLATE, DEFAULT_SYSTEM_PROMPT, isElementManagerPermissionPreset, isForeshadowingStatusMode, isModelProtocol, isPermissionPreset, isReasoningEffort, isSearchProvider } from '../project/defaults'
-import {
-  cloneTree,
-  dropCachedProjectHandle,
-  getCachedDirectoryHandle,
-  getCachedFileHandle,
-  recordProjectRemoval,
-  recordProjectWrite,
-  rescanProjectTree,
-  scanProjectTree,
-} from './project-tree-cache'
+import { cloneTree, rescanProjectTree, scanProjectTree } from './project-tree-cache'
+import { createDirectoryFromHandle, isStorageError, toBrowserHandle, type StorageErrorCode } from './storage'
 
 import type {
   ProjectInspection,
@@ -39,6 +31,9 @@ const REQUIRED_DIRECTORY_PATHS = [
 
 const OUTLINES_DIRECTORY = 'prompts/outlines'
 const LEGACY_SCENES_DIRECTORY = 'prompts/scenes'
+
+/** 列目录时遇到这几种错误码都按「目录不存在」处理（路径非法与指到文件上同样列不出东西） */
+const MISSING_DIRECTORY_CODES = new Set<StorageErrorCode>(['not-found', 'type-mismatch', 'invalid-path'])
 
 /**
  * 结构阶段各段的步数。服务层把多段拼成一个动作（如「打开项目」= 体检 + 修复 + 读取）时
@@ -110,7 +105,7 @@ export async function createProject(
   const parentHandle = await window.showDirectoryPicker({ mode: 'readwrite' })
   const total = CREATE_STEPS + LOAD_STEPS
   const structure = createStructureReporter(onProgress, { offset: 0, total })
-  const rootHandle = await parentHandle.getDirectoryHandle(projectName, { create: true })
+  const rootHandle = toBrowserHandle(await createDirectoryFromHandle(parentHandle).ensureSubdirectory(projectName))
   const projectId = createProjectId()
 
   for (const directoryPath of REQUIRED_DIRECTORY_PATHS) {
@@ -369,15 +364,14 @@ async function migrateScenesToOutlines(rootHandle: FileSystemDirectoryHandle): P
  * 读取项目中的单个文本文件，并补充格式与更新时间信息，方便页面直接预览。
  */
 export async function readProjectFile(snapshot: ProjectSnapshot, path: string): Promise<ProjectFileContent> {
-  const file = await openFile(snapshot.handle, path)
-  const content = await file.text()
+  const file = await createDirectoryFromHandle(snapshot.handle).readTextWithStat(path)
 
   return {
     path,
     name: file.name,
-    content,
+    content: file.text,
     format: inferFormat(file.name),
-    updatedAt: new Date(file.lastModified).toISOString(),
+    updatedAt: new Date(file.lastModified ?? Date.now()).toISOString(),
   }
 }
 
@@ -406,31 +400,18 @@ export async function listFilesInDirectory(
   rootHandle: FileSystemDirectoryHandle,
   dirPath: string,
 ): Promise<string[]> {
-  let directory: FileSystemDirectoryHandle
-  try {
-    directory = await resolveDirectoryHandle(rootHandle, dirPath)
-  } catch {
-    // 目录不存在（或路径非法）视为空
-    return []
-  }
-
-  const paths: string[] = []
   const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
-  try {
-    for await (const entry of directory.values()) {
-      if (entry.kind === 'file') {
-        paths.push(`${prefix}${entry.name}`)
-      }
-    }
-  } catch (error) {
-    // 留用的目录句柄读不到目录了（外部删除）：丢弃它，下一次调用才会重新查找；这一次同样按「不存在」处理
-    if (!isNotFound(error) || !getCachedDirectoryHandle(rootHandle, dirPath)) {
-      throw error
-    }
-    dropCachedProjectHandle(rootHandle, dirPath)
-  }
 
-  return paths
+  try {
+    const entries = await createDirectoryFromHandle(rootHandle).list(dirPath)
+    return entries.filter((entry) => entry.kind === 'file').map((entry) => `${prefix}${entry.name}`)
+  } catch (error) {
+    // 目录不存在（或路径非法、留用的句柄已随外部删除失效）视为空；其余错误（如没有权限）照旧上抛
+    if (isStorageError(error) && MISSING_DIRECTORY_CODES.has(error.code)) {
+      return []
+    }
+    throw error
+  }
 }
 
 /**
@@ -668,7 +649,8 @@ export async function readProjectTextFile(rootHandle: FileSystemDirectoryHandle,
 }
 
 export async function getProjectTextFile(rootHandle: FileSystemDirectoryHandle, path: string) {
-  return openFile(rootHandle, path)
+  const file = await createDirectoryFromHandle(rootHandle).readTextWithStat(path)
+  return new File([file.text], file.name, { lastModified: file.lastModified ?? Date.now() })
 }
 
 /**
@@ -795,12 +777,7 @@ function inferFormat(name: string): ProjectFileContent['format'] {
 }
 
 async function ensureDirectory(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment, { create: true })
-  }
+  await createDirectoryFromHandle(rootHandle).ensureDirectory(path)
 }
 
 async function pathExists(
@@ -809,13 +786,8 @@ async function pathExists(
   kind: 'file' | 'directory',
 ) {
   try {
-    if (kind === 'file') {
-      await resolveFileHandle(rootHandle, path)
-    } else {
-      await resolveDirectoryHandle(rootHandle, path)
-    }
-
-    return true
+    const info = await createDirectoryFromHandle(rootHandle).stat(path)
+    return info?.kind === kind
   } catch {
     return false
   }
@@ -846,11 +818,8 @@ async function resolveProjectNameForRepair(rootHandle: FileSystemDirectoryHandle
 }
 
 async function writeText(rootHandle: FileSystemDirectoryHandle, path: string, content: string) {
-  const fileHandle = await ensureFileHandle(rootHandle, path)
-  const writable = await fileHandle.createWritable()
-  await writable.write(content)
-  await writable.close()
-  recordProjectWrite(rootHandle, path, fileHandle)
+  // 写入经目录对象完成，树缓存的改动登记由它的改动通知触发
+  await createDirectoryFromHandle(rootHandle).writeText(path, content)
 }
 
 async function writeJson(rootHandle: FileSystemDirectoryHandle, path: string, value: unknown) {
@@ -863,119 +832,17 @@ async function readJson<T>(rootHandle: FileSystemDirectoryHandle, path: string):
 }
 
 async function readText(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const file = await openFile(rootHandle, path)
-  return file.text()
-}
-
-/**
- * 打开文件。慢存储上直接用留用的句柄；留用的句柄已经读不到文件（外部删除后重建）时
- * 丢弃它，照旧逐级查找。
- */
-async function openFile(rootHandle: FileSystemDirectoryHandle, path: string): Promise<File> {
-  const fileHandle = await resolveFileHandle(rootHandle, path)
-
-  if (!getCachedFileHandle(rootHandle, path)) {
-    return fileHandle.getFile()
-  }
-
-  try {
-    return await fileHandle.getFile()
-  } catch (error) {
-    if (!isNotFound(error)) {
-      throw error
-    }
-    dropCachedProjectHandle(rootHandle, path)
-    return (await resolveFileHandle(rootHandle, path)).getFile()
-  }
-}
-
-function isNotFound(error: unknown) {
-  return error instanceof DOMException && error.name === 'NotFoundError'
+  return createDirectoryFromHandle(rootHandle).readText(path)
 }
 
 async function removeFile(rootHandle: FileSystemDirectoryHandle, path: string) {
   const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
 
-  if (!fileName) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  const parentHandle = await resolveDirectoryHandle(rootHandle, segments.join('/'))
-  await parentHandle.removeEntry(fileName)
-  recordProjectRemoval(rootHandle, path)
-}
-
-async function ensureFileHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-
-  if (!fileName) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  let current = rootHandle
-
-  // 慢存储上父目录的句柄留用着：直接用，省掉逐级查找；目录已被外部挪走时照旧逐级创建
-  const cachedParent = getCachedDirectoryHandle(rootHandle, segments.join('/'))
-  if (cachedParent) {
-    try {
-      return await cachedParent.getFileHandle(fileName, { create: true })
-    } catch (error) {
-      if (!isNotFound(error)) {
-        throw error
-      }
-      dropCachedProjectHandle(rootHandle, segments.join('/'))
-    }
-  }
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment, { create: true })
-  }
-
-  return current.getFileHandle(fileName, { create: true })
-}
-
-async function resolveFileHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const cached = getCachedFileHandle(rootHandle, path)
-  if (cached) {
-    return cached
-  }
-
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-
-  if (!fileName) {
-    throw new Error(`Invalid file path: ${path}`)
-  }
-
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return current.getFileHandle(fileName)
-}
-
-async function resolveDirectoryHandle(rootHandle: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split('/').filter(Boolean)
   if (segments.length === 0) {
-    return rootHandle
+    throw new Error(`Invalid file path: ${path}`)
   }
 
-  const cached = getCachedDirectoryHandle(rootHandle, path)
-  if (cached) {
-    return cached
-  }
-
-  let current = rootHandle
-
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment)
-  }
-
-  return current
+  await createDirectoryFromHandle(rootHandle).remove(segments.join('/'))
 }
 
 function summarizeProject(
