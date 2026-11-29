@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { StorageError } from './errors'
+import { StorageError, type StorageErrorCode } from './errors'
 import type {
   Directory,
   DirectoryChange,
   FileEntry,
   Storage,
-  StorageErrorCode,
   WalkEntry,
 } from './types'
 

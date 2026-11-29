@@ -11,7 +11,7 @@ import { createAgentTools } from '../../agent/tools'
 import { createReadFileState } from './read-file-state'
 import { hashContent } from '../../util/hash'
 import type { ProjectSnapshot } from '../../../types/project'
-import type { Directory } from '../../fs/storage'
+import type { Directory, TextFile } from '../../fs/storage'
 import type { ToolRuntime } from '../types'
 
 describe('file tools', () => {
@@ -220,7 +220,9 @@ describe('file tools', () => {
       const state = runtime.readFileStates?.get('chapters/第001章-初遇.txt')
       expect(state).toBeDefined()
       expect(state?.sourceTool).toBe('Edit')
-      expect(state?.contentHash).toBe(createReadFileState('chapters/第001章-初遇.txt', '新内容', new File([], 'x')).contentHash)
+      // 只比内容哈希：它只由内容算出，与文件信息无关
+      const written: TextFile = { name: '第001章-初遇.txt', kind: 'file', size: 9, lastModified: 0, text: '新内容' }
+      expect(state?.contentHash).toBe(createReadFileState('chapters/第001章-初遇.txt', '新内容', written).contentHash)
     })
 
     it('外部 touch（mtime 变新但内容未变）不误拦：hash 兜底放行', async () => {
