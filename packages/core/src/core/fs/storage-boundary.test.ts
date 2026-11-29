@@ -10,7 +10,7 @@
  * 2. 引擎里不得出现目录句柄类型与目录选择器；存储包只能被接缝模块与测试辅助模块导入（守卫②）。
  * 3. 界面层不得导入存储包，不得出现目录句柄与目录选择器。
  *
- * 守卫②的范围第 4 期才扩到引擎的测试文件（守卫③）。
+ * 守卫②的范围第 4 期才扩到引擎的测试文件（守卫③）。两边环境声明里的句柄类型第 3 期已删，不设豁免。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -54,13 +54,8 @@ const APP_SOURCES_BY_PATH = toSources(RAW_APP_SOURCES, 'app/src/')
 /** 允许经手句柄、允许导入存储包的模块。 */
 const SEAM = new Set(['core/fs/storage.ts', 'core/fs/test-support.ts'])
 
-/** 两边各自的环境声明：里面的句柄类型第 3 期才删，在那之前豁免。 */
-const DECLARATIONS = new Set(['env.d.ts'])
-
-/** 受检的引擎源码：不含测试文件（守卫③第 4 期才扩到测试）、接缝与测试辅助两个模块、环境声明。 */
-const SOURCES = [...SOURCES_BY_PATH].filter(
-  ([path]) => !/\.test\.ts$/.test(path) && !SEAM.has(path) && !DECLARATIONS.has(path),
-)
+/** 受检的引擎源码：不含测试文件（守卫③第 4 期才扩到测试）与接缝、测试辅助两个模块。 */
+const SOURCES = [...SOURCES_BY_PATH].filter(([path]) => !/\.test\.ts$/.test(path) && !SEAM.has(path))
 
 /** 句柄操作：正则与它在计划里的叫法。 */
 const RAW_HANDLE_CALLS: Array<[RegExp, string]> = [
@@ -146,11 +141,11 @@ describe('存储层边界守卫', () => {
     expect(SOURCES_BY_PATH.get('core/fs/project-fs.ts')).toContain('getStorage()')
     expect(SOURCES_BY_PATH.get('services/agent-service.ts')).toContain('confirmationMap.values()')
     expect(SOURCES_BY_PATH.get('core/fs/project-tree-cache.test.ts')).toBeDefined()
-    expect(SOURCES_BY_PATH.get('env.d.ts')).toContain('interface FileSystemDirectoryHandle')
+    expect(SOURCES_BY_PATH.get('env.d.ts')).toBeDefined()
     expect(SOURCES_BY_PATH.get('core/fs/test-support.ts')).toContain("from '@novai/storage'")
     expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/storage.ts')
     expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/test-support.ts')
-    expect(SOURCES.map(([path]) => path)).not.toContain('env.d.ts')
+    expect(SOURCES.map(([path]) => path)).toContain('env.d.ts')
     expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/project-tree-cache.test.ts')
 
     expect(SOURCES.flatMap(([path, source]) => violations(path, source))).toEqual([])
@@ -160,9 +155,9 @@ describe('存储层边界守卫', () => {
     expect(APP_SOURCES_BY_PATH.has('stores/skill.ts')).toBe(true)
     expect(APP_SOURCES_BY_PATH.has('components/category/SkillList.vue')).toBe(true)
     expect(APP_SOURCES_BY_PATH.has('components/category/SkillList.spec.ts')).toBe(true)
-    expect(APP_SOURCES_BY_PATH.get('env.d.ts')).toContain('interface FileSystemDirectoryHandle')
+    expect(APP_SOURCES_BY_PATH.get('env.d.ts')).toBeDefined()
+    expect(APP_SOURCES_BY_PATH.has('main.ts')).toBe(true)
 
-    const checked = [...APP_SOURCES_BY_PATH].filter(([path]) => !DECLARATIONS.has(path))
-    expect(checked.flatMap(([path, source]) => violations(`app/${path}`, source))).toEqual([])
+    expect([...APP_SOURCES_BY_PATH].flatMap(([path, source]) => violations(`app/${path}`, source))).toEqual([])
   })
 })
