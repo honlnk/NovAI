@@ -1,3 +1,4 @@
+import type { Directory } from '../core/fs/storage'
 import type { ModelProtocol, ReasoningEffort } from './ai'
 
 /**
@@ -215,7 +216,8 @@ export type ProjectSnapshot = {
   id: string
   name: string
   rootName: string
-  handle: FileSystemDirectoryHandle
+  /** 项目根目录。对它用相对路径发动作；底下是浏览器还是别的什么，引擎不知道（《存储层抽离施工计划》§4.3）。 */
+  fs: Directory
   config: ProjectConfig
   manifest: ProjectManifest
   tree: TreeNode[]

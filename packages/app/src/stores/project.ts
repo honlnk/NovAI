@@ -19,6 +19,7 @@ import {
   FileExistsError,
   FileSaveConflictError,
   createFile,
+  isFileNotFound,
   readFile,
   refreshFiles,
   writeFile,
@@ -477,8 +478,8 @@ export const useProjectStore = defineStore('project', () => {
       const file = await readFile(projectId, path)
       return { kind: 'ok', file }
     } catch (error) {
-      // 文件系统 API 的「不存在」信号（getFileHandle/getDirectoryHandle 抛 NotFoundError）
-      if (error instanceof DOMException && error.name === 'NotFoundError') {
+      // 文件已被外部删除（存储层报「不存在」）；其余错误才是读取失败
+      if (isFileNotFound(error)) {
         return { kind: 'missing' }
       }
       return { kind: 'unreadable', message: toMessage(error, '读取文件失败') }

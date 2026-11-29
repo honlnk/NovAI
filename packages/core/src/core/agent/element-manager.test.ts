@@ -38,7 +38,7 @@ function fakeProject(): ProjectSnapshot {
     id: 'proj-elementManager',
     name: '要素管理员测试项目',
     config: stubConfig,
-    handle: {},
+    fs: {},
   } as unknown as ProjectSnapshot
 }
 

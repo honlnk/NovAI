@@ -19,7 +19,7 @@ import {
   searchElementEntries,
 } from '../core/elements/reference-index'
 import { loadTimelineLedger } from '../core/timeline/store'
-import { rescanProject, writeProjectTextFile } from '../core/fs/project-fs'
+import { rescanProject } from '../core/fs/project-fs'
 import { createTrashPath } from '../core/fs/trash'
 import { writeJsonLedger } from '../core/ledger/json-ledger'
 import type { ElementReferenceIndex } from '../core/elements/reference-index'
@@ -319,7 +319,7 @@ export async function reinitializeLedger(projectId: string, source: 'ui' | 'agen
   }
 
   const trashPath = createTrashPath(RELATION_LEDGER_PATH)
-  await writeProjectTextFile(project.handle, trashPath, corrupt.raw)
+  await project.fs.writeText(trashPath, corrupt.raw)
   await writeJsonLedger({
     project,
     path: RELATION_LEDGER_PATH,

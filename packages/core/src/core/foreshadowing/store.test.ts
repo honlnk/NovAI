@@ -1,119 +1,34 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { scanForeshadowingCards } from './catalog'
 import { parseForeshadowingFile } from './parser'
 import { createForeshadowingCard, deleteForeshadowingCard, readForeshadowingCard, updateForeshadowingCard } from './store'
 import { hashContent } from '../util/hash'
 import { ForeshadowingConflictError, ForeshadowingError } from '../../types/foreshadowing'
-import { writeProjectTextFile } from '../fs/project-fs'
-
-/* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
+import type { Directory } from '../fs/storage'
 
 /* ---------- 测试 ---------- */
 
-let root: MemoryDirectoryHandle
+let fs: Directory
 
 function project() {
-  return { handle: root }
+  return { fs }
 }
 
-function collectFiles(): Record<string, string> {
+/** 磁盘上的全部文件（路径 → 内容），经目录对象的公开动作读出。 */
+async function collectFiles(): Promise<Record<string, string>> {
   const files: Record<string, string> = {}
-  collectSync(root.__entry, '')
-  return files
-
-  function collectSync(entry: MemoryDirectoryEntry, prefix: string) {
-    for (const [name, child] of entry.entries) {
-      if (child.kind === 'directory') {
-        collectSync(child, `${prefix}${name}/`)
-      } else {
-        files[`${prefix}${name}`] = child.content
-      }
+  for await (const entry of fs.walk()) {
+    if (entry.kind === 'file') {
+      files[entry.path] = await fs.readText(entry.path)
     }
   }
+  return files
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('project')
+  fs = createMemoryDirectory({ name: 'project' })
 })
 
 describe('createForeshadowingCard', () => {
@@ -130,7 +45,7 @@ describe('createForeshadowingCard', () => {
     expect(card.id).toBe('F-001')
     expect(card.sourcePath).toBe('foreshadowing/F-001-旧照片之谜.md')
 
-    const roundTrip = parseForeshadowingFile(card.sourcePath, collectFiles()[card.sourcePath]!)
+    const roundTrip = parseForeshadowingFile(card.sourcePath, await fs.readText(card.sourcePath))
     expect(roundTrip.card).toEqual({ ...card, sourcePath: undefined as never, ...{} })
     expect(roundTrip.truthBody).toBe('主角是研究员的复制体。')
   })
@@ -174,14 +89,14 @@ describe('updateForeshadowingCard', () => {
 
     expect(updated.id).toBe('F-001')
     expect(updated.sourcePath).toBe('foreshadowing/F-001-母亲的沉默.md')
-    expect(collectFiles()[card.sourcePath]).toBeUndefined()
+    expect(await fs.stat(card.sourcePath)).toBeNull()
   })
 
   it('只替换读者视角时作者真相原样保留', async () => {
     const card = await seed()
     const updated = await updateForeshadowingCard(project(), { id: card.id, readerView: '新的读者视角内容' })
 
-    const roundTrip = parseForeshadowingFile(updated.sourcePath, collectFiles()[updated.sourcePath]!)
+    const roundTrip = parseForeshadowingFile(updated.sourcePath, await fs.readText(updated.sourcePath))
     expect(roundTrip.readerBody).toContain('新的读者视角内容')
     expect(roundTrip.truthBody).toBe('主角是研究员的复制体。')
   })
@@ -242,8 +157,8 @@ describe('updateForeshadowingCard', () => {
     const read = await readForeshadowingCard(project(), card.id)
 
     // 外部编辑器改文件
-    const raw = collectFiles()[card.sourcePath]!
-    await writeProjectTextFile(root, card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
+    const raw = await fs.readText(card.sourcePath)
+    await fs.writeText(card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
 
     await expect(updateForeshadowingCard(project(), {
       id: card.id,
@@ -261,11 +176,11 @@ describe('updateForeshadowingCard', () => {
   it('改名目标被占用时报错且原文件无损', async () => {
     const a = await createForeshadowingCard(project(), { name: '旧名', readerView: 'r', plantedAt: '第一卷/第001章' })
     // 手建一个同 ID 前缀的目标文件构造占用（应用创建的卡片 ID 各自不同，不会互相占用）
-    await writeProjectTextFile(root, 'foreshadowing/F-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
+    await fs.writeText('foreshadowing/F-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
 
     await expect(updateForeshadowingCard(project(), { id: a.id, name: '占用名' }))
       .rejects.toThrow('目标文件已存在')
-    expect(collectFiles()[a.sourcePath]).toBeTruthy()
+    expect(await fs.readText(a.sourcePath)).toBeTruthy()
   })
 })
 
@@ -275,7 +190,7 @@ describe('deleteForeshadowingCard', () => {
     const result = await deleteForeshadowingCard(project(), card.id)
 
     expect(result.trashPath.startsWith('.novel/trash/')).toBe(true)
-    expect(Object.keys(collectFiles())).toEqual([result.trashPath])
+    expect(Object.keys(await collectFiles())).toEqual([result.trashPath])
   })
 
   it('删除不存在的伏笔报错', async () => {
@@ -285,7 +200,7 @@ describe('deleteForeshadowingCard', () => {
 
 describe('scanForeshadowingCards', () => {
   it('手建文件缺 id 时兜底展示；损坏文件进 issues', async () => {
-    await writeProjectTextFile(root, 'foreshadowing/手建.md', '---\nname: 手建伏笔\n---\n\n正文')
+    await fs.writeText('foreshadowing/手建.md', '---\nname: 手建伏笔\n---\n\n正文')
     const scan = await scanForeshadowingCards(project())
 
     expect(scan.cards).toHaveLength(1)
@@ -295,8 +210,8 @@ describe('scanForeshadowingCards', () => {
 
   it('同一 id 的重复文件报告不合并', async () => {
     const content = '---\nid: F-001\nname: A\nplanted_at: 第一卷/第001章\n---\n\n## 读者视角（当时可见事实）\n\nr'
-    await writeProjectTextFile(root, 'foreshadowing/F-001-甲.md', content)
-    await writeProjectTextFile(root, 'foreshadowing/F-001-乙.md', content)
+    await fs.writeText('foreshadowing/F-001-甲.md', content)
+    await fs.writeText('foreshadowing/F-001-乙.md', content)
 
     const scan = await scanForeshadowingCards(project())
     expect(scan.cards).toHaveLength(2)
@@ -439,23 +354,22 @@ describe('updateForeshadowingCard（作者字段控制权计划阶段 2）', () 
   it('旧卡（无结构化数据）首次保存不迁移：保存无关字段不写 payoff_start', async () => {
     const seed = await seedAdvanced()
     // 手工构造旧卡文件：不带 payoff_start/payoff_end
-    const files = collectFiles()
-    const legacy = files[seed.sourcePath]!
+    const legacy = (await fs.readText(seed.sourcePath))
       .replace(/^payoff_start: .*\n/m, '')
       .replace(/^payoff_end: .*\n/m, '')
-    await writeProjectTextFile(project().handle, seed.sourcePath, legacy)
+    await fs.writeText(seed.sourcePath, legacy)
 
     // 保存一个与窗口无关的字段（isRedHerring，不改名避免文件移动）
     await updateForeshadowingCard(project(), { id: seed.id, isRedHerring: true })
 
-    const after = collectFiles()[seed.sourcePath]!
+    const after = await fs.readText(seed.sourcePath)
     expect(after).not.toContain('payoff_start:')
     expect(after).not.toContain('payoff_end:')
     expect(after).toContain('payoff_window: [第一卷/第020章, 第一卷/第030章]')
 
     // 作者保存窗口相关字段时才转换为新表达
     await updateForeshadowingCard(project(), { id: seed.id, payoffEnd: { kind: 'open' } })
-    const converted = collectFiles()[seed.sourcePath]!
+    const converted = await fs.readText(seed.sourcePath)
     expect(converted).toContain('payoff_start: chapter:第一卷/第020章')
     expect(converted).toContain('payoff_end: open')
     expect(converted).toContain('payoff_window: [第一卷/第020章, 开放终点]')
@@ -480,7 +394,7 @@ describe('updateForeshadowingCard（作者字段控制权计划阶段 2）', () 
     expect(card.relatedChapters).toEqual(['第一卷/第006章'])
     expect(card.relatedCharacters).toEqual(['林掌柜', '阿四'])
 
-    const roundTrip = parseForeshadowingFile(card.sourcePath, collectFiles()[card.sourcePath]!)
+    const roundTrip = parseForeshadowingFile(card.sourcePath, await fs.readText(card.sourcePath))
     expect(roundTrip.card.payoffStart).toEqual({ kind: 'relative', target: 15, base: 12, offset: 3 })
     expect(roundTrip.card.payoffEnd).toEqual({ kind: 'future', target: 20 })
 

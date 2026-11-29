@@ -43,7 +43,7 @@ export type RoleConstraintDoc = {
   /** 项目内相对路径（文档定位与日志用） */
   path: string
   /** 读取全文；文件缺失返回 null（注入方降级为 missingNote） */
-  read: (handle: ProjectSnapshot['handle']) => Promise<string | null>
+  read: (fs: ProjectSnapshot['fs']) => Promise<string | null>
   /** 全文 → user-role reminder 文本 */
   buildReminder: (content: string) => string
   /** 文件缺失时的兜底提示（防御性不阻塞运行） */

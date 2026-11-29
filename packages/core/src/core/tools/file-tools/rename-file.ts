@@ -1,4 +1,3 @@
-import { moveProjectTextFile, readProjectTextFile } from '../../fs/project-fs'
 import { assertWritableTextFilePath, isNotFoundError, normalizeProjectPath } from '../path'
 import { assertChapterNumberAvailable, isChapterPath } from '../chapter-name'
 import type { RenameFileInput, RenameFileOutput, ToolDefinition } from '../types'
@@ -29,13 +28,13 @@ export const renameFileTool: ToolDefinition<'RenameFile', RenameFileInput, Renam
 
     // 目标在 chapters/ 下时检测编号是否被占用（排除 fromPath 自身）
     if (isChapterPath(input.toPath)) {
-      await assertChapterNumberAvailable(runtime.project.handle, input.toPath, input.fromPath)
+      await assertChapterNumberAvailable(runtime.project.fs, input.toPath, input.fromPath)
     }
 
-    const content = await readProjectTextFile(runtime.project.handle, input.fromPath)
+    const content = await runtime.project.fs.readText(input.fromPath)
 
     try {
-      await readProjectTextFile(runtime.project.handle, input.toPath)
+      await runtime.project.fs.readText(input.toPath)
       throw new Error(`目标文件已存在：${input.toPath}；RenameFile 不会覆盖已有文件，请换一个新路径`)
     } catch (error) {
       if (!isNotFoundError(error)) {
@@ -43,7 +42,7 @@ export const renameFileTool: ToolDefinition<'RenameFile', RenameFileInput, Renam
       }
     }
 
-    await moveProjectTextFile(runtime.project.handle, input.fromPath, input.toPath)
+    await runtime.project.fs.move(input.fromPath, input.toPath)
 
     return {
       fromPath: input.fromPath,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { createChatSession } from './session'
 import {
@@ -10,11 +11,12 @@ import {
   SESSIONS_DIR,
 } from './session-store'
 import type { ProjectSnapshot } from '../../types/project'
+import type { Directory } from '../fs/storage'
 
 describe('chat session-store', () => {
   it('saveSession 落盘到 .novel/sessions/<sessionId>.json，刷新 updatedAt', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
     const session = createChatSession('proj-1')
     const beforeSave = session.updatedAt
 
@@ -29,16 +31,16 @@ describe('chat session-store', () => {
   })
 
   it('loadSession 在文件缺失时返回 null，不抛错', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     const loaded = await loadSession(project, 'nonexistent-session')
     expect(loaded).toBeNull()
   })
 
   it('deleteSessionFile 删除文件，且对不存在的 sessionId 静默成功', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
     const session = createChatSession('proj-1')
     await saveSession(project, session)
 
@@ -50,8 +52,8 @@ describe('chat session-store', () => {
   })
 
   it('listSessionMetas 列出所有会话并按 updatedAt 降序', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     const old = createChatSession('proj-1')
     old.title = '旧对话'
@@ -76,16 +78,16 @@ describe('chat session-store', () => {
   })
 
   it('listSessionMetas 在无会话时返回空数组', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     const metas = await listSessionMetas(project)
     expect(metas).toEqual([])
   })
 
   it('listSessionMetas 跳过解析失败的损坏文件', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     const good = createChatSession('proj-1')
     good.title = '正常会话'
@@ -105,8 +107,8 @@ describe('chat session-store', () => {
   })
 
   it('inbox 随会话 JSON 落盘往返（刷新后队列还在）；旧会话无 inbox 字段时读出为 undefined（视为空队列）', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     // 带收件箱的会话：落盘 → 读回，队列原样保留
     const session = createChatSession('proj-1')
@@ -131,8 +133,8 @@ describe('chat session-store', () => {
   })
 
   it('changeLedger 随会话 JSON 落盘往返（重载后每轮面板数据还在）；旧会话无此字段读出为 undefined', async () => {
-    const root = createMemoryDirectory('novel')
-    const project = buildProject(root)
+    const fs = createMemoryDirectory({ name: 'novel' })
+    const project = buildProject(fs)
 
     const session = createChatSession('proj-1')
     session.changeLedger = [
@@ -163,14 +165,14 @@ describe('chat session-store', () => {
   })
 })
 
-// ---------- 测试夹具：内存版 FileSystemDirectoryHandle ----------
+// ---------- 测试夹具：存储包的内存目录当磁盘 ----------
 
-function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
+function buildProject(fs: Directory): ProjectSnapshot {
   return {
     id: 'test-project',
     name: 'Test Novel',
     rootName: 'novel',
-    handle: root,
+    fs,
     config: {
       project: { name: 'Test Novel', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
     } as ProjectSnapshot['config'],
@@ -190,90 +192,7 @@ async function writeSessionRaw(project: ProjectSnapshot, session: ReturnType<typ
   await writeRawText(project, buildSessionFilePath(session.sessionId), JSON.stringify(session, null, 2))
 }
 
+/** 直接往项目目录里写一个文本文件：绕开 saveSession 等引擎入口，但走的仍是目录对象。 */
 async function writeRawText(project: ProjectSnapshot, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()!
-  let current = project.handle as unknown as MemoryDirectoryHandle
-  for (const segment of segments) {
-    let next = current.__entry.entries.get(segment)
-    if (!next) {
-      const dir: MemoryDirectoryEntry = { kind: 'directory', name: segment, entries: new Map() }
-      current.__entry.entries.set(segment, dir)
-      next = dir
-    }
-    current = createDirectoryHandle(next as MemoryDirectoryEntry)
-  }
-  current.__entry.entries.set(fileName, {
-    kind: 'file',
-    name: fileName,
-    content,
-    lastModified: Date.now(),
-  })
-}
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob ? await data.text() : String(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
+  await project.fs.writeText(path, content)
 }

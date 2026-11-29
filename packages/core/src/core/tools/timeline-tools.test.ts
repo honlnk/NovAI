@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   timelineCreatePointTool,
@@ -10,95 +11,15 @@ import {
 } from './timeline-tools'
 import { setRuntimeProject, clearRuntimeProjects } from '../../services/project-runtime'
 import { relationCreateTool, relationListTool } from './relation-tools'
-import { readProjectTextFile, writeProjectTextFile } from '../fs/project-fs'
 import { TIMELINE_LEDGER_PATH } from '../../types/timeline'
 import type { ProjectSnapshot } from '../../types/project'
 import type { ToolRuntime } from './types'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
+/* ---------- 项目快照与种子（磁盘是存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-/* ---------- 项目快照与种子 ---------- */
-
-let root: MemoryDirectoryHandle
+/** 当前用例的磁盘：beforeEach 每次重建，用例里要直接读写盘就经它。 */
+let fs: Directory
 let project: ProjectSnapshot
 
 function runtime(): ToolRuntime {
@@ -119,16 +40,16 @@ function elementFile(options: { id?: string; type?: string; name: string }): str
 }
 
 async function seedElement(path: string, options: { id?: string; type?: string; name: string }): Promise<void> {
-  await writeProjectTextFile(root, path, elementFile(options))
+  await fs.writeText(path, elementFile(options))
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('novel')
+  fs = createMemoryDirectory({ name: 'novel' })
   project = {
     id: 'proj-tltools',
     name: 'Timeline Tools Test',
     rootName: 'novel',
-    handle: root,
+    fs,
     config: {} as ProjectSnapshot['config'],
     manifest: { projectId: 'proj-tltools', version: 1, createdAt: '', lastOpenedAt: '' },
     tree: [],
@@ -145,8 +66,8 @@ async function seedWorld() {
   await seedElement('elements/characters/林澜.md', { name: '林澜' })
   await seedElement('elements/characters/老周.md', { name: '老周', id: 'ELM-bbbbbbbbbb' })
   await seedElement('elements/plots/夺剑.md', { name: '夺剑', type: 'plot', id: 'ELM-cccccccccc' })
-  await writeProjectTextFile(root, 'chapters/第001章-旧桥.txt', '正文一')
-  await writeProjectTextFile(root, 'chapters/第002章-复盘.txt', '正文二')
+  await fs.writeText('chapters/第001章-旧桥.txt', '正文一')
+  await fs.writeText('chapters/第002章-复盘.txt', '正文二')
 }
 
 /* ---------- TimelineCreatePoint / TimelineCreateSpan ---------- */
@@ -187,7 +108,7 @@ describe('TimelineCreatePoint', () => {
     expect(confirmation.content).toContain('列表末尾')
 
     // 懒分配的标识已写进要素文件
-    const content = await readProjectTextFile(root, 'elements/characters/林澜.md')
+    const content = await fs.readText('elements/characters/林澜.md')
     expect(content).toMatch(/^id: ELM-[0-9a-z]{10}$/m)
   })
 
@@ -399,7 +320,7 @@ describe('TimelineDelete', () => {
       event: { title: '北境之战' },
     }), runtime())
     // 人物要素 + 两条关系：一条引用该事件，一条纯要素关系
-    await writeProjectTextFile(root, 'elements/characters/林澜.md', [
+    await fs.writeText('elements/characters/林澜.md', [
       '---',
       'id: ELM-aaaaaaaaaa',
       'type: character',

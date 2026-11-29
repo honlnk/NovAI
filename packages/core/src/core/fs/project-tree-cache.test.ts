@@ -1,19 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory, createMemoryStorage, StorageError } from '@novai/storage'
 
-import {
-  listFilesInDirectory,
-  loadProjectFromHandle,
-  moveProjectTextFile,
-  readProjectTextFile,
-  removeProjectFile,
-  rescanProject,
-  writeProjectTextFile,
-} from './project-fs'
-import { getProjectContentStamp, getCachedFileHandle, isProjectStorageSlow } from './project-tree-cache'
+import type { Directory } from './storage'
+import { listFilesInDirectory, loadProject, rescanProject } from './project-fs'
+import { getProjectContentStamp } from './project-tree-cache'
 import { buildElementReferenceIndex } from '../elements/reference-index'
 import { sweepExpiredSpillFiles } from '../agent/spill'
 import { AGENT_LOG_PATH, writeAgentLog } from '../logging/agent-log'
-import { deleteSkill, importSkills } from '../../services/skill-service'
+import { deleteSkill, importSkills, prepareSkillImport } from '../../services/skill-service'
+import { setStorage } from './storage'
 import { setRuntimeProject } from '../../services/project-runtime'
 
 import type { TreeNode } from '../../types/project'
@@ -21,22 +16,18 @@ import type { TreeNode } from '../../types/project'
 /**
  * 项目目录缓存（移动端 UI 适配优化计划施工日志「v2.1.4 发布与正式站真机验证」新发现第 2 项的修复）：
  * 安卓上经系统「选择文件夹」选中的真实目录每次操作要 55–110 毫秒，关系图谱、时间轴每次打开都
- * 重扫全树并重读全部要素文件，实测约 40 秒。慢存储上留用打开项目时的树、句柄与要素解析结果，
+ * 重扫全树并重读全部要素文件，实测约 40 秒。慢存储上留用打开项目时的树与要素解析结果，
  * 应用自己的改动只补扫受影响的目录；快存储上行为与原先一致，每次都读磁盘。
- * 慢存储用「每次读时钟都前进 50 毫秒」模拟——判定线是单次操作平均 20 毫秒。
+ *
+ * 磁盘是存储包的内存实现，慢存储用它的 `slow` 开关造。有没有访问磁盘、列了哪些目录，
+ * 看目录对象上读类动作的调用记录。留用句柄、按句柄读写是浏览器后端的事，由存储包自己的测试盯着。
  */
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
+  setStorage(undefined)
 })
-
-function makeEveryOperationLookSlow(stepMs = 50) {
-  let clock = 0
-  return vi.spyOn(performance, 'now').mockImplementation(() => {
-    clock += stepMs
-    return clock
-  })
-}
 
 function pathsOf(nodes: TreeNode[]): string[] {
   return nodes.flatMap((node) => [node.path, ...(node.kind === 'directory' ? pathsOf(node.children ?? []) : [])])
@@ -49,85 +40,168 @@ function directoriesOf(nodes: TreeNode[]): number {
   )
 }
 
-function listings(root: MemoryRoot) {
-  return root.__ops.filter((op) => op.type === 'values')
-}
+/**
+ * 盯住目录对象的读类动作，记下每一次调用。列目录这一步可以插入钩子：列举取的是调用那一刻的快照，
+ * 快照之后才写进来的条目不在这一次的结果里——与真实文件系统一致。
+ */
+function watchDisk(fs: Directory) {
+  const listed: string[] = []
+  /** 列某个目录之后执行一次的钩子（键为目录路径），用来模拟扫描期间的改动 */
+  const hooks = new Map<string, () => Promise<void>>()
+  /** 列举时要停住的目录：只停第一次 */
+  const gates = new Map<string, { promise: Promise<void>; release: () => void }>()
+  /** 下一次列举时要报「不存在」的目录 */
+  const missing = new Set<string>()
 
-const listingGates = new Map<MemoryRoot, Map<string, { promise: Promise<void>; release: () => void }>>()
-
-/** 让某个目录的第一次列举停住，直到 releaseListing：用来卡出「扫描进行到一半」的时刻。 */
-function blockFirstListing(root: MemoryRoot, path: string) {
-  let release!: () => void
-  const gate = { promise: new Promise<void>((resolve) => { release = resolve }), release }
-  const gates = listingGates.get(root) ?? new Map()
-  gates.set(path, gate)
-  listingGates.set(root, gates)
-
-  let first = true
-  root.__hooks.set(path, async () => {
-    if (first) {
-      first = false
+  const list = fs.list.bind(fs)
+  vi.spyOn(fs, 'list').mockImplementation(async (path = '') => {
+    listed.push(path)
+    if (missing.delete(path)) {
+      throw new StorageError('not-found', `文件或目录不存在：${path}`)
+    }
+    const snapshot = await list(path)
+    const gate = gates.get(path)
+    if (gate) {
+      gates.delete(path)
       await gate.promise
     }
+    const hook = hooks.get(path)
+    hooks.delete(path)
+    await hook?.()
+    return snapshot
   })
+
+  const readers = (['walk', 'stat', 'readText', 'readBytes', 'readTextWithStat'] as const)
+    .map((type) => ({ type, spy: vi.spyOn(fs, type) }))
+
+  return {
+    /** 读类动作有没有发生过（列目录、读文件都算；存储实现内部的调用也算） */
+    touched: () => listed.length > 0 || readers.some(({ spy }) => spy.mock.calls.length > 0),
+    /** 列过的目录，按先后 */
+    listings: () => [...listed],
+    /** 应用按路径读文本的调用 */
+    fileReads: () => readers
+      .filter(({ type }) => type === 'readText' || type === 'readTextWithStat')
+      .flatMap(({ spy }) => spy.mock.calls.map(([path]) => String(path))),
+    clear: () => {
+      listed.length = 0
+      readers.forEach(({ spy }) => spy.mockClear())
+    },
+    afterNextListing: (path: string, hook: () => Promise<void>) => hooks.set(path, hook),
+    /** 让某个目录的第一次列举停住，直到调用返回的放行函数：用来卡出「扫描进行到一半」的时刻。 */
+    blockFirstListing(path: string) {
+      let release!: () => void
+      gates.set(path, { promise: new Promise<void>((resolve) => { release = resolve }), release })
+      return release
+    },
+    failNextListing: (path: string) => missing.add(path),
+  }
 }
 
-function releaseListing(root: MemoryRoot, path: string) {
-  listingGates.get(root)?.get(path)?.release()
+/**
+ * 模拟外部改动（用户在应用之外改文件）。内存实现里改文件只有目录对象这一个入口，而改动通知只发给
+ * 做出改动的那个目录对象的订阅者：所以借同一片存储上的另一个目录对象（文件所在的子目录）来改，
+ * 项目根的订阅者（树缓存）收不到通知——与真实的外部改动一样。
+ */
+async function externalWrite(fs: Directory, path: string, content: string) {
+  const slash = path.lastIndexOf('/')
+  await (await fs.ensureSubdirectory(path.slice(0, slash))).writeText(path.slice(slash + 1), content)
+}
+
+/** 模拟外部删除文件。 */
+async function externalRemoveFile(fs: Directory, path: string) {
+  const slash = path.lastIndexOf('/')
+  await (await fs.ensureSubdirectory(path.slice(0, slash))).remove(path.slice(slash + 1))
+}
+
+/** 模拟外部删除整个目录：子目录对象删掉自身时不发通知。 */
+async function externalRemoveDirectory(fs: Directory, path: string) {
+  await (await fs.ensureSubdirectory(path)).removeSelf()
+}
+
+function seedProject(options: { slow?: boolean } = {}) {
+  const fs = createMemoryDirectory({
+    name: 'novel',
+    slow: options.slow,
+    files: {
+      'novel.config.json': JSON.stringify({
+        project: { name: '测试小说', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      }),
+      '.novel/manifest.json': JSON.stringify({
+        projectId: 'test-project',
+        version: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        lastOpenedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      'prompts/system.md': '# System Prompt',
+      'chapters/第001章-开端.txt': '第一章正文',
+      'elements/characters/林澜.md': elementFile({ id: 'ELM-linlan0000', name: '林澜', summary: '主角' }),
+      'elements/locations/北境.md': elementFile({ type: 'location', id: 'ELM-beijing000', name: '北境' }),
+      'plans/主线.md': '# 主线',
+      '.novel/sessions/s1.json': '{}',
+    },
+  })
+  return { fs, disk: watchDisk(fs) }
+}
+
+function elementFile(options: { id?: string; type?: string; name: string; summary?: string }): string {
+  return [
+    '---',
+    `id: ${options.id ?? ''}`,
+    `type: ${options.type ?? 'character'}`,
+    `name: ${options.name}`,
+    `summary: ${options.summary ?? ''}`,
+    '---',
+    '',
+    `# ${options.name}`,
+  ].join('\n')
 }
 
 describe('快存储：行为与没有缓存时一致', () => {
-  it('每次重扫都读磁盘，外部新增的文件立刻可见；读取照旧逐级查找目录', async () => {
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+  it('每次重扫都读磁盘，外部新增的文件立刻可见', async () => {
+    const { fs, disk } = seedProject()
+    const project = await loadProject(fs)
 
-    expect(isProjectStorageSlow(root)).toBe(false)
+    expect(fs.isSlow()).toBe(false)
 
-    writeSync(root, 'chapters/外部新增.txt', '外部')
+    await externalWrite(fs, 'chapters/外部新增.txt', '外部')
+    disk.clear()
     const tree = await rescanProject(project)
     expect(pathsOf(tree)).toContain('chapters/外部新增.txt')
-
-    root.__ops.length = 0
-    await readProjectTextFile(root, 'elements/characters/林澜.md')
-    expect(root.__ops.map((op) => op.type)).toEqual([
-      'getDirectoryHandle',
-      'getDirectoryHandle',
-      'getFileHandle',
-      'getFile',
-    ])
+    // 每次重扫都是全量扫描：根目录加每个目录各列一次
+    expect(disk.listings()).toHaveLength(directoriesOf(tree) + 1)
   })
 
   it('并发重扫各自读磁盘：后发起的一定看到它之前完成的写入', async () => {
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject()
+    const project = await loadProject(fs)
     // 第一次扫描列到 plans 时停住（chapters 已经列完）
-    blockFirstListing(root, 'plans')
-    root.__ops.length = 0
+    const release = disk.blockFirstListing('plans')
+    disk.clear()
 
     const earlier = rescanProject(project)
-    await vi.waitFor(() => expect(root.__ops.some((op) => op.type === 'values' && op.path === 'plans')).toBe(true))
+    await vi.waitFor(() => expect(disk.listings()).toContain('plans'))
 
-    writeSync(root, 'chapters/外部.txt', '外部')
+    await externalWrite(fs, 'chapters/外部.txt', '外部')
     const later = await rescanProject(project)
     expect(pathsOf(later)).toContain('chapters/外部.txt')
 
-    releaseListing(root, 'plans')
+    release()
     expect(pathsOf(await earlier)).not.toContain('chapters/外部.txt')
   })
 })
 
 describe('慢存储：目录树留用', () => {
   it('打开项目时判定为慢存储；没有改动时重扫不访问磁盘，返回的树是副本', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    expect(isProjectStorageSlow(root)).toBe(true)
+    expect(fs.isSlow()).toBe(true)
     const scannedPaths = pathsOf(project.tree)
 
-    root.__ops.length = 0
+    disk.clear()
     const tree = await rescanProject(project)
-    expect(root.__ops).toEqual([])
+    expect(disk.touched()).toBe(false)
     expect(pathsOf(tree)).toEqual(scannedPaths)
 
     // 改动交出去的树不影响缓存里的树
@@ -136,271 +210,220 @@ describe('慢存储：目录树留用', () => {
   })
 
   it('写入新文件后只重新列它所在的目录', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    root.__ops.length = 0
-    await writeProjectTextFile(root, 'chapters/第002章-后续.txt', '正文')
+    disk.clear()
+    await fs.writeText('chapters/第002章-后续.txt', '正文')
     const tree = await rescanProject(project)
 
-    expect(root.__ops.filter((op) => op.type === 'values')).toEqual([{ type: 'values', path: 'chapters' }])
+    expect(disk.listings()).toEqual(['chapters'])
     expect(pathsOf(tree)).toContain('chapters/第002章-后续.txt')
     expect(pathsOf(tree)).not.toContain('prompts/没有这一项')
   })
 
   it('写入时新建的多级目录：从树里已有的最近一级开始补，新目录整棵扫出来', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    root.__ops.length = 0
-    await writeProjectTextFile(root, 'plans/卷二/支线/伏笔A.md', '正文')
+    disk.clear()
+    await fs.writeText('plans/卷二/支线/伏笔A.md', '正文')
     const tree = await rescanProject(project)
 
-    expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path)).toEqual(['plans', 'plans/卷二', 'plans/卷二/支线'])
+    expect(disk.listings()).toEqual(['plans', 'plans/卷二', 'plans/卷二/支线'])
     expect(pathsOf(tree)).toEqual(expect.arrayContaining(['plans/卷二', 'plans/卷二/支线', 'plans/卷二/支线/伏笔A.md']))
   })
 
   it('改写已有的文件不改变目录列表：重扫不访问磁盘', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    root.__ops.length = 0
-    await writeProjectTextFile(root, 'chapters/第001章-开端.txt', '改写后的正文')
+    disk.clear()
+    await fs.writeText('chapters/第001章-开端.txt', '改写后的正文')
     await rescanProject(project)
 
-    expect(root.__ops.filter((op) => op.type === 'values')).toEqual([])
+    expect(disk.touched()).toBe(false)
   })
 
-  it('删除文件、移动文件：只重新列受影响的目录，消失的条目连同句柄一起丢弃', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+  it('删除文件、移动文件：只重新列受影响的目录，消失的条目从树里丢弃', async () => {
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    await moveProjectTextFile(root, 'plans/主线.md', 'plans/主线（改）.md')
-    await removeProjectFile(root, 'chapters/第001章-开端.txt')
-    await removeProjectFile(root, 'elements/characters/林澜.md')
-    root.__ops.length = 0
+    await fs.move('plans/主线.md', 'plans/主线（改）.md')
+    await fs.remove('chapters/第001章-开端.txt')
+    await fs.remove('elements/characters/林澜.md')
+    disk.clear()
     const tree = await rescanProject(project)
 
     expect(pathsOf(tree)).toEqual(expect.arrayContaining(['plans/主线（改）.md']))
     expect(pathsOf(tree)).not.toContain('plans/主线.md')
     expect(pathsOf(tree)).not.toContain('chapters/第001章-开端.txt')
-    expect(getCachedFileHandle(root, 'elements/characters/林澜.md')).toBeUndefined()
     // plans 列一次（移动的新文件），chapters 列一次，elements/characters 列一次
-    expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path).sort()).toEqual([
-      'chapters',
-      'elements/characters',
-      'plans',
-    ])
+    expect(disk.listings()).toEqual(['chapters', 'elements/characters', 'plans'])
   })
 
   it('外部改动：默认看不到，要求磁盘真相时重新全量扫描', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    writeSync(root, 'chapters/外部新增.txt', '外部')
+    await externalWrite(fs, 'chapters/外部新增.txt', '外部')
     expect(pathsOf(await rescanProject(project))).not.toContain('chapters/外部新增.txt')
 
-    root.__ops.length = 0
+    disk.clear()
     const fresh = await rescanProject(project, { fresh: true })
     expect(pathsOf(fresh)).toContain('chapters/外部新增.txt')
     // 根目录加每个目录各列一次
-    expect(root.__ops.filter((op) => op.type === 'values')).toHaveLength(directoriesOf(fresh) + 1)
+    expect(disk.listings()).toHaveLength(directoriesOf(fresh) + 1)
 
-    // 全量扫描重新量了耗时，仍是慢存储；此后继续留用
-    expect(isProjectStorageSlow(root)).toBe(true)
-    root.__ops.length = 0
+    // 全量扫描后仍是慢存储（快慢由存储包判定）；此后继续留用
+    expect(fs.isSlow()).toBe(true)
+    disk.clear()
     await rescanProject(project)
-    expect(root.__ops).toEqual([])
+    expect(disk.touched()).toBe(false)
   })
 
   it('并发的两次重扫合用同一次补扫', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    await writeProjectTextFile(root, 'chapters/第002章-后续.txt', '正文')
-    root.__ops.length = 0
+    await fs.writeText('chapters/第002章-后续.txt', '正文')
+    disk.clear()
     const [first, second] = await Promise.all([rescanProject(project), rescanProject(project)])
 
     expect(pathsOf(second)).toEqual(pathsOf(first))
-    expect(root.__ops.filter((op) => op.type === 'values')).toHaveLength(1)
+    expect(disk.listings()).toHaveLength(1)
   })
 
   it('全量扫描期间发生的改动不会丢：下一次重扫补上', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
     // chapters 排在最前面先被列完；列到 elements 时应用写了一个新章节
-    root.__hooks.set('elements', async () => {
-      root.__hooks.delete('elements')
-      await writeProjectTextFile(root, 'chapters/扫描期间.txt', '正文')
-    })
+    disk.afterNextListing('elements', () => fs.writeText('chapters/扫描期间.txt', '正文'))
     const fresh = await rescanProject(project, { fresh: true })
     expect(pathsOf(fresh)).not.toContain('chapters/扫描期间.txt')
 
     expect(pathsOf(await rescanProject(project))).toContain('chapters/扫描期间.txt')
   })
 
-  it('按路径读取直接用留用的句柄，不再逐级查找目录', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    await loadProjectFromHandle(root)
-
-    root.__ops.length = 0
-    await expect(readProjectTextFile(root, 'elements/characters/林澜.md')).resolves.toContain('林澜')
-    expect(root.__ops).toEqual([{ type: 'getFile', path: 'elements/characters/林澜.md' }])
-  })
-
-  it('留用的句柄读不到文件时（外部删除后重建）改回逐级查找', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    await loadProjectFromHandle(root)
-
-    removeSync(root, 'elements/characters/林澜.md')
-    writeSync(root, 'elements/characters/林澜.md', '外部重建的内容')
-
-    root.__ops.length = 0
-    await expect(readProjectTextFile(root, 'elements/characters/林澜.md')).resolves.toBe('外部重建的内容')
-    expect(root.__ops.map((op) => op.type)).toEqual([
-      'getFile',
-      'getDirectoryHandle',
-      'getDirectoryHandle',
-      'getFileHandle',
-      'getFile',
-    ])
-  })
-
   it('补扫进行中时又写入：补扫接着补到没有待补目录为止，后发起的重扫不必再访问磁盘', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
-    blockFirstListing(root, 'chapters')
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
+    const release = disk.blockFirstListing('chapters')
 
-    await writeProjectTextFile(root, 'chapters/第002章-后续.txt', '正文')
-    root.__ops.length = 0
+    await fs.writeText('chapters/第002章-后续.txt', '正文')
+    disk.clear()
     const earlier = rescanProject(project)
-    await vi.waitFor(() => expect(listings(root)).toHaveLength(1))
+    await vi.waitFor(() => expect(disk.listings()).toHaveLength(1))
 
-    await writeProjectTextFile(root, 'chapters/第003章-再续.txt', '正文')
+    await fs.writeText('chapters/第003章-再续.txt', '正文')
     const later = rescanProject(project)
-    releaseListing(root, 'chapters')
+    release()
     const [firstTree, secondTree] = await Promise.all([earlier, later])
 
     // 第一轮补扫没赶上第二条；同一轮里接着再列一次，两次调用都不漏
     const written = ['chapters/第002章-后续.txt', 'chapters/第003章-再续.txt']
     expect(pathsOf(firstTree)).toEqual(expect.arrayContaining(written))
     expect(pathsOf(secondTree)).toEqual(expect.arrayContaining(written))
-    expect(listings(root).map((op) => op.path)).toEqual(['chapters', 'chapters'])
+    expect(disk.listings()).toEqual(['chapters', 'chapters'])
   })
 
   it('默认重扫不等进行中的全量扫描，照常补上自己的改动', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
-    blockFirstListing(root, 'plans')
-    root.__ops.length = 0
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
+    const release = disk.blockFirstListing('plans')
+    disk.clear()
 
     let freshDone = false
     const fresh = rescanProject(project, { fresh: true }).then((tree) => {
       freshDone = true
       return tree
     })
-    await vi.waitFor(() => expect(root.__ops.some((op) => op.type === 'values' && op.path === 'plans')).toBe(true))
+    await vi.waitFor(() => expect(disk.listings()).toContain('plans'))
 
-    await writeProjectTextFile(root, 'chapters/第002章-后续.txt', '正文')
+    await fs.writeText('chapters/第002章-后续.txt', '正文')
     const tree = await rescanProject(project)
     expect(pathsOf(tree)).toContain('chapters/第002章-后续.txt')
     // 全量扫描还停在 plans 上，默认重扫没有等它
     expect(freshDone).toBe(false)
-    expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path)).toEqual(['', '.novel', '.novel/sessions', 'prompts', 'chapters', 'elements', 'elements/characters', 'elements/locations', 'plans', 'chapters'])
+    expect(disk.listings()).toEqual(['', '.novel', '.novel/sessions', 'prompts', 'chapters', 'elements', 'elements/characters', 'elements/locations', 'plans', 'chapters'])
 
-    releaseListing(root, 'plans')
+    release()
     await fresh
-    expect(isProjectStorageSlow(root)).toBe(true)
-  })
-
-  it('写入直接用留用的父目录句柄', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    await loadProjectFromHandle(root)
-
-    root.__ops.length = 0
-    await writeProjectTextFile(root, 'elements/characters/林澜.md', '改写后的正文')
-    expect(root.__ops.map((op) => op.type)).toEqual(['getFileHandle', 'createWritable', 'close'])
+    expect(fs.isSlow()).toBe(true)
   })
 
   it('目录被外部删除后应用又写进去：目录重新出现，旧内容不再留在树里', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    removeSync(root, 'plans')
-    await writeProjectTextFile(root, 'plans/支线.md', '正文')
-    root.__ops.length = 0
+    await externalRemoveDirectory(fs, 'plans')
+    await fs.writeText('plans/支线.md', '正文')
+    disk.clear()
     const tree = await rescanProject(project)
 
     expect(pathsOf(tree)).toEqual(expect.arrayContaining(['plans', 'plans/支线.md']))
     expect(pathsOf(tree)).not.toContain('plans/主线.md')
-    // 写入时发现留用的 plans 句柄已失效，当场换成新目录的句柄：补扫只列 plans 一次
-    expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path)).toEqual(['plans'])
+    // 新文件所在的目录标为待补：补扫只列 plans 一次
+    expect(disk.listings()).toEqual(['plans'])
   })
 
-  it('补扫时留用的目录句柄已失效（外部删除后重建）：改列上一级，目录整棵重扫', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+  it('补扫时目录读不到（外部删除后重建）：改列上一级，目录整棵重扫', async () => {
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
-    await writeProjectTextFile(root, 'chapters/第002章-后续.txt', '正文')
-    await writeProjectTextFile(root, 'plans/支线.md', '正文')
+    await fs.writeText('chapters/第002章-后续.txt', '正文')
+    await fs.writeText('plans/支线.md', '正文')
     // chapters 排在前面先补扫；轮到 plans 之前它被外部删掉重建
-    root.__hooks.set('chapters', async () => {
-      root.__hooks.delete('chapters')
-      removeSync(root, 'plans')
-      writeSync(root, 'plans/外部重建.md', '正文')
+    disk.afterNextListing('chapters', async () => {
+      await externalRemoveDirectory(fs, 'plans')
+      await externalWrite(fs, 'plans/外部重建.md', '正文')
     })
-    root.__ops.length = 0
+    // 内存实现不留用句柄，列一个刚重建的目录不会读不到：让这一次列 plans 报不存在，
+    // 相当于留用的引用随外部删除失效的后端
+    disk.failNextListing('plans')
+    disk.clear()
     const tree = await rescanProject(project)
 
     expect(pathsOf(tree)).toEqual(expect.arrayContaining(['chapters/第002章-后续.txt', 'plans', 'plans/外部重建.md']))
     expect(pathsOf(tree)).not.toContain('plans/主线.md')
     expect(pathsOf(tree)).not.toContain('plans/支线.md')
-    expect(root.__ops.filter((op) => op.type === 'values').map((op) => op.path)).toEqual(['chapters', 'plans', '', 'plans'])
+    expect(disk.listings()).toEqual(['chapters', 'plans', '', 'plans'])
   })
 
-  it('列目录时留用的目录句柄已失效：这一次按不存在处理，下一次重新查找', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    await loadProjectFromHandle(root)
+  it('列目录时目录已被外部删除：按不存在处理；目录重新出现后能列到', async () => {
+    const { fs, disk } = seedProject({ slow: true })
+    await loadProject(fs)
 
-    removeSync(root, 'plans')
-    root.__ops.length = 0
-    await expect(listFilesInDirectory(root, 'plans')).resolves.toEqual([])
-    expect(root.__ops.map((op) => op.type)).toEqual(['values'])
+    await externalRemoveDirectory(fs, 'plans')
+    disk.clear()
+    await expect(listFilesInDirectory(fs, 'plans')).resolves.toEqual([])
+    expect(disk.listings()).toEqual(['plans'])
 
-    writeSync(root, 'plans/外部重建.md', '正文')
-    root.__ops.length = 0
-    await expect(listFilesInDirectory(root, 'plans')).resolves.toEqual(['plans/外部重建.md'])
-    expect(root.__ops.map((op) => op.type)).toEqual(['getDirectoryHandle', 'values'])
+    await externalWrite(fs, 'plans/外部重建.md', '正文')
+    disk.clear()
+    await expect(listFilesInDirectory(fs, 'plans')).resolves.toEqual(['plans/外部重建.md'])
+    expect(disk.listings()).toEqual(['plans'])
   })
 })
 
 describe('慢存储：不经写入接口的改动同样登记', () => {
   it('技能导入自建目录、删除技能整夹移除：树跟着变', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs } = seedProject({ slow: true })
+    const project = await loadProject(fs)
     setRuntimeProject(project)
-    const source = createMemoryDirectory('技能包')
-    writeSync(source, '写作助手/SKILL.md', '---\nname: 写作助手\n---\n')
-    writeSync(source, '写作助手/scripts/check.py', 'print(1)')
+    const source = createMemoryDirectory({
+      name: '技能包',
+      files: {
+        '写作助手/SKILL.md': '---\nname: 写作助手\n---\n',
+        '写作助手/scripts/check.py': 'print(1)',
+      },
+    })
+    // 导入来源只认编号：先经存储对象「选」到它，再凭编号导入
+    setStorage(createMemoryStorage({ pick: () => source }))
+    const preparation = await prepareSkillImport(project.id)
 
-    await importSkills(project.id, source, ['写作助手'])
+    await importSkills(project.id, preparation!.sourceId, ['写作助手'])
     const imported = await rescanProject(project)
     expect(pathsOf(imported)).toEqual(expect.arrayContaining([
       'skills',
@@ -417,20 +440,23 @@ describe('慢存储：不经写入接口的改动同样登记', () => {
   })
 
   it('运行日志追加：新日志文件进树', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs } = seedProject({ slow: true })
+    const project = await loadProject(fs)
 
     await writeAgentLog(project, { level: 'info', event: 'test', message: '一条日志' })
     expect(pathsOf(await rescanProject(project))).toContain(AGENT_LOG_PATH)
   })
 
   it('启动清理删掉过期的溢写文件：树里随之消失', async () => {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    writeSync(root, '.novel/spill/过期.txt', '旧内容', 0)
-    writeSync(root, '.novel/spill/保留.txt', '新内容')
-    const project = await loadProjectFromHandle(root)
+    const { fs } = seedProject()
+    // 文件的修改时间取写入时的系统时间：过期的那份写在八天前（保留期七天）
+    vi.useFakeTimers()
+    const now = Date.now()
+    vi.setSystemTime(now - 8 * 24 * 60 * 60 * 1000)
+    await fs.writeText('.novel/spill/过期.txt', '旧内容')
+    vi.setSystemTime(now)
+    await fs.writeText('.novel/spill/保留.txt', '新内容')
+    const project = await loadProject(fs)
     expect(pathsOf(project.tree)).toContain('.novel/spill/过期.txt')
 
     expect(await sweepExpiredSpillFiles(project, Date.now())).toBe(1)
@@ -442,312 +468,73 @@ describe('慢存储：不经写入接口的改动同样登记', () => {
 
 describe('慢存储：要素引用索引按文件留用', () => {
   async function openSlowProject() {
-    makeEveryOperationLookSlow()
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
-    root.__ops.length = 0
-    return { root, project, snapshot: { ...project, tree: await rescanProject(project) } }
-  }
-
-  function fileReads(root: MemoryRoot) {
-    return root.__ops.filter((op) => op.type === 'getFile').map((op) => op.path)
+    const { fs, disk } = seedProject({ slow: true })
+    const project = await loadProject(fs)
+    disk.clear()
+    return { fs, disk, project, snapshot: { ...project, tree: await rescanProject(project) } }
   }
 
   it('再次构建不读文件；改过的那一个文件重读，其余留用', async () => {
-    const { root, project, snapshot } = await openSlowProject()
+    const { fs, disk, snapshot } = await openSlowProject()
 
     const first = await buildElementReferenceIndex(snapshot)
-    expect(fileReads(root)).toHaveLength(2)
+    expect(disk.fileReads()).toHaveLength(2)
     expect(first.entries.map((entry) => entry.name)).toEqual(['林澜', '北境'])
 
-    root.__ops.length = 0
+    disk.clear()
     await buildElementReferenceIndex(snapshot)
-    expect(fileReads(root)).toEqual([])
+    expect(disk.fileReads()).toEqual([])
 
-    await writeProjectTextFile(root, 'elements/characters/林澜.md', elementFile({ id: 'ELM-linlan0000', name: '林澜（改名）' }))
-    root.__ops.length = 0
+    await fs.writeText('elements/characters/林澜.md', elementFile({ id: 'ELM-linlan0000', name: '林澜（改名）' }))
+    disk.clear()
     const afterWrite = await buildElementReferenceIndex(snapshot)
-    expect(fileReads(root)).toEqual(['elements/characters/林澜.md'])
+    expect(disk.fileReads()).toEqual(['elements/characters/林澜.md'])
     expect(afterWrite.entries.map((entry) => entry.name)).toEqual(['林澜（改名）', '北境'])
   })
 
   it('外部改动的要素文件要等磁盘真相：全量扫描后全部重读', async () => {
-    const { root, project, snapshot } = await openSlowProject()
+    const { fs, disk, project, snapshot } = await openSlowProject()
     await buildElementReferenceIndex(snapshot)
 
-    writeSync(root, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境（外部改）' }))
+    await externalWrite(fs, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境（外部改）' }))
     const stale = await buildElementReferenceIndex(snapshot)
     expect(stale.entries.map((entry) => entry.name)).toEqual(['林澜', '北境'])
 
-    const stampBefore = getProjectContentStamp(root, 'elements/characters/林澜.md')
+    const stampBefore = getProjectContentStamp(fs, 'elements/characters/林澜.md')
     const fresh = { ...project, tree: await rescanProject(project, { fresh: true }) }
-    expect(getProjectContentStamp(root, 'elements/characters/林澜.md')).toBeGreaterThan(stampBefore)
+    expect(getProjectContentStamp(fs, 'elements/characters/林澜.md')).toBeGreaterThan(stampBefore)
 
-    root.__ops.length = 0
+    disk.clear()
     const refreshed = await buildElementReferenceIndex(fresh)
-    expect(fileReads(root)).toHaveLength(2)
+    expect(disk.fileReads()).toHaveLength(2)
     expect(refreshed.entries.map((entry) => entry.name)).toEqual(['林澜', '北境（外部改）'])
   })
 
   it('读取失败的文件不留在缓存里，下次还会再试', async () => {
-    const { root, snapshot } = await openSlowProject()
+    const { fs, disk, snapshot } = await openSlowProject()
 
-    removeSync(root, 'elements/locations/北境.md')
+    await externalRemoveFile(fs, 'elements/locations/北境.md')
     const first = await buildElementReferenceIndex(snapshot)
     expect(first.issues).toEqual([expect.objectContaining({ kind: 'unreadable-file', sourcePath: 'elements/locations/北境.md' })])
 
-    writeSync(root, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境' }))
-    root.__ops.length = 0
+    await externalWrite(fs, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境' }))
+    disk.clear()
     const second = await buildElementReferenceIndex(snapshot)
-    expect(fileReads(root)).toEqual(['elements/locations/北境.md'])
+    expect(disk.fileReads()).toEqual(['elements/locations/北境.md'])
     expect(second.issues).toEqual([])
   })
 })
 
 describe('快存储：要素引用索引每次都读文件', () => {
   it('外部改动的要素文件在下次构建时就能看到', async () => {
-    const root = seedProject()
-    const project = await loadProjectFromHandle(root)
+    const { fs } = seedProject()
+    const project = await loadProject(fs)
     const snapshot = { ...project, tree: await rescanProject(project) }
 
     await buildElementReferenceIndex(snapshot)
-    writeSync(root, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境（外部改）' }))
+    await externalWrite(fs, 'elements/locations/北境.md', elementFile({ type: 'location', name: '北境（外部改）' }))
     const index = await buildElementReferenceIndex(snapshot)
 
     expect(index.entries.map((entry) => entry.name)).toEqual(['林澜', '北境（外部改）'])
   })
 })
-
-/* ---------- 内存文件系统（与 project-fs.test.ts 同款内联实现，另记操作日志） ---------- */
-
-type Op = {
-  type: 'values' | 'getDirectoryHandle' | 'getFileHandle' | 'getFile' | 'removeEntry' | 'createWritable' | 'close'
-  path: string
-}
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number; removed?: boolean }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry>; removed?: boolean }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryRoot = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-  __ops: Op[]
-  /** 列某个目录之前执行的钩子（键为目录路径），用来模拟扫描期间的改动 */
-  __hooks: Map<string, () => Promise<void>>
-}
-
-function createMemoryDirectory(name: string): MemoryRoot {
-  const root = {
-    kind: 'directory',
-    name,
-    __ops: [],
-    __hooks: new Map<string, () => Promise<void>>(),
-  } as unknown as MemoryRoot
-  root.__entry = { kind: 'directory', name, entries: new Map() }
-  return Object.assign(createDirectoryHandle(root.__entry, '', root), root)
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry, path: string, root: MemoryRoot): FileSystemDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      root.__ops.push({ type: 'getDirectoryHandle', path: join(path, name) })
-      assertNotRemoved(entry)
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current, join(path, name), root)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next, join(path, name), root)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      root.__ops.push({ type: 'getFileHandle', path: join(path, name) })
-      assertNotRemoved(entry)
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current, join(path, name), root)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next, join(path, name), root)
-    },
-    async removeEntry(name: string) {
-      root.__ops.push({ type: 'removeEntry', path: join(path, name) })
-      assertNotRemoved(entry)
-      const removed = entry.entries.get(name)
-      if (!removed || !entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      markRemoved(removed)
-    },
-    async *values() {
-      root.__ops.push({ type: 'values', path })
-      if (entry.removed) {
-        throw new DOMException(`Not found: ${entry.name}`, 'NotFoundError')
-      }
-      // 列举取的是调用那一刻的快照：之后才写进来的条目不在这一次的结果里
-      const snapshot = [...entry.entries.values()]
-      await root.__hooks.get(path)?.()
-      for (const child of snapshot) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child, join(path, child.name), root)
-          : createFileHandle(child, join(path, child.name), root)
-      }
-    },
-  } as unknown as FileSystemDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry, path: string, root: MemoryRoot): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      root.__ops.push({ type: 'getFile', path })
-      if (entry.removed) {
-        throw new DOMException(`Not found: ${entry.name}`, 'NotFoundError')
-      }
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable(options?: { keepExistingData?: boolean }) {
-      root.__ops.push({ type: 'createWritable', path })
-      let nextContent = options?.keepExistingData ? entry.content : ''
-      let position: number | undefined
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          const text = typeof data === 'string' ? data : await new Blob([data]).text()
-          if (position === undefined) {
-            nextContent = text
-            return
-          }
-          nextContent = nextContent.slice(0, position) + text + nextContent.slice(position + text.length)
-          position += text.length
-        },
-        async seek(offset: number) {
-          position = offset
-        },
-        async close() {
-          root.__ops.push({ type: 'close', path })
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-function join(path: string, name: string) {
-  return path === '' ? name : `${path}/${name}`
-}
-
-/** 已被删除的目录：应用手里的旧句柄此后一律读不到，与真实文件系统一致。 */
-function assertNotRemoved(entry: MemoryDirectoryEntry) {
-  if (entry.removed) {
-    throw new DOMException(`Not found: ${entry.name}`, 'NotFoundError')
-  }
-}
-
-function seedProject() {
-  const root = createMemoryDirectory('novel')
-  writeSync(root, 'novel.config.json', JSON.stringify({
-    project: { name: '测试小说', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
-  }))
-  writeSync(root, '.novel/manifest.json', JSON.stringify({
-    projectId: 'test-project',
-    version: 1,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    lastOpenedAt: '2026-01-01T00:00:00.000Z',
-  }))
-  writeSync(root, 'prompts/system.md', '# System Prompt')
-  writeSync(root, 'chapters/第001章-开端.txt', '第一章正文')
-  writeSync(root, 'elements/characters/林澜.md', elementFile({ id: 'ELM-linlan0000', name: '林澜', summary: '主角' }))
-  writeSync(root, 'elements/locations/北境.md', elementFile({ type: 'location', id: 'ELM-beijing000', name: '北境' }))
-  writeSync(root, 'plans/主线.md', '# 主线')
-  writeSync(root, '.novel/sessions/s1.json', '{}')
-  return root
-}
-
-/** 绕过应用接口直接改内存文件系统，模拟外部改动。 */
-function writeSync(root: MemoryRoot, path: string, content: string, lastModified = Date.now()) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-  if (!fileName) throw new Error(`Invalid file path: ${path}`)
-
-  let current = root.__entry
-  for (const segment of segments) {
-    const existing = current.entries.get(segment)
-    if (existing?.kind === 'file') throw new Error(`Not a directory: ${segment}`)
-    if (existing) {
-      current = existing
-      continue
-    }
-    const next: MemoryDirectoryEntry = { kind: 'directory', name: segment, entries: new Map() }
-    current.entries.set(segment, next)
-    current = next
-  }
-  // 真实文件系统按路径认句柄：原样覆盖后，此前发给应用的句柄读到的也是新内容
-  const existing = current.entries.get(fileName)
-  if (existing?.kind === 'file') {
-    Object.assign(existing, { content, lastModified })
-    return
-  }
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified })
-}
-
-/** 标记条目已被删除：此前发给应用的句柄此后读不到内容，与真实文件系统一致。 */
-function markRemoved(entry: MemoryEntry) {
-  entry.removed = true
-  if (entry.kind === 'directory') {
-    for (const child of entry.entries.values()) {
-      markRemoved(child)
-    }
-  }
-}
-
-function removeSync(root: MemoryRoot, path: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()
-  if (!fileName) throw new Error(`Invalid file path: ${path}`)
-
-  let current = root.__entry
-  for (const segment of segments) {
-    const existing = current.entries.get(segment)
-    if (existing?.kind !== 'directory') throw new Error(`Not a directory: ${segment}`)
-    current = existing
-  }
-  const removed = current.entries.get(fileName)
-  current.entries.delete(fileName)
-  if (removed) {
-    markRemoved(removed)
-  }
-}
-
-function elementFile(options: { id?: string; type?: string; name: string; summary?: string }): string {
-  return [
-    '---',
-    `id: ${options.id ?? ''}`,
-    `type: ${options.type ?? 'character'}`,
-    `name: ${options.name}`,
-    `summary: ${options.summary ?? ''}`,
-    '---',
-    '',
-    `# ${options.name}`,
-  ].join('\n')
-}

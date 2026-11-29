@@ -33,7 +33,7 @@ function createStubConfig(overrides: { conversationTokenLimit?: number; reasonin
   } as unknown as ProjectConfig
 }
 
-const stubProject = { handle: {} } as unknown as ProjectSnapshot
+const stubProject = { fs: {} } as unknown as ProjectSnapshot
 
 function createBaseView(): ModelView {
   return createModelView([

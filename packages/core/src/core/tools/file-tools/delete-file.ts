@@ -1,8 +1,3 @@
-import {
-  readProjectTextFile,
-  removeProjectFile,
-  writeProjectTextFile,
-} from '../../fs/project-fs'
 import { createTrashPath } from '../../fs/trash'
 import { isElementSourcePath } from '../../elements/reference-index'
 import { parseElementFile } from '../../elements/parser'
@@ -33,7 +28,7 @@ export const deleteFileTool: ToolDefinition<'DeleteFile', DeleteFileInput, Delet
     }
   },
   async run(input, runtime) {
-    const content = await readProjectTextFile(runtime.project.handle, input.path)
+    const content = await runtime.project.fs.readText(input.path)
     const trashPath = createTrashPath(input.path)
 
     // 删除要素文件时级联清理关系账本中引用它的关系（施工计划 §四：删除级联）。
@@ -42,8 +37,8 @@ export const deleteFileTool: ToolDefinition<'DeleteFile', DeleteFileInput, Delet
     const isElement = isElementSourcePath(input.path)
     const elementId = isElement ? parseElementFile(input.path, content).frontmatter.id.trim() : ''
 
-    await writeProjectTextFile(runtime.project.handle, trashPath, content)
-    await removeProjectFile(runtime.project.handle, input.path)
+    await runtime.project.fs.writeText(trashPath, content)
+    await runtime.project.fs.remove(input.path)
 
     // 文件删除已成功，级联失败不回滚删除；失败原因写进结果，让模型与作者知道引用关系没清理。
     let removedRelationCount = 0

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 
-import { scanImportSource } from '@novai/core/services/skill-service'
+import { prepareSkillImport, releaseSkillImport } from '@novai/core/services/skill-service'
 import type {
   BrokenSkillView,
   SkillImportCandidateView,
@@ -163,50 +163,49 @@ const importDialog = ref<{
   candidates: SkillImportCandidateView[]
 } | null>(null)
 const importDialogRef = ref<InstanceType<typeof SkillImportDialog> | null>(null)
-let importingSource: FileSystemDirectoryHandle | null = null
+/** 合集对话框背后那个来源的编号：目录留在引擎里，界面只拿着它 */
+let importingSourceId: string | null = null
 
 const toast = useToast()
 
 /** 导入入口：选目录 → 扫描 → 单技能直接导入；合集弹勾选对话框；没有技能报错 */
 async function handleImport() {
-  let source: FileSystemDirectoryHandle
+  let preparation: Awaited<ReturnType<typeof prepareSkillImport>>
   try {
-    source = await window.showDirectoryPicker({ mode: 'read' })
-  } catch {
-    return // 用户取消选择器（AbortError），不是错误
-  }
-
-  let scan: Awaited<ReturnType<typeof scanImportSource>>
-  try {
-    scan = await scanImportSource(props.projectId, source)
+    preparation = await prepareSkillImport(props.projectId)
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '扫描所选文件夹失败')
     return
   }
+  if (!preparation) return // 用户取消选择器，不是错误
 
-  if (scan.mode === 'single') {
+  if (preparation.mode === 'single') {
     // 单技能：直接导入（跳过勾选对话框）
-    const outcome = await skillStore.importSkillsFrom(props.projectId, source, [
-      scan.candidates[0].folderName,
-    ])
-    if (outcome.imported.length > 0) {
-      toast.success(`已导入技能 ${outcome.imported.join('、')}`)
-    } else {
-      toast.error('同名技能已存在，未导入')
+    const { sourceId } = preparation
+    try {
+      const outcome = await skillStore.importSkillsFrom(props.projectId, sourceId, [
+        preparation.candidates[0].folderName,
+      ])
+      if (outcome.imported.length > 0) {
+        toast.success(`已导入技能 ${outcome.imported.join('、')}`)
+      } else {
+        toast.error('同名技能已存在，未导入')
+      }
+    } finally {
+      releaseSkillImport(sourceId)
     }
     return
   }
 
-  importingSource = source
-  importDialog.value = { sourceName: source.name, candidates: scan.candidates }
+  importingSourceId = preparation.sourceId
+  importDialog.value = { sourceName: preparation.sourceName, candidates: preparation.candidates }
 }
 
 /** 合集勾选确认：执行导入并把逐个结果回填对话框结果态 */
 async function handleImportConfirm(folderNames: string[]) {
-  const source = importingSource
-  if (!source || !importDialogRef.value) return
+  if (!importingSourceId || !importDialogRef.value) return
   try {
-    const outcome = await skillStore.importSkillsFrom(props.projectId, source, folderNames)
+    const outcome = await skillStore.importSkillsFrom(props.projectId, importingSourceId, folderNames)
     importDialogRef.value.complete(outcome)
   } catch (error) {
     importDialogRef.value.fail(error)
@@ -215,8 +214,14 @@ async function handleImportConfirm(folderNames: string[]) {
 
 function closeImportDialog() {
   importDialog.value = null
-  importingSource = null
+  if (importingSourceId !== null) {
+    releaseSkillImport(importingSourceId)
+    importingSourceId = null
+  }
 }
+
+// 对话框还开着时组件被卸载（切换项目等）：来源照样释放
+onBeforeUnmount(closeImportDialog)
 </script>
 
 <template>

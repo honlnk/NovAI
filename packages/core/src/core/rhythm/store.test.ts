@@ -1,119 +1,34 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { scanRhythmCards } from './catalog'
 import { parseRhythmFile } from './parser'
 import { createRhythmCard, deleteRhythmCard, readRhythmCard, updateRhythmCard } from './store'
 import { hashContent } from '../util/hash'
 import { RhythmConflictError, RhythmError } from '../../types/rhythm'
-import { writeProjectTextFile } from '../fs/project-fs'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统（与 card-board store 测试同款内联实现） ---------- */
+/* ---------- 测试（磁盘是存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-/* ---------- 测试 ---------- */
-
-let root: MemoryDirectoryHandle
+let fs: Directory
 
 function project() {
-  return { handle: root }
+  return { fs }
 }
 
-function collectFiles(): Record<string, string> {
-  const files: Record<string, string> = {}
-  collectSync(root.__entry, '')
-  return files
-
-  function collectSync(entry: MemoryDirectoryEntry, prefix: string) {
-    for (const [name, child] of entry.entries) {
-      if (child.kind === 'directory') {
-        collectSync(child, `${prefix}${name}/`)
-      } else {
-        files[`${prefix}${name}`] = child.content
-      }
+/** 目录树里的全部文件路径（按遍历顺序），用来断言「整棵树里只剩哪些文件」。 */
+async function listFiles(): Promise<string[]> {
+  const paths: string[] = []
+  for await (const entry of fs.walk()) {
+    if (entry.kind === 'file') {
+      paths.push(entry.path)
     }
   }
+  return paths
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('project')
+  fs = createMemoryDirectory({ name: 'project' })
 })
 
 /** 标准种子卡：计划「冲突 3 / 温馨 / 无钩子 / 收获」，第 83 章喘息章。 */
@@ -150,7 +65,7 @@ describe('createRhythmCard', () => {
     expect(card.deviationFlag).toBe(false)
     expect(card.deviationNote).toBeNull()
 
-    const roundTrip = parseRhythmFile(card.sourcePath, collectFiles()[card.sourcePath]!)
+    const roundTrip = parseRhythmFile(card.sourcePath, await fs.readText(card.sourcePath))
     expect(roundTrip.card).toEqual({ ...card, sourcePath: undefined as never, ...{} })
     expect(roundTrip.intentBody).toBe('让读者喘口气。')
   })
@@ -187,7 +102,7 @@ describe('readRhythmCard', () => {
 
     expect(read?.card.id).toBe(card.id)
     expect(read?.card.plannedMood).toBe('温馨')
-    expect(read?.contentHash).toBe(hashContent(collectFiles()[card.sourcePath]!))
+    expect(read?.contentHash).toBe(hashContent(await fs.readText(card.sourcePath)))
   })
 
   it('不存在的节奏卡返回 null', async () => {
@@ -220,15 +135,15 @@ describe('updateRhythmCard：计划值与元数据', () => {
 
     expect(updated.id).toBe('R-001')
     expect(updated.sourcePath).toBe('rhythm/R-001-第083章节奏修订.md')
-    expect(collectFiles()[card.sourcePath]).toBeUndefined()
+    expect(await fs.stat(card.sourcePath)).toBeNull()
   })
 
   it('改名目标被占用时报错且原文件无损', async () => {
     const card = await createRhythmCard(project(), seedOptions())
-    await writeProjectTextFile(root, 'rhythm/R-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
+    await fs.writeText('rhythm/R-001-占用名.md', '---\nid: 手建\n---\n\n外部文件')
 
     await expect(updateRhythmCard(project(), { id: card.id, name: '占用名' })).rejects.toThrow('目标文件已存在')
-    expect(collectFiles()[card.sourcePath]).toBeTruthy()
+    expect(await fs.readText(card.sourcePath)).toBeTruthy()
   })
 
   it('无任何字段时拒绝执行', async () => {
@@ -249,7 +164,7 @@ describe('updateRhythmCard：计划值与元数据', () => {
       expectedContentHash: read!.contentHash,
     })
 
-    const roundTrip = parseRhythmFile(updated.sourcePath, collectFiles()[updated.sourcePath]!)
+    const roundTrip = parseRhythmFile(updated.sourcePath, await fs.readText(updated.sourcePath))
     expect(roundTrip.intentBody).toBe('新意图：继续喘。')
     expect(roundTrip.linkBody).toBe('- 上一章：冲突 9、悲壮')
     expect(roundTrip.authorNoteBody).toBe('旧备注')
@@ -268,8 +183,8 @@ describe('updateRhythmCard：计划值与元数据', () => {
     const card = await createRhythmCard(project(), seedOptions())
     const read = await readRhythmCard(project(), card.id)
 
-    const raw = collectFiles()[card.sourcePath]!
-    await writeProjectTextFile(root, card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
+    const raw = await fs.readText(card.sourcePath)
+    await fs.writeText(card.sourcePath, `${raw}\n<!-- 外部改动 -->`)
 
     try {
       await updateRhythmCard(project(), {
@@ -473,7 +388,7 @@ describe('deleteRhythmCard', () => {
     const result = await deleteRhythmCard(project(), card.id)
 
     expect(result.trashPath.startsWith('.novel/trash/')).toBe(true)
-    expect(Object.keys(collectFiles())).toEqual([result.trashPath])
+    expect(await listFiles()).toEqual([result.trashPath])
   })
 
   it('删除不存在的节奏卡报错', async () => {
@@ -497,13 +412,13 @@ describe('scanRhythmCards', () => {
       '',
       '正文',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-001-坏卡.md', badMood)
+    await fs.writeText('rhythm/R-001-坏卡.md', badMood)
 
     const badConflict = badMood
       .replace('R-001', 'R-002')
       .replace('planned_mood: 豪横', 'planned_mood: 温馨')
       .replace('planned_conflict: 3', 'planned_conflict: 12')
-    await writeProjectTextFile(root, 'rhythm/R-002-坏卡.md', badConflict)
+    await fs.writeText('rhythm/R-002-坏卡.md', badConflict)
 
     // 再放一张好卡，验证坏卡不阻塞扫描
     await createRhythmCard(project(), seedOptions({ name: '好卡', chapterRef: '第二卷/第084章', plannedConflict: 5 }))
@@ -530,7 +445,7 @@ describe('scanRhythmCards', () => {
       '',
       '手写内容',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/手建.md', content)
+    await fs.writeText('rhythm/手建.md', content)
 
     const scan = await scanRhythmCards(project())
     expect(scan.cards).toHaveLength(1)
@@ -554,8 +469,8 @@ describe('scanRhythmCards', () => {
       '',
       'r',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-001-甲.md', content)
-    await writeProjectTextFile(root, 'rhythm/R-001-乙.md', content)
+    await fs.writeText('rhythm/R-001-甲.md', content)
+    await fs.writeText('rhythm/R-001-乙.md', content)
 
     const scan = await scanRhythmCards(project())
     expect(scan.cards).toHaveLength(2)
@@ -585,7 +500,7 @@ describe('一章一卡守卫与完整视角副本（作者字段控制权计划�
 
     await expect(updateRhythmCard(project(), { id: a.id, chapterRef: '第082章' }))
       .rejects.toThrow('第82章 已有节奏卡「B」（R-002）')
-    expect(collectFiles()[a.sourcePath]).toBeTruthy()
+    expect(await fs.readText(a.sourcePath)).toBeTruthy()
 
     const moved = await updateRhythmCard(project(), { id: a.id, chapterRef: '第二卷/第090章' })
     expect(moved.chapterRef).toBe('第二卷/第090章')
@@ -616,8 +531,8 @@ describe('一章一卡守卫与完整视角副本（作者字段控制权计划�
       '',
       '内容',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-101-甲.md', content('R-101', '甲'))
-    await writeProjectTextFile(root, 'rhythm/R-102-乙.md', content('R-102', '乙'))
+    await fs.writeText('rhythm/R-101-甲.md', content('R-101', '甲'))
+    await fs.writeText('rhythm/R-102-乙.md', content('R-102', '乙'))
 
     const updated = await updateRhythmCard(project(), { id: 'R-101', plannedConflict: 7 })
     expect(updated.plannedConflict).toBe(7)
@@ -690,7 +605,7 @@ describe('判定来源与作者校正（阶段 4）', () => {
       '',
       '旧卡意图',
     ].join('\n')
-    await writeProjectTextFile(root, 'rhythm/R-201-旧卡.md', legacy)
+    await fs.writeText('rhythm/R-201-旧卡.md', legacy)
 
     const updated = await updateRhythmCard(project(), { id: 'R-201', name: '旧卡改名' })
     expect(updated.status).toBe('written')
@@ -699,7 +614,7 @@ describe('判定来源与作者校正（阶段 4）', () => {
     expect(updated.lastJudgmentThreshold).toBeNull()
 
     // 保存后的文件补写判定来源元数据（按当前事实，auto/null），判定结果未被重算
-    const onDisk = collectFiles()['rhythm/R-201-旧卡改名.md']!
+    const onDisk = await fs.readText('rhythm/R-201-旧卡改名.md')
     expect(onDisk).toContain('judgment_source: auto')
     expect(parseRhythmFile('rhythm/R-201-旧卡改名.md', onDisk).card.status).toBe('written')
   })
@@ -782,7 +697,7 @@ describe('判定来源与作者校正（阶段 4）', () => {
       name: '改名后',
       actualNote: '作者补自评',
       intentBody: '新意图',
-      expectedContentHash: hashContent(collectFiles()[corrected.sourcePath]!),
+      expectedContentHash: hashContent(await fs.readText(corrected.sourcePath)),
     })
     expect(untouched.status).toBe('deviated')
     expect(untouched.deviationFlag).toBe(true)

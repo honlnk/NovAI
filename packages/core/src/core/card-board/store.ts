@@ -1,14 +1,9 @@
-import {
-  readProjectTextFile,
-  removeProjectFile,
-  writeProjectTextFile,
-} from '../fs/project-fs'
 import { createTrashPath } from '../fs/trash'
 import type { CardProjectSnapshot } from './catalog'
 
 /**
- * 看板卡片落盘原语（计划/伏笔/节奏卡共用）：按稳定标识定位、存在性探测、
- * 「写新删旧」重命名（带回滚）、移入回收站。错误类型由调用方注入（领域错误消息）。
+ * 看板卡片落盘原语（计划/伏笔/节奏卡共用）：对项目根目录发动作——按稳定标识定位、
+ * 存在性探测、「写新删旧」重命名（带回滚）、移入回收站。错误类型由调用方注入（领域错误消息）。
  */
 
 /** 按稳定标识在扫描结果中定位卡片并读取文件原文；找不到或读不出返回 null。 */
@@ -23,7 +18,7 @@ export async function locateCardContent(
     }
 
     try {
-      return { path: card.sourcePath, content: await readProjectTextFile(project.handle, card.sourcePath) }
+      return { path: card.sourcePath, content: await project.fs.readText(card.sourcePath) }
     } catch {
       return null
     }
@@ -35,7 +30,7 @@ export async function locateCardContent(
 /** 探测卡片文件是否可读（存在性检查，重命名目标占用探测用）。 */
 export async function cardFileExists(project: CardProjectSnapshot, path: string): Promise<boolean> {
   try {
-    await readProjectTextFile(project.handle, path)
+    await project.fs.readText(path)
     return true
   } catch {
     return false
@@ -67,7 +62,7 @@ export async function writeCardFile(
   const { currentPath, nextPath, content, existingPaths, errors } = options
 
   if (currentPath === null || nextPath === currentPath) {
-    await writeProjectTextFile(project.handle, nextPath, content)
+    await project.fs.writeText(nextPath, content)
     return
   }
 
@@ -79,12 +74,12 @@ export async function writeCardFile(
     throw errors.occupied(nextPath)
   }
 
-  await writeProjectTextFile(project.handle, nextPath, content)
+  await project.fs.writeText(nextPath, content)
 
   try {
-    await removeProjectFile(project.handle, currentPath)
+    await project.fs.remove(currentPath)
   } catch (error) {
-    await removeProjectFile(project.handle, nextPath).catch(() => {})
+    await project.fs.remove(nextPath).catch(() => {})
     const reason = error instanceof Error ? `：${error.message}` : ''
     throw errors.renameFailed(currentPath, nextPath, reason)
   }
@@ -97,8 +92,8 @@ export async function trashCardFile(
   content: string,
 ): Promise<string> {
   const trashPath = createTrashPath(path)
-  await writeProjectTextFile(project.handle, trashPath, content)
-  await removeProjectFile(project.handle, path)
+  await project.fs.writeText(trashPath, content)
+  await project.fs.remove(path)
   return trashPath
 }
 

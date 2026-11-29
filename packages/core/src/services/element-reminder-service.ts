@@ -1,3 +1,4 @@
+import type { Directory, FileEntry } from '../core/fs/storage'
 import { readProjectConfig } from '../core/fs/project-fs'
 
 import { requireRuntimeProject } from './project-runtime'
@@ -7,8 +8,8 @@ import { updateConfig } from './settings-service'
  * 要素整理提醒（入口重构 W3）：距上次整理新增 ≥ 2 章时，输入框上方滑入提醒按钮。
  *
  * 阈值判定与模板填充均为纯函数（可测）；IO 薄层遍历 chapters/ 与 elements/ 取
- * 文件 mtime（FileSystemFileHandle.getFile().lastModified），elements 最新 mtime
- * 作为「上次整理时间」的代理——整理必写要素文件，mtime 随之前移，新增计数自然归零。
+ * 文件修改时间，elements 最新修改时间作为「上次整理时间」的代理——整理必写要素文件，
+ * 修改时间随之前移，新增计数自然归零。
  */
 
 /** 提醒模板默认值（决策 6）；{章节名列表} 占位符由代码填充为真实章节名 */
@@ -78,10 +79,10 @@ export type ElementReminderCheck = {
 /** 检查整理提醒（IO）：读配置模板 + 遍历两目录取 mtime，判定并填充模板。 */
 export async function checkElementReminder(projectId: string): Promise<ElementReminderCheck> {
   const project = requireRuntimeProject(projectId)
-  const config = await readProjectConfig(project.handle)
+  const config = await readProjectConfig(project.fs)
   const [chapters, elementsLatestModified] = await Promise.all([
-    collectChapterStats(project.handle),
-    collectElementsLatestModified(project.handle),
+    collectChapterStats(project.fs),
+    collectElementsLatestModified(project.fs),
   ])
   const template = config.elementReminder?.template?.trim() || DEFAULT_ELEMENT_REMINDER_TEMPLATE
   const evaluation = evaluateElementReminder(
@@ -101,55 +102,55 @@ export async function markElementReminderShown(projectId: string): Promise<void>
   await updateConfig(projectId, { elementReminder: { lastRemindedAt: Date.now() } })
 }
 
-/** chapters/*.txt 的名 + mtime 清单（.md 大纲等非章节文件不入列） */
-async function collectChapterStats(rootHandle: FileSystemDirectoryHandle): Promise<ChapterStat[]> {
-  const chaptersDir = await getDirectoryOrNull(rootHandle, 'chapters')
-  if (!chaptersDir) {
+/** chapters/*.txt 的名 + 修改时间清单（.md 大纲等非章节文件不入列）；没有这个目录时为空 */
+async function collectChapterStats(fs: Directory): Promise<ChapterStat[]> {
+  let entries: FileEntry[]
+  try {
+    entries = await fs.list('chapters')
+  } catch {
     return []
   }
+
   const stats: ChapterStat[] = []
-  for await (const entry of chaptersDir.values()) {
+  for (const entry of entries) {
     if (entry.kind !== 'file' || !/\.txt$/i.test(entry.name)) {
       continue
     }
     stats.push({
       name: entry.name.replace(/\.txt$/i, ''),
-      lastModified: (await (entry as FileSystemFileHandle).getFile()).lastModified,
+      lastModified: await lastModifiedOf(fs, `chapters/${entry.name}`),
     })
   }
   return stats
 }
 
-/** elements/ 全部文件（递归子目录）的最新 mtime；目录不存在或为空返回 null（视为从未整理）。 */
-async function collectElementsLatestModified(rootHandle: FileSystemDirectoryHandle): Promise<number | null> {
-  const elementsDir = await getDirectoryOrNull(rootHandle, 'elements')
-  if (!elementsDir) {
+/** elements/ 全部文件（递归子目录）的最新修改时间；目录不存在或为空返回 null（视为从未整理）。 */
+async function collectElementsLatestModified(fs: Directory): Promise<number | null> {
+  let entries: FileEntry[]
+  try {
+    entries = await fs.list('elements')
+  } catch {
     return null
   }
+
   let latest: number | null = null
-  const walk = async (dir: FileSystemDirectoryHandle): Promise<void> => {
-    for await (const entry of dir.values()) {
+  const walk = async (directory: string, entries: FileEntry[]): Promise<void> => {
+    for (const entry of entries) {
+      const path = `${directory}/${entry.name}`
       if (entry.kind === 'file') {
-        const mtime = (await (entry as FileSystemFileHandle).getFile()).lastModified
+        const mtime = await lastModifiedOf(fs, path)
         if (latest === null || mtime > latest) {
           latest = mtime
         }
       } else {
-        await walk(entry as FileSystemDirectoryHandle)
+        await walk(path, await fs.list(path))
       }
     }
   }
-  await walk(elementsDir)
+  await walk('elements', entries)
   return latest
 }
 
-async function getDirectoryOrNull(
-  rootHandle: FileSystemDirectoryHandle,
-  name: string,
-): Promise<FileSystemDirectoryHandle | null> {
-  try {
-    return await rootHandle.getDirectoryHandle(name)
-  } catch {
-    return null
-  }
+async function lastModifiedOf(fs: Directory, path: string): Promise<number> {
+  return (await fs.stat(path))?.lastModified ?? 0
 }
