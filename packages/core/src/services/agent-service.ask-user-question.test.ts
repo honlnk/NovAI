@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   createSession,
@@ -15,7 +16,6 @@ import {
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 import type { AgentUiEvent, AskUserQuestionRequestView, RunAgentTurnResult } from './types'
-import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 主动提问工具（《Agent 主动提问工具计划》第一阶段）service 层端到端：
@@ -117,91 +117,14 @@ const stubConfig = {
   },
 } as unknown as ProjectConfig
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
 function buildProject(): ProjectSnapshot {
-  const handle = createDirectoryHandle({ kind: 'directory', name: 'novel', entries: new Map() })
   // readSystemPrompt 不容缺省
-  ;(handle.__entry.entries.get('prompts') as MemoryDirectoryEntry | undefined)?.entries.set(
-    'system.md',
-    { kind: 'file', name: 'system.md', content: '系统提示', lastModified: Date.now() },
-  )
-  const prompts = handle.__entry.entries.get('prompts')
-  if (!prompts) {
-    handle.__entry.entries.set('prompts', {
-      kind: 'directory',
-      name: 'prompts',
-      entries: new Map([
-        ['system.md', { kind: 'file', name: 'system.md', content: '系统提示', lastModified: Date.now() } as MemoryFileEntry],
-      ]),
-    })
-  }
+  const fs = createMemoryDirectory({ name: 'novel', files: { 'prompts/system.md': '系统提示' } })
   return {
     id: 'proj-ask',
     name: 'Ask Test',
     rootName: 'novel',
-    fs: toTestDirectory(handle),
+    fs,
     config: stubConfig,
     manifest: {
       projectId: 'proj-ask',

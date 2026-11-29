@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   archiveAgentSession,
@@ -15,7 +16,6 @@ import { loadSession, saveSession } from '../core/chat/session-store'
 import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import type { AgentUiEvent, ProjectConfig, ProjectSnapshot } from './types'
 import type { ChatSessionState } from '../types/chat'
-import { toTestDirectory } from '../core/fs/test-support'
 
 /**
  * 提问/回答链路的持久化事件序回归（数据安全计划 §3-4，fetch 真链路版）：
@@ -259,13 +259,11 @@ describe('提问/回答链路的持久化与缓存保护（数据安全计划 §
 // ---------- 内存文件系统 fixture（照 ask-user-question 测试） ----------
 
 function buildProject(): ProjectSnapshot {
-  const handle = createMemoryDirectory('novel')
-  seedFile(handle, 'prompts/system.md', '系统提示')
   return {
     id: 'proj-q',
     name: 'QPersist Test',
     rootName: 'novel',
-    fs: toTestDirectory(handle),
+    fs: createMemoryDirectory({ name: 'novel', files: { 'prompts/system.md': '系统提示' } }),
     config: stubConfig,
     manifest: {
       projectId: 'proj-q',
@@ -276,87 +274,4 @@ function buildProject(): ProjectSnapshot {
     tree: [],
     metadata: {} as ProjectSnapshot['metadata'],
   }
-}
-
-function seedFile(root: MemoryDirectoryHandle, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()!
-  let current = root.__entry
-  for (const segment of segments) {
-    let next = current.entries.get(segment)
-    if (!next) {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-    if (next.kind !== 'directory') throw new Error(`fixture 冲突：${segment}`)
-    current = next
-  }
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
-}
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
 }

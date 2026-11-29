@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   clearRuntimeProjects,
@@ -12,138 +13,17 @@ import {
 } from './chapter-service'
 import { refreshFiles } from './file-service'
 import type { ProjectSnapshot } from '../types/project'
-import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../core/fs/test-support'
 
-/* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = {
-        kind: 'directory',
-        name,
-        entries: new Map(),
-      }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = {
-        kind: 'file',
-        name,
-        content: '',
-        lastModified: Date.now(),
-      }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
+/* ---------- 测试基建：项目根目录是存储包的内存目录 ---------- */
 
 function createProjectSnapshot(id: string): ProjectSnapshot {
-  const root = createDirectoryHandle({
-    kind: 'directory',
-    name: `${id}-root`,
-    entries: new Map(),
-  })
+  const root = createMemoryDirectory({ name: `${id}-root` })
 
   return {
     id,
     name: id,
     rootName: root.name,
-    fs: toTestDirectory(root),
+    fs: root,
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -183,7 +63,7 @@ async function seedChapters(
   paths: string[],
 ): Promise<void> {
   for (const path of paths) {
-    await writeProjectTextFile(snapshot.fs, path, `（${path} 的正文）`)
+    await snapshot.fs.writeText(path, `（${path} 的正文）`)
   }
 }
 
@@ -220,7 +100,7 @@ describe('createProjectChapter', () => {
       path: 'chapters/第001章-未命名.txt',
     })
 
-    const content = await readProjectTextFile(snapshotA.fs, 'chapters/第001章-未命名.txt')
+    const content = await snapshotA.fs.readText('chapters/第001章-未命名.txt')
     expect(content).toBe('')
 
     // 成功后运行时树立即包含新章节（后续服务读取不吃陈旧）

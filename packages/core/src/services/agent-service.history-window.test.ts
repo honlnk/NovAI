@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   getSession,
@@ -9,7 +10,7 @@ import { setRuntimeProject, clearRuntimeProjects } from './project-runtime'
 import { buildSessionFilePath } from '../core/chat/session-store'
 import type { ChatMessage, ChatSessionState, FileChangeRecord } from '../types/chat'
 import type { ProjectSnapshot } from '../types/project'
-import { toTestDirectory } from '../core/fs/test-support'
+import type { Directory } from '../core/fs/storage'
 
 /**
  * 历史分页窗口（historyStart / loadOlderMessages）测试：
@@ -19,7 +20,7 @@ import { toTestDirectory } from '../core/fs/test-support'
  *
  * 消息 id 是随机串无序号，分页游标依赖 messages 数组 append-only 的下标稳定性；
  * 测试用确定性 id（m-<下标>）以便断言切片边界。
- * 文件系统用内存 handle（会话从盘加载走它），不触发 LLM。
+ * 文件系统用存储包的内存目录（会话从盘加载走它），不触发 LLM。
  */
 
 const TOTAL = 250
@@ -75,9 +76,11 @@ describe('会话历史分页窗口', () => {
   beforeEach(() => {
     _clearSessionCacheForTest()
     clearRuntimeProjects()
-    const root = createMemoryDirectory('novel')
-    seedFile(root, buildSessionFilePath('s-history'), JSON.stringify(buildSessionState(), null, 2))
-    setRuntimeProject(buildProject(root))
+    const fs = createMemoryDirectory({
+      name: 'novel',
+      files: { [buildSessionFilePath('s-history')]: JSON.stringify(buildSessionState(), null, 2) },
+    })
+    setRuntimeProject(buildProject(fs))
   })
 
   it('getSession 不传参：返回全量，无 historyStart', async () => {
@@ -147,14 +150,14 @@ describe('会话历史分页窗口', () => {
   })
 })
 
-// ---------- 测试夹具：内存版 FileSystemDirectoryHandle（与 session-store.test.ts 同构） ----------
+// ---------- 测试夹具（存储包的内存目录） ----------
 
-function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
+function buildProject(fs: Directory): ProjectSnapshot {
   return {
     id: 'proj-history',
     name: 'History Test',
     rootName: 'novel',
-    fs: toTestDirectory(root),
+    fs,
     config: {
       project: { name: 'History Test', createdAt: '', updatedAt: '' },
     } as ProjectSnapshot['config'],
@@ -167,88 +170,4 @@ function buildProject(root: MemoryDirectoryHandle): ProjectSnapshot {
     tree: [],
     metadata: {} as ProjectSnapshot['metadata'],
   }
-}
-
-function seedFile(root: MemoryDirectoryHandle, path: string, content: string) {
-  const segments = path.split('/').filter(Boolean)
-  const fileName = segments.pop()!
-  let current = root.__entry
-  for (const segment of segments) {
-    let next = current.entries.get(segment)
-    if (!next) {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-    if (next.kind !== 'directory') throw new Error(`fixture 冲突：${segment}`)
-    current = next
-  }
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
-}
-
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-        async abort() {},
-      }
-    },
-  } as unknown as FileSystemFileHandle
 }

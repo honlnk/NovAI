@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   clearRuntimeProjects,
@@ -15,138 +16,17 @@ import {
 } from './foreshadowing-service'
 import { ForeshadowingConflictError } from '../types/foreshadowing'
 import type { ProjectSnapshot } from '../types/project'
-import { toTestDirectory, writeProjectTextFile } from '../core/fs/test-support'
 
-/* ---------- 内存文件系统（与其他服务测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = {
-        kind: 'directory',
-        name,
-        entries: new Map(),
-      }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = {
-        kind: 'file',
-        name,
-        content: '',
-        lastModified: Date.now(),
-      }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
+/* ---------- 测试基建：项目根目录是存储包的内存目录 ---------- */
 
 function createProjectSnapshot(id: string): ProjectSnapshot {
-  const root = createDirectoryHandle({
-    kind: 'directory',
-    name: `${id}-root`,
-    entries: new Map(),
-  })
+  const root = createMemoryDirectory({ name: `${id}-root` })
 
   return {
     id,
     name: id,
     rootName: root.name,
-    fs: toTestDirectory(root),
+    fs: root,
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -245,8 +125,7 @@ describe('getForeshadowingBoard', () => {
   })
 
   it('看板视图按状态归列且列内有序；摘要携带回收窗口与红鲱鱼标记，不含正文分节', async () => {
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-001-锈钥匙.md',
       cardFile({
         id: 'F-001',
@@ -260,8 +139,7 @@ describe('getForeshadowingBoard', () => {
         authorTruth: '钥匙能打开地下密室。',
       }),
     )
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-002-北方灯塔.md',
       cardFile({
         id: 'F-002',
@@ -271,8 +149,7 @@ describe('getForeshadowingBoard', () => {
         readerView: '酒馆老板又提起了北方的灯塔。',
       }),
     )
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-003-火漆印.md',
       cardFile({
         id: 'F-003',
@@ -282,8 +159,7 @@ describe('getForeshadowingBoard', () => {
         readerView: '信封上有一枚陌生的火漆印。',
       }),
     )
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-004-假线索.md',
       cardFile({
         id: 'F-004',
@@ -331,13 +207,11 @@ describe('getForeshadowingBoard', () => {
   })
 
   it('重复标识进入 issues 报告', async () => {
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-009-甲.md',
       cardFile({ id: 'F-009', name: '甲', status: 'planted', order: 0, readerView: 'r' }),
     )
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       'foreshadowing/F-009-乙.md',
       cardFile({ id: 'F-009', name: '乙', status: 'planted', order: 1, readerView: 'r' }),
     )
@@ -477,8 +351,7 @@ describe('updateForeshadowing', () => {
     const read = await readForeshadowing(PROJECT_A, created.id)
 
     // 外部编辑器改文件：重写为另一版内容（hash 随之变化）
-    await writeProjectTextFile(
-      snapshotA.fs,
+    await snapshotA.fs.writeText(
       created.sourcePath,
       cardFile({
         id: created.id,

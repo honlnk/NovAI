@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryDirectory, createMemoryStorage } from '@novai/storage'
 
 import {
@@ -15,131 +15,20 @@ import {
 } from './skill-service'
 import { setRuntimeProject } from './project-runtime'
 import { setStorage, type Directory } from '../core/fs/storage'
-import { toTestDirectory } from '../core/fs/test-support'
 import type { ProjectSnapshot } from '../types/project'
 
-/* ---------- 内存文件系统（与 discovery.test.ts 同款内联实现，补 removeEntry recursive） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-/**
- * 手机版 Chrome 模式：一次性递归删除非空目录直接报类型不匹配错误
- * （单文件、空文件夹的删除正常）。默认关闭 = 桌面行为。
- */
-let phoneStyleRecursiveRemove = false
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string, options?: FileSystemRemoveOptions) {
-      const current = entry.entries.get(name)
-      if (!current) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      if (
-        phoneStyleRecursiveRemove
-        && current.kind === 'directory'
-        && options?.recursive
-        && current.entries.size > 0
-      ) {
-        throw new DOMException('Type mismatch', 'TypeMismatchError')
-      }
-      if (current.kind === 'directory' && !options?.recursive && current.entries.size > 0) {
-        throw new DOMException('Directory not empty', 'InvalidModificationError')
-      }
-      entry.entries.delete(name)
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let chunks: BlobPart[] = []
-      return {
-        async write(data: BlobPart) {
-          chunks = [...chunks, data]
-        },
-        async close() {
-          entry.content = await new Blob(chunks).text()
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-/* ---------- 测试基建 ---------- */
+/* ---------- 测试基建：项目根目录是存储包的内存目录 ---------- */
 
 const PROJECT_ID = 'skill-service-test'
 
-let root: MemoryDirectoryHandle
+let root: Directory
 
 function project(): ProjectSnapshot {
   return {
     id: PROJECT_ID,
     name: 'Test Project',
     rootName: 'novel',
-    fs: toTestDirectory(root),
+    fs: root,
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -147,45 +36,17 @@ function project(): ProjectSnapshot {
   }
 }
 
-/** 在内存 FS 里写入文件（自动建中间目录）。 */
-function seedFile(path: string, content: string, host: MemoryDirectoryHandle = root) {
-  const segments = path.split('/')
-  const fileName = segments.pop() as string
-  let dir = host.__entry
-  for (const segment of segments) {
-    let next = dir.entries.get(segment)
-    if (!next) {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      dir.entries.set(segment, next)
-    } else if (next.kind !== 'directory') {
-      throw new Error(`路径中段不是目录：${path}`)
-    }
-    dir = next
-  }
-  dir.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
+/** 往项目里写入文件（自动建中间目录）。 */
+async function seedFile(path: string, content: string): Promise<void> {
+  await root.writeText(path, content)
 }
 
-/** 读取内存 FS 里的文件内容；不存在返回 null。 */
-async function readFile(path: string, host: MemoryDirectoryHandle = root): Promise<string | null> {
-  let handle: FileSystemDirectoryHandle | FileSystemFileHandle = host
-  for (const segment of path.split('/')) {
-    if (handle.kind === 'directory') {
-      try {
-        handle = await (handle as MemoryDirectoryHandle).getDirectoryHandle(segment)
-        continue
-      } catch {
-        try {
-          handle = await (handle as MemoryDirectoryHandle).getFileHandle(segment)
-        } catch {
-          return null
-        }
-        continue
-      }
-    }
+/** 读取项目里的文本文件；不存在（或路径是目录）返回 null。 */
+async function readFile(path: string): Promise<string | null> {
+  if ((await root.stat(path))?.kind !== 'file') {
     return null
   }
-  if (handle.kind !== 'file') return null
-  return (await (handle as FileSystemFileHandle).getFile()).text()
+  return root.readText(path)
 }
 
 function skillMd(description: string, name?: string): string {
@@ -194,13 +55,15 @@ function skillMd(description: string, name?: string): string {
 }
 
 beforeEach(() => {
-  root = createDirectoryHandle({ kind: 'directory', name: 'novel', entries: new Map() })
+  root = createMemoryDirectory({ name: 'novel' })
   setRuntimeProject(project())
   setStorage(createMemoryStorage())
 })
 
 afterEach(() => {
   setStorage(undefined)
+  // 撤掉测试里装在目录对象上的替身（手机版 Chrome 的删除行为）
+  vi.restoreAllMocks()
 })
 
 /* ---------- listSkills ---------- */
@@ -214,8 +77,8 @@ describe('listSkills', () => {
   })
 
   it('合格技能：名称、描述、目录、清单与 whenToUse 齐全', async () => {
-    seedFile('skills/去AI味/SKILL.md', `---\nname: 去AI味\ndescription: 去掉机器味\nwhen_to_use: 润色时\n---\n\n正文`)
-    seedFile('skills/去AI味/references/词表.md', '词表内容')
+    await seedFile('skills/去AI味/SKILL.md', `---\nname: 去AI味\ndescription: 去掉机器味\nwhen_to_use: 润色时\n---\n\n正文`)
+    await seedFile('skills/去AI味/references/词表.md', '词表内容')
 
     const view = await listSkills(PROJECT_ID)
 
@@ -232,7 +95,7 @@ describe('listSkills', () => {
   })
 
   it('frontmatter name 与文件夹名不一致：displayName 副标 + warning 归到技能行', async () => {
-    seedFile('skills/去AI味/SKILL.md', skillMd('去掉机器味', 'remove-ai-flavor'))
+    await seedFile('skills/去AI味/SKILL.md', skillMd('去掉机器味', 'remove-ai-flavor'))
 
     const view = await listSkills(PROJECT_ID)
 
@@ -243,7 +106,7 @@ describe('listSkills', () => {
   })
 
   it('缺 description 的技能：进 broken，人话原因指向修复动作，SKILL.md 可点开', async () => {
-    seedFile('skills/坏技能/SKILL.md', `---\nname: 坏技能\n---\n\n正文`)
+    await seedFile('skills/坏技能/SKILL.md', `---\nname: 坏技能\n---\n\n正文`)
 
     const view = await listSkills(PROJECT_ID)
 
@@ -257,7 +120,7 @@ describe('listSkills', () => {
   })
 
   it('frontmatter 未闭合：broken 原因写明修复方式', async () => {
-    seedFile('skills/断头/SKILL.md', `---\nname: 断头\ndescription: 没有闭合的技能`)
+    await seedFile('skills/断头/SKILL.md', `---\nname: 断头\ndescription: 没有闭合的技能`)
 
     const view = await listSkills(PROJECT_ID)
 
@@ -268,8 +131,8 @@ describe('listSkills', () => {
   })
 
   it('好坏技能并存：一个坏技能不阻塞他者，warning 与 broken 并存', async () => {
-    seedFile('skills/好技能/SKILL.md', skillMd('正常技能', '好技能-renamed'))
-    seedFile('skills/坏技能/SKILL.md', `---\n---\n\n正文`)
+    await seedFile('skills/好技能/SKILL.md', skillMd('正常技能', '好技能-renamed'))
+    await seedFile('skills/坏技能/SKILL.md', `---\n---\n\n正文`)
 
     const view = await listSkills(PROJECT_ID)
 
@@ -293,7 +156,7 @@ describe('createBlankSkill', () => {
   })
 
   it('重名：报 SkillFolderExistsError，不覆盖既有技能', async () => {
-    seedFile('skills/去AI味/SKILL.md', skillMd('原文'))
+    await seedFile('skills/去AI味/SKILL.md', skillMd('原文'))
     await expect(createBlankSkill(PROJECT_ID, '去AI味')).rejects.toBeInstanceOf(SkillFolderExistsError)
 
     expect(await readFile('skills/去AI味/SKILL.md')).toContain('原文')
@@ -355,7 +218,7 @@ describe('prepareSkillImport 与 importSkills', () => {
   })
 
   it('合集来源：列出全部含 SKILL.md 的一级子文件夹，已存在的标冲突，隐藏文件夹不算', async () => {
-    seedFile('skills/去AI味/SKILL.md', skillMd('已有'))
+    await seedFile('skills/去AI味/SKILL.md', skillMd('已有'))
     pickSource(makeSource({
       '去AI味/SKILL.md': skillMd('外部同名'),
       '文风仿写/SKILL.md': skillMd('外部新技能'),
@@ -398,7 +261,7 @@ describe('prepareSkillImport 与 importSkills', () => {
   })
 
   it('合集导入：勾选项逐个复制，同名跳过不覆盖，未勾选不复制', async () => {
-    seedFile('skills/去AI味/SKILL.md', skillMd('项目原有'))
+    await seedFile('skills/去AI味/SKILL.md', skillMd('项目原有'))
     pickSource(makeSource({
       '去AI味/SKILL.md': skillMd('外部同名'),
       '文风仿写/SKILL.md': skillMd('新技能'),
@@ -430,7 +293,8 @@ describe('prepareSkillImport 与 importSkills', () => {
     const outcome = await importSkills(PROJECT_ID, sourceId, [])
 
     expect(outcome).toEqual({ imported: [], skipped: [] })
-    expect([...root.__entry.entries.keys()]).toEqual([])
+    // 目录原样：项目根下什么都没建（连 skills/ 也没有）
+    expect(await root.list('')).toEqual([])
   })
 
   it('来源编号失效（没登记过 / 已释放 / 别的项目的）：报 SkillImportSourceExpiredError，不复制', async () => {
@@ -472,9 +336,30 @@ describe('prepareSkillImport 与 importSkills', () => {
 /* ---------- deleteSkill ---------- */
 
 describe('deleteSkill', () => {
+  /**
+   * 手机版 Chrome 模式的存储层：一次性递归删除非空目录报类型不匹配，回退为逐项清空再删
+   * （单文件、空文件夹的删除正常）。回退在存储包的浏览器后端里，内存实现没有这个平台怪癖，
+   * 这里在项目根目录上把整体效果模拟出来。
+   */
+  function usePhoneStyleRemove(): void {
+    const remove = root.remove.bind(root)
+    vi.spyOn(root, 'remove').mockImplementation(async (path, options) => {
+      const nonEmptyDirectory =
+        (await root.stat(path))?.kind === 'directory' && (await root.list(path)).length > 0
+      if (options?.recursive && nonEmptyDirectory) {
+        for (const entry of await root.list(path)) {
+          await root.remove(`${path}/${entry.name}`, { recursive: true })
+        }
+        await remove(path)
+        return
+      }
+      await remove(path, options)
+    })
+  }
+
   it('删除：整夹移除（含附属文件），不残留空目录', async () => {
-    seedFile('skills/去AI味/SKILL.md', skillMd('待删'))
-    seedFile('skills/去AI味/references/词表.md', '词表')
+    await seedFile('skills/去AI味/SKILL.md', skillMd('待删'))
+    await seedFile('skills/去AI味/references/词表.md', '词表')
 
     await deleteSkill(PROJECT_ID, '去AI味')
 
@@ -492,32 +377,24 @@ describe('deleteSkill', () => {
   })
 
   it('手机版 Chrome（递归删除报类型不匹配）：回退逐项删除，技能照样删干净', async () => {
-    phoneStyleRecursiveRemove = true
-    try {
-      seedFile('skills/去AI味/SKILL.md', skillMd('待删'))
-      seedFile('skills/去AI味/references/词表.md', '词表')
-      seedFile('skills/保留/SKILL.md', skillMd('不动'))
+    usePhoneStyleRemove()
+    await seedFile('skills/去AI味/SKILL.md', skillMd('待删'))
+    await seedFile('skills/去AI味/references/词表.md', '词表')
+    await seedFile('skills/保留/SKILL.md', skillMd('不动'))
 
-      await deleteSkill(PROJECT_ID, '去AI味')
+    await deleteSkill(PROJECT_ID, '去AI味')
 
-      expect(await readFile('skills/去AI味/SKILL.md')).toBeNull()
-      expect(await readFile('skills/去AI味/references/词表.md')).toBeNull()
-      // 同级的其它技能不受影响
-      expect(await readFile('skills/保留/SKILL.md')).not.toBeNull()
-      const view = await listSkills(PROJECT_ID)
-      expect(view.skills.map((s) => s.name)).toEqual(['保留'])
-    } finally {
-      phoneStyleRecursiveRemove = false
-    }
+    expect(await readFile('skills/去AI味/SKILL.md')).toBeNull()
+    expect(await readFile('skills/去AI味/references/词表.md')).toBeNull()
+    // 同级的其它技能不受影响
+    expect(await readFile('skills/保留/SKILL.md')).not.toBeNull()
+    const view = await listSkills(PROJECT_ID)
+    expect(view.skills.map((s) => s.name)).toEqual(['保留'])
   })
 
   it('手机版 Chrome：技能文件夹不存在时仍报 SkillNotFoundError', async () => {
-    phoneStyleRecursiveRemove = true
-    try {
-      seedFile('skills/保留/SKILL.md', skillMd('不动'))
-      await expect(deleteSkill(PROJECT_ID, '不存在')).rejects.toBeInstanceOf(SkillNotFoundError)
-    } finally {
-      phoneStyleRecursiveRemove = false
-    }
+    usePhoneStyleRemove()
+    await seedFile('skills/保留/SKILL.md', skillMd('不动'))
+    await expect(deleteSkill(PROJECT_ID, '不存在')).rejects.toBeInstanceOf(SkillNotFoundError)
   })
 })
