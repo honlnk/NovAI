@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { describeDirectoryContract, rejectionCode } from './contract.test-support'
 import {
   StorageError,
-  createDirectoryFromHandle,
   createMemoryDirectory,
   createStorage,
   isStorageError,
   type StorageErrorCode,
 } from './index'
-import { toBrowserHandle } from './browser/directory'
+import { createDirectoryFromHandle, toBrowserHandle } from './browser/directory'
 import {
   createFakeDirectory,
   readFakeFile,

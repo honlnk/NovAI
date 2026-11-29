@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { describeStorageContract, rejectionCode } from './contract.test-support'
-import { createDirectoryFromHandle, createMemoryDirectory, type ProjectEntry, type Storage } from './index'
+import { createMemoryDirectory, type ProjectEntry, type Storage } from './index'
+import { createDirectoryFromHandle } from './browser/directory'
 import { createBrowserStorage } from './browser/storage'
 import { createFakeDirectory, type FakeBehavior } from './browser/fake-directory-handle'
 import { installFakeIndexedDB, recordsOf, type StoredDatabase } from './browser/fake-indexeddb.test-support'

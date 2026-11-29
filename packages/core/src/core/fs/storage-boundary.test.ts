@@ -1,16 +1,19 @@
 /**
- * 存储层边界守卫（《存储层抽离施工计划》§4.6 守卫①②与界面侧守卫）。
+ * 存储层边界守卫（《存储层抽离施工计划》§4.6 守卫①②③与界面侧守卫）。
  *
- * 目录句柄的操作只能出现在存储包里：引擎经接缝模块（`core/fs/storage.ts`）把句柄换成目录对象，
+ * 目录句柄的操作只能出现在存储包里：引擎经接缝模块（`core/fs/storage.ts`）认识目录对象，
  * 之后对它按相对路径发动作。谁再直接对句柄取子句柄、列举、删除、开写入流、查权限，就是绕过了存储层，
  * 慢存储上的句柄留用与改动登记都会漏掉它。调用点分散在三十多个文件里，靠自觉守不住：
  * 这里按原文读入源码做文本断言。
  *
- * 1. 引擎里除接缝模块与测试辅助模块外，不得出现句柄操作的调用（守卫①）。
- * 2. 引擎里不得出现目录句柄类型与目录选择器；存储包只能被接缝模块与测试辅助模块导入（守卫②）。
+ * 1. 引擎里除接缝模块外（测试文件也算在内），不得出现句柄操作的调用与目录句柄类型（守卫①②③）；
+ *    目录选择器在源码里不得出现，在测试文件里不得调用——测试要桩出浏览器环境时，
+ *    可以在假的全局对象上摆一个。
+ * 2. 引擎的源码不得直接导入存储包；测试文件可以直接用存储包的内存实现当磁盘，
+ *    但只能从存储包的唯一入口导入（守卫②③）。
  * 3. 界面层不得导入存储包，不得出现目录句柄与目录选择器。
  *
- * 守卫②的范围第 4 期才扩到引擎的测试文件（守卫③）。两边环境声明里的句柄类型第 3 期已删，不设豁免。
+ * 两边环境声明里的句柄类型第 3 期已删，不设豁免。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -18,7 +21,7 @@ import { describe, expect, it } from 'vitest'
 const RAW_SOURCES = import.meta.glob<string>('../../**/*.ts', { eager: true, query: '?raw', import: 'default' })
 const RAW_APP_SOURCES = import.meta.glob<string>('../../../../app/src/**/*.{ts,vue}', {
   eager: true,
-  query: '?raw',
+  query: 'raw',
   import: 'default',
 })
 
@@ -51,11 +54,18 @@ const SOURCES_BY_PATH = toSources(RAW_SOURCES, 'core/src/')
 /** 界面层全部源码：相对界面 src 的路径 → 原文。 */
 const APP_SOURCES_BY_PATH = toSources(RAW_APP_SOURCES, 'app/src/')
 
-/** 允许经手句柄、允许导入存储包的模块。 */
-const SEAM = new Set(['core/fs/storage.ts', 'core/fs/test-support.ts'])
+/**
+ * 不受检的两个文件。接缝模块是引擎里唯一可以导入存储包的源码；
+ * 本文件的规则自检里写着违规样例，不能拿规则检自己。
+ */
+const EXEMPT = new Set(['core/fs/storage.ts', 'core/fs/storage-boundary.test.ts'])
 
-/** 受检的引擎源码：不含测试文件（守卫③第 4 期才扩到测试）与接缝、测试辅助两个模块。 */
-const SOURCES = [...SOURCES_BY_PATH].filter(([path]) => !/\.test\.ts$/.test(path) && !SEAM.has(path))
+/** 受检的引擎源码：含测试文件（守卫③），不含上面两个文件。 */
+const SOURCES = [...SOURCES_BY_PATH].filter(([path]) => !EXEMPT.has(path))
+
+function isTestFile(path: string): boolean {
+  return /\.test\.ts$/.test(path)
+}
 
 /** 句柄操作：正则与它在计划里的叫法。 */
 const RAW_HANDLE_CALLS: Array<[RegExp, string]> = [
@@ -76,10 +86,17 @@ const HANDLE_TYPE = /\bFileSystem[A-Za-z]*Handle\b/
 
 const DIRECTORY_PICKER = /\bshowDirectoryPicker\b/
 
+/** 调用目录选择器。 */
+const DIRECTORY_PICKER_CALL = /\bshowDirectoryPicker\s*\(/
+
+/** 从存储包的唯一入口导入。 */
 const STORAGE_IMPORT = /(?:from|import|require)\s*\(?\s*['"]@novai\/storage['"]/
 
-/** 违规项（「文件：叫法」）。 */
-function violations(file: string, source: string): string[] {
+/** 从存储包的子路径导入。 */
+const STORAGE_SUBPATH_IMPORT = /(?:from|import|require)\s*\(?\s*['"]@novai\/storage\/[^'"]*['"]/
+
+/** 违规项（「文件：叫法」）。`testFile` 为真时按测试文件的规则检。 */
+function violations(file: string, source: string, options: { testFile?: boolean } = {}): string[] {
   const found = RAW_HANDLE_CALLS
     .filter(([pattern]) => pattern.test(source))
     .map(([, label]) => `${file}：${label}`)
@@ -87,17 +104,23 @@ function violations(file: string, source: string): string[] {
   if (HANDLE_TYPE.test(source)) {
     found.push(`${file}：目录句柄类型`)
   }
-  if (DIRECTORY_PICKER.test(source)) {
+  // 测试文件要桩出浏览器环境，可以在假的全局对象上摆一个目录选择器（存储包的环境自检看的就是它），但不得调用；
+  // 源码连提都不能提，只有接缝可以调用它
+  if (DIRECTORY_PICKER.test(source) && (!options.testFile || DIRECTORY_PICKER_CALL.test(source))) {
     found.push(`${file}：目录选择器`)
   }
-  if (STORAGE_IMPORT.test(source)) {
+  // 测试文件可以直接用存储包的内存实现当磁盘，但只能从唯一入口导入；源码连入口也不能直接导入
+  if (STORAGE_SUBPATH_IMPORT.test(source)) {
+    found.push(`${file}：从子路径导入存储包`)
+  }
+  if (!options.testFile && STORAGE_IMPORT.test(source)) {
     found.push(`${file}：直接导入存储包`)
   }
   return found
 }
 
 describe('存储层边界守卫', () => {
-  it('规则自检：句柄操作、句柄类型、选择器与直接导入存储包会被抓到，经目录对象发动作的写法放行', () => {
+  it('规则自检：违规的写法逐项被抓到，经目录对象发动作的写法与测试文件的放宽放行', () => {
     expect(violations('a.ts', 'const child = await root.getDirectoryHandle(name, { create: true })')).toEqual([
       'a.ts：取目录句柄',
     ])
@@ -114,10 +137,39 @@ describe('存储层边界守卫', () => {
     expect(violations('a.ts', `const source = await window.showDirectoryPicker({ mode: 'read' })`)).toEqual([
       'a.ts：目录选择器',
     ])
-    expect(violations('a.ts', `import { createDirectoryFromHandle } from '@novai/storage'`)).toEqual([
+    expect(violations('a.ts', `import { createMemoryDirectory } from '@novai/storage'`)).toEqual([
       'a.ts：直接导入存储包',
     ])
     expect(violations('a.ts', `const storage = await import('@novai/storage')`)).toEqual(['a.ts：直接导入存储包'])
+    expect(violations('a.ts', `import { createMemoryDirectory } from '@novai/storage/memory'`)).toEqual([
+      'a.ts：从子路径导入存储包',
+    ])
+
+    // 测试文件：可以从唯一入口导入存储包，可以在假的全局对象上摆一个目录选择器；句柄操作与子路径导入照抓
+    expect(
+      violations('a.test.ts', `import { createMemoryDirectory, StorageError } from '@novai/storage'`, { testFile: true }),
+    ).toEqual([])
+    expect(
+      violations('a.test.ts', `vi.stubGlobal('window', { isSecureContext: true, showDirectoryPicker: async () => {} })`, {
+        testFile: true,
+      }),
+    ).toEqual([])
+    expect(violations('a.test.ts', `vi.stubGlobal('window', { showDirectoryPicker: async () => {} })`)).toEqual([
+      'a.test.ts：目录选择器',
+    ])
+    expect(violations('a.test.ts', `const handle = await window.showDirectoryPicker()`, { testFile: true })).toEqual([
+      'a.test.ts：目录选择器',
+    ])
+    expect(
+      violations(
+        'a.test.ts',
+        [
+          `import { createMemoryDirectory } from '@novai/storage/memory'`,
+          `const child = await root.getDirectoryHandle('chapters', { create: true })`,
+        ].join('\n'),
+        { testFile: true },
+      ),
+    ).toEqual(['a.test.ts：取目录句柄', 'a.test.ts：从子路径导入存储包'])
 
     // 经接缝拿目录对象、对它发动作；映射与集合的 values()
     expect(
@@ -136,19 +188,22 @@ describe('存储层边界守卫', () => {
     ).toEqual([])
   })
 
-  it('引擎源码都读进来了，接缝与测试辅助模块之外的文件不碰句柄、不出现句柄类型与选择器、不直接导入存储包', () => {
+  it('引擎源码都读进来了，接缝之外的文件（含测试）不碰句柄、不出现句柄类型，源码不提选择器、测试不调用它；源码不导入存储包，测试只从入口导入', () => {
     // 先确认源码都读进来了（模式写错时下面的断言会空跑通过）
     expect(SOURCES_BY_PATH.get('core/fs/project-fs.ts')).toContain('getStorage()')
     expect(SOURCES_BY_PATH.get('services/agent-service.ts')).toContain('confirmationMap.values()')
-    expect(SOURCES_BY_PATH.get('core/fs/project-tree-cache.test.ts')).toBeDefined()
+    expect(SOURCES_BY_PATH.get('core/fs/project-tree-cache.test.ts')).toContain("from '@novai/storage'")
     expect(SOURCES_BY_PATH.get('env.d.ts')).toBeDefined()
-    expect(SOURCES_BY_PATH.get('core/fs/test-support.ts')).toContain("from '@novai/storage'")
+    // 测试辅助模块已随旧测试的假句柄一起删除
+    expect(SOURCES_BY_PATH.has('core/fs/test-support.ts')).toBe(false)
     expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/storage.ts')
-    expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/test-support.ts')
+    expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/storage-boundary.test.ts')
     expect(SOURCES.map(([path]) => path)).toContain('env.d.ts')
-    expect(SOURCES.map(([path]) => path)).not.toContain('core/fs/project-tree-cache.test.ts')
+    // 测试文件确实在受检范围内，免得规则只跑在源码上
+    expect(SOURCES.filter(([path]) => isTestFile(path)).length).toBeGreaterThan(50)
+    expect(SOURCES.map(([path]) => path)).toContain('core/fs/project-tree-cache.test.ts')
 
-    expect(SOURCES.flatMap(([path, source]) => violations(path, source))).toEqual([])
+    expect(SOURCES.flatMap(([path, source]) => violations(path, source, { testFile: isTestFile(path) }))).toEqual([])
   })
 
   it('界面层不导入存储包，不出现目录句柄与目录选择器', () => {

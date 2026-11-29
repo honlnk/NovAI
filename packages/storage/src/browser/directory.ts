@@ -42,7 +42,7 @@ const roots = new WeakMap<Directory, FileSystemDirectoryHandle>()
 
 /**
  * 把一个浏览器目录句柄包成目录对象。同一个句柄得到的是同一个对象。
- * 只有存储包内部（选择器、登记簿）和引擎的测试辅助模块经手句柄。
+ * 只有存储包内部（选择器、登记簿）经手句柄，所以它不从入口导出。
  */
 export function createDirectoryFromHandle(handle: FileSystemDirectoryHandle): Directory {
   let directory = bound.get(handle)
