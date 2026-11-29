@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./packages/storage" },
     { "path": "./packages/core" },
     { "path": "./packages/app" }
   ]
