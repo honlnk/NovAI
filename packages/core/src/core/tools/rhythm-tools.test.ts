@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   rhythmCheckTool,
@@ -12,97 +13,18 @@ import {
 } from './rhythm-tools'
 import type { ToolRuntime } from './types'
 import { updateRhythmCard } from '../rhythm'
-import { toTestDirectory } from '../fs/test-support'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
+/* ---------- 磁盘（存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-let root: MemoryDirectoryHandle
+let fs: Directory
 
 function runtime(): ToolRuntime {
-  return { project: { fs: toTestDirectory(root) } as never }
+  return { project: { fs } as never }
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('project')
+  fs = createMemoryDirectory({ name: 'project' })
 })
 
 /** 标准样例：第二卷/第083章，冲突 3 · 温馨 · 无钩 · 收获爽点 */
@@ -354,7 +276,7 @@ describe('RhythmCheck / RhythmSync / RhythmCurve', () => {
 
     // 收紧到 1：|3-4|=1 ≥ 1 判偏差（一章一卡：第二张样本用另一章）
     const strictRuntime = (): ToolRuntime => ({
-      project: { fs: toTestDirectory(root), config: { settings: { rhythmDeviationThreshold: 1 } } } as never,
+      project: { fs, config: { settings: { rhythmDeviationThreshold: 1 } } } as never,
     })
     await rhythmCreateTool.run(
       rhythmCreateTool.validateInput({

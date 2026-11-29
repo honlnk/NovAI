@@ -1,17 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 import { findFilesTool, listDirectoryTool, sampleAcrossTopLevel } from './directory-tools'
 import { createAgentTools } from '../agent/tools'
 import type { ProjectSnapshot } from '../../types/project'
+import type { Directory } from '../fs/storage'
 import type { ToolRuntime } from './types'
-import { toTestDirectory } from '../fs/test-support'
 
 describe('FindFiles', () => {
   it('结果按修改时间降序，同 mtime 按路径字典序兜底（D3）', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001章-旧.txt', 'a', 1000)
-    seedFile('chapters/第002章-新.txt', 'b', 3000)
-    seedFile('elements/characters/中.md', 'c', 2000)
-    seedFile('prompts/同刻.md', 'd', 3000)
+    await seedFile('chapters/第001章-旧.txt', 'a', 1000)
+    await seedFile('chapters/第002章-新.txt', 'b', 3000)
+    await seedFile('elements/characters/中.md', 'c', 2000)
+    await seedFile('prompts/同刻.md', 'd', 3000)
 
     const output = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '**/*' }),
@@ -29,10 +30,10 @@ describe('FindFiles', () => {
 
   it('无 / 的模式匹配任意深度的 basename（D6）', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001章-初遇.txt', 'a', 1000)
-    seedFile('elements/characters/林婉儿.md', 'b', 2000)
-    seedFile('notes/深层/嵌套/散记.txt', 'c', 3000)
-    seedFile('根.txt', 'd', 4000)
+    await seedFile('chapters/第001章-初遇.txt', 'a', 1000)
+    await seedFile('elements/characters/林婉儿.md', 'b', 2000)
+    await seedFile('notes/深层/嵌套/散记.txt', 'c', 3000)
+    await seedFile('根.txt', 'd', 4000)
 
     const txtOutput = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '*.txt' }),
@@ -55,8 +56,8 @@ describe('FindFiles', () => {
 
   it('含 / 的模式仍锚定路径深度（回归）', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001章-直下.txt', 'a', 1000)
-    seedFile('chapters/子目录/深层.txt', 'b', 2000)
+    await seedFile('chapters/第001章-直下.txt', 'a', 1000)
+    await seedFile('chapters/子目录/深层.txt', 'b', 2000)
 
     const shallow = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: 'chapters/*.txt' }),
@@ -76,12 +77,12 @@ describe('FindFiles', () => {
 
   it('超限时跨顶层目录轮转采样，每个子目录都有代表（D4）', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001.txt', 'a', 5000)
-    seedFile('chapters/第002.txt', 'b', 4000)
-    seedFile('chapters/第003.txt', 'c', 3000)
-    seedFile('elements/甲.md', 'd', 2500)
-    seedFile('elements/乙.md', 'e', 2000)
-    seedFile('prompts/大纲.md', 'f', 1500)
+    await seedFile('chapters/第001.txt', 'a', 5000)
+    await seedFile('chapters/第002.txt', 'b', 4000)
+    await seedFile('chapters/第003.txt', 'c', 3000)
+    await seedFile('elements/甲.md', 'd', 2500)
+    await seedFile('elements/乙.md', 'e', 2000)
+    await seedFile('prompts/大纲.md', 'f', 1500)
 
     const output = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '**/*', limit: 4 }),
@@ -101,10 +102,10 @@ describe('FindFiles', () => {
 
   it('超限完整结果落 spill 并附取回指引（D5）', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001.txt', 'a', 5000)
-    seedFile('chapters/第002.txt', 'b', 4000)
-    seedFile('elements/甲.md', 'c', 3000)
-    seedFile('prompts/大纲.md', 'd', 2000)
+    await seedFile('chapters/第001.txt', 'a', 5000)
+    await seedFile('chapters/第002.txt', 'b', 4000)
+    await seedFile('elements/甲.md', 'c', 3000)
+    await seedFile('prompts/大纲.md', 'd', 2000)
 
     const output = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '**/*', limit: 2 }),
@@ -127,8 +128,8 @@ describe('FindFiles', () => {
 
   it('未超限时完整返回且不产生 spill 文案', async () => {
     const runtime = createRuntime()
-    seedFile('chapters/第001.txt', 'a', 1000)
-    seedFile('elements/甲.md', 'b', 2000)
+    await seedFile('chapters/第001.txt', 'a', 1000)
+    await seedFile('elements/甲.md', 'b', 2000)
 
     const output = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '**/*' }),
@@ -146,20 +147,20 @@ describe('FindFiles', () => {
 })
 
 describe('内部文件不可见化（D2/D3：无开关，任何参数组合都不出现）', () => {
-  function seedInternalProject(): ToolRuntime {
+  async function seedInternalProject(): Promise<ToolRuntime> {
     const runtime = createRuntime()
-    seedFile('chapters/第001章-公开.txt', '正文', 1000)
-    seedFile('elements/甲.md', '设定', 2000)
-    seedFile('novel.config.json', '{"apiKey": "sk-FAKE-KEY"}', 3000)
-    seedFile('.novel/trash/20260101/chapters/废稿.txt', '废稿', 4000)
-    seedFile('.novel/spill/find-files-x1.txt', '溢出列表', 5000)
-    seedFile('.novai/session-state.json', '{}', 6000)
-    seedFile('.DS_Store', 'binary', 7000)
+    await seedFile('chapters/第001章-公开.txt', '正文', 1000)
+    await seedFile('elements/甲.md', '设定', 2000)
+    await seedFile('novel.config.json', '{"apiKey": "sk-FAKE-KEY"}', 3000)
+    await seedFile('.novel/trash/20260101/chapters/废稿.txt', '废稿', 4000)
+    await seedFile('.novel/spill/find-files-x1.txt', '溢出列表', 5000)
+    await seedFile('.novai/session-state.json', '{}', 6000)
+    await seedFile('.DS_Store', 'binary', 7000)
     return runtime
   }
 
   it('ListDirectory 根目录不列 novel.config.json、.novel、.novai（含 .DS_Store 等点开头条目）', async () => {
-    const runtime = seedInternalProject()
+    const runtime = await seedInternalProject()
 
     const output = await listDirectoryTool.run(
       listDirectoryTool.validateInput({}),
@@ -186,7 +187,7 @@ describe('内部文件不可见化（D2/D3：无开关，任何参数组合都�
   })
 
   it('FindFiles 任意模式都不匹配 novel.config.json 与内部目录内容（walkFiles 层跳过）', async () => {
-    const runtime = seedInternalProject()
+    const runtime = await seedInternalProject()
 
     const jsonOutput = await findFilesTool.run(
       findFilesTool.validateInput({ pattern: '*.json' }),
@@ -205,7 +206,7 @@ describe('内部文件不可见化（D2/D3：无开关，任何参数组合都�
   })
 
   it('FindFiles 显式指向内部目录报教学文案，显式查找 spill 照常（豁免三角）', async () => {
-    const runtime = seedInternalProject()
+    const runtime = await seedInternalProject()
 
     expect(() => findFilesTool.validateInput({ pattern: '**/*', path: '.novel' }))
       .toThrow('FindFiles.path 不能指向应用内部文件')
@@ -259,20 +260,25 @@ describe('sampleAcrossTopLevel（采样算法单元）', () => {
   })
 })
 
-// ---------- memory 文件系统（项目惯例：各测试文件自带，参照 file-tools.test.ts） ----------
+// ---------- 磁盘：存储包的内存实现 ----------
 
-/** 当前用例的根句柄：createRuntime 每次重建，要直接操作内存条目的辅助函数从这里取。 */
-let root: MemoryDirectoryHandle
+/** 当前用例的磁盘：createRuntime 每次重建，要直接往盘上写文件的用例从这里取。 */
+let fs: Directory
 
+/**
+ * FindFiles 的结果按修改时间排序，用例要精确钉住每个文件的 mtime；内存实现的修改时间取写入时的
+ * 系统时间，所以建盘时把系统时间换成假时钟，由 seedFile 拨到指定时刻再写（afterEach 恢复真时钟）。
+ */
 function createRuntime(): ToolRuntime {
-  root = createMemoryDirectory('novel')
+  vi.useFakeTimers()
+  fs = createMemoryDirectory({ name: 'novel' })
 
   return {
     project: {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      fs: toTestDirectory(root),
+      fs,
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
@@ -281,138 +287,14 @@ function createRuntime(): ToolRuntime {
   }
 }
 
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
+afterEach(() => {
+  vi.useRealTimers()
+})
 
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({
-    kind: 'directory',
-    name,
-    entries: new Map(),
-  })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory'
-          ? createDirectoryHandle(child)
-          : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, {
-        type: 'text/plain',
-        lastModified: entry.lastModified,
-      })
-    },
-    async createWritable() {
-      let nextContent = ''
-
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string'
-            ? data
-            : data instanceof Blob
-              ? await data.text()
-              : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-/** 直接种文件（绕过 createWritable），以便测试精确控制 lastModified。 */
-function seedFile(path: string, content: string, lastModified: number) {
-  let current = root.__entry
-
-  for (const segment of path.split('/').slice(0, -1)) {
-    let next = current.entries.get(segment)
-
-    if (!next || next.kind !== 'directory') {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-
-    current = next
-  }
-
-  const fileName = path.split('/').pop()!
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified })
+/** 直接种文件并钉住修改时间：把系统时间拨到 lastModified 再写，父目录自动创建。 */
+async function seedFile(path: string, content: string, lastModified: number) {
+  vi.setSystemTime(lastModified)
+  await fs.writeText(path, content)
 }
 
 async function readProjectText(runtime: ToolRuntime, path: string) {

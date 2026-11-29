@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   relationCheckTool,
@@ -15,92 +16,12 @@ import { RELATION_LEDGER_PATH } from '../../types/relation'
 import { TIMELINE_LEDGER_PATH } from '../../types/timeline'
 import type { ProjectSnapshot } from '../../types/project'
 import type { ToolRuntime } from './types'
-import { readProjectTextFile, toTestDirectory, writeProjectTextFile } from '../fs/test-support'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统（与其他工具测试同款内联实现） ---------- */
+/* ---------- 项目快照与要素种子（磁盘是存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & { __entry: MemoryDirectoryEntry }
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
-
-/* ---------- 项目快照与要素种子 ---------- */
-
-let root: MemoryDirectoryHandle
+/** 当前用例的磁盘：beforeEach 每次重建，用例里要直接读写盘就经它。 */
+let fs: Directory
 let project: ProjectSnapshot
 
 function runtime(): ToolRuntime {
@@ -121,16 +42,16 @@ function elementFile(options: { id?: string; type?: string; name: string; summar
 }
 
 async function seedElement(path: string, options: { id?: string; type?: string; name: string }): Promise<void> {
-  await writeProjectTextFile(toTestDirectory(root), path, elementFile(options))
+  await fs.writeText(path, elementFile(options))
 }
 
 beforeEach(() => {
-  root = createMemoryDirectory('novel')
+  fs = createMemoryDirectory({ name: 'novel' })
   project = {
     id: 'proj-reltools',
     name: 'Relation Tools Test',
     rootName: 'novel',
-    fs: toTestDirectory(root),
+    fs,
     config: {} as ProjectSnapshot['config'],
     manifest: { projectId: 'proj-reltools', version: 1, createdAt: '', lastOpenedAt: '' },
     tree: [],
@@ -150,7 +71,7 @@ async function seedPair() {
 
 /** 时间线账本种子：一个点事件（事件端点工具链路用）。 */
 async function seedTimelineEvent() {
-  await writeProjectTextFile(toTestDirectory(root), TIMELINE_LEDGER_PATH, JSON.stringify({
+  await fs.writeText(TIMELINE_LEDGER_PATH, JSON.stringify({
     version: 1,
     markers: [{
       id: 'TM-b1c2d3e4f5',
@@ -204,7 +125,7 @@ describe('RelationCreate', () => {
     expect(confirmation.content).toContain('师徒')
 
     // 懒分配的标识已写进要素文件
-    const content = await readProjectTextFile(toTestDirectory(root), 'elements/characters/林澜.md')
+    const content = await fs.readText('elements/characters/林澜.md')
     expect(content).toMatch(/^id: ELM-[0-9a-z]{10}$/m)
   })
 
@@ -398,9 +319,7 @@ describe('RelationCheck', () => {
     expect(healthy.issues).toHaveLength(0)
 
     // 删除要素文件制造悬空引用（不经 DeleteFile，避免级联把关系清掉）
-    const lin = root.__entry.entries.get('elements') as MemoryDirectoryEntry
-    const characters = lin.entries.get('characters') as MemoryDirectoryEntry
-    characters.entries.delete('林澜.md')
+    await fs.remove('elements/characters/林澜.md')
 
     const broken = await relationCheckTool.run(relationCheckTool.validateInput({}), runtime())
     expect(broken.ok).toBe(false)
@@ -410,7 +329,7 @@ describe('RelationCheck', () => {
 
   it('账本损坏时读写工具统一报损坏提示', async () => {
     await seedPair()
-    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, '坏掉的内容')
+    await fs.writeText(RELATION_LEDGER_PATH, '坏掉的内容')
 
     await expect(relationListTool.run(relationListTool.validateInput({}), runtime())).rejects.toThrow('已损坏')
     await expect(relationCreateTool.run(relationCreateTool.validateInput({
@@ -427,7 +346,7 @@ describe('DeleteFile 级联清理', () => {
     await relationCreateTool.run(relationCreateTool.validateInput({
       from: { id: 'ELM-aaaaaaaaaa' }, to: { id: 'ELM-bbbbbbbbbb' }, type: '盟友',
     }), runtime())
-    await writeProjectTextFile(toTestDirectory(root), 'notes/随笔.md', '内容')
+    await fs.writeText('notes/随笔.md', '内容')
 
     const deleteElement = await deleteFileTool.run(deleteFileTool.validateInput({ path: 'elements/characters/林澜.md' }), runtime())
     expect(deleteElement.removedRelationCount).toBe(1)
@@ -450,7 +369,7 @@ describe('DeleteFile 级联清理', () => {
     expect(deleteFileTool.extractExtraFileChanges!(ok)).toEqual([{ type: 'updated', path: RELATION_LEDGER_PATH }])
 
     // 账本整体损坏：要素照常删除，结果明确告知引用关系未清理
-    await writeProjectTextFile(toTestDirectory(root), RELATION_LEDGER_PATH, '坏掉的内容')
+    await fs.writeText(RELATION_LEDGER_PATH, '坏掉的内容')
     const failed = await deleteFileTool.run(deleteFileTool.validateInput({ path: 'elements/characters/老周.md' }), runtime())
     expect(failed.removedRelationCount).toBe(0)
     expect(failed.relationCascadeError).toContain('已损坏')

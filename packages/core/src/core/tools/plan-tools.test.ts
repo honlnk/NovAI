@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import {
   createPlanTool,
@@ -15,75 +16,12 @@ import { isAgentToolName } from '../agent/tools'
 import type { ProjectSnapshot } from '../../types/project'
 import type { PermissionPreset } from '../../types/project'
 import type { ToolRuntime } from './types'
-import {
-  readProjectTextFile,
-  removeProjectFile,
-  toTestDirectory,
-  writeProjectTextFile,
-} from '../fs/test-support'
+import type { Directory } from '../fs/storage'
 
-/* ---------- 内存文件系统 ---------- */
+/* ---------- 磁盘（存储包的内存实现） ---------- */
 
-type MemoryFileEntry = { kind: 'file'; name: string; content: string; lastModified: number }
-type MemoryDirectoryEntry = { kind: 'directory'; name: string; entries: Map<string, MemoryEntry> }
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): FileSystemDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') return createDirectoryHandle(current)
-      if (current) throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') return createFileHandle(current)
-      if (current) throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      if (!options?.create) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as FileSystemDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: FileSystemWriteChunkType) {
-          nextContent = typeof data === 'string' ? data : data instanceof Blob ? await data.text() : new TextDecoder().decode(data)
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as unknown as FileSystemFileHandle
-}
-
-let rootHandle: FileSystemDirectoryHandle
+/** 当前用例的磁盘：beforeEach 每次重建，用例里要直接读写盘就经它。 */
+let fs: Directory
 
 const runtime = (): ToolRuntime => ({ project: fakeProject() })
 
@@ -92,7 +30,7 @@ function fakeProject(): ProjectSnapshot {
     id: 'proj-plans',
     name: '计划工具测试项目',
     rootName: 'test',
-    fs: toTestDirectory(rootHandle),
+    fs,
     config: {} as ProjectSnapshot['config'],
     manifest: {} as ProjectSnapshot['manifest'],
     tree: [],
@@ -101,7 +39,7 @@ function fakeProject(): ProjectSnapshot {
 }
 
 beforeEach(() => {
-  rootHandle = createDirectoryHandle({ kind: 'directory', name: 'test-novel', entries: new Map() })
+  fs = createMemoryDirectory({ name: 'test-novel' })
 })
 
 /* ---------- 工具行为 ---------- */
@@ -152,7 +90,7 @@ describe('CreatePlan', () => {
     expect(createPlanTool.extractChangeDiff?.(output)?.oldText).toBe('')
 
     // 文件真实落盘（普通文件工具读到同一份内容）
-    const raw = await readProjectTextFile(toTestDirectory(rootHandle), output.sourcePath)
+    const raw = await fs.readText(output.sourcePath)
     expect(raw).toBe(output.content)
   })
 
@@ -192,8 +130,8 @@ describe('UpdatePlan', () => {
     const hash = 'contentHash' in read ? read.contentHash : ''
 
     // 外部修改后用旧 hash 替换正文 → 冲突
-    const raw = await readProjectTextFile(toTestDirectory(rootHandle), created.sourcePath)
-    await writeProjectTextFile(toTestDirectory(rootHandle), created.sourcePath, raw.replace('原正文', '外部正文'))
+    const raw = await fs.readText(created.sourcePath)
+    await fs.writeText(created.sourcePath, raw.replace('原正文', '外部正文'))
 
     await expect(
       updatePlanTool.run({ id: created.id, body: '我的正文', expectedContentHash: hash }, runtime()),
@@ -224,7 +162,7 @@ describe('DeletePlan', () => {
     expect(change && 'linesRemoved' in change && change.linesRemoved).toBeGreaterThan(0)
 
     // 原位置已删除
-    await expect(readProjectTextFile(toTestDirectory(rootHandle), created.sourcePath)).rejects.toThrow()
+    await expect(fs.readText(created.sourcePath)).rejects.toThrow()
   })
 
   it('删除不存在的计划报错', async () => {
@@ -316,7 +254,7 @@ describe('普通文件工具与计划工具的一致性', () => {
     expect(readViaFileTool.content).toContain('原始正文')
 
     // 通用工具直接编辑计划文件（普通文件工具仍可读写计划文件）
-    await writeProjectTextFile(toTestDirectory(rootHandle), created.sourcePath, readViaFileTool.content.replace('原始正文', '通用工具改的正文'))
+    await fs.writeText(created.sourcePath, readViaFileTool.content.replace('原始正文', '通用工具改的正文'))
 
     // 专用工具读到同一份最新内容
     const read = await readPlanTool.run({ id: created.id }, runtime())
@@ -325,7 +263,7 @@ describe('普通文件工具与计划工具的一致性', () => {
 
   it('外部删除计划文件后 ReadPlan 返回 notFound（不残留幽灵卡片）', async () => {
     const created = await createPlanTool.run({ body: 'x' }, runtime())
-    await removeProjectFile(toTestDirectory(rootHandle), created.sourcePath)
+    await fs.remove(created.sourcePath)
 
     const read = await readPlanTool.run({ id: created.id }, runtime())
     expect(read).toEqual({ id: created.id, notFound: true })

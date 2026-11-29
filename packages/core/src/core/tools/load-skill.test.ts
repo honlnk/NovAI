@@ -1,108 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
 
 import { loadSkillTool, renderSkillContent } from './load-skill'
 import type { ProjectSnapshot } from '../../types/project'
+import type { Directory } from '../fs/storage'
 import type { ToolRuntime } from './types'
-import { toTestDirectory } from '../fs/test-support'
-
-/* ---------- 内存文件系统（与 discovery 测试同款内联实现） ---------- */
-
-type MemoryFileEntry = {
-  kind: 'file'
-  name: string
-  content: string
-  lastModified: number
-}
-
-type MemoryDirectoryEntry = {
-  kind: 'directory'
-  name: string
-  entries: Map<string, MemoryEntry>
-}
-
-type MemoryEntry = MemoryFileEntry | MemoryDirectoryEntry
-
-type MemoryDirectoryHandle = FileSystemDirectoryHandle & {
-  __entry: MemoryDirectoryEntry
-}
-
-function createMemoryDirectory(name: string): MemoryDirectoryHandle {
-  return createDirectoryHandle({ kind: 'directory', name, entries: new Map() })
-}
-
-function createDirectoryHandle(entry: MemoryDirectoryEntry): MemoryDirectoryHandle {
-  return {
-    kind: 'directory',
-    name: entry.name,
-    __entry: entry,
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'directory') {
-        return createDirectoryHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a directory: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryDirectoryEntry = { kind: 'directory', name, entries: new Map() }
-      entry.entries.set(name, next)
-      return createDirectoryHandle(next)
-    },
-    async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
-      const current = entry.entries.get(name)
-      if (current?.kind === 'file') {
-        return createFileHandle(current)
-      }
-      if (current) {
-        throw new DOMException(`Not a file: ${name}`, 'TypeMismatchError')
-      }
-      if (!options?.create) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-      const next: MemoryFileEntry = { kind: 'file', name, content: '', lastModified: Date.now() }
-      entry.entries.set(name, next)
-      return createFileHandle(next)
-    },
-    async removeEntry(name: string) {
-      if (!entry.entries.delete(name)) {
-        throw new DOMException(`Not found: ${name}`, 'NotFoundError')
-      }
-    },
-    async *values() {
-      for (const child of entry.entries.values()) {
-        yield child.kind === 'directory' ? createDirectoryHandle(child) : createFileHandle(child)
-      }
-    },
-  } as unknown as MemoryDirectoryHandle
-}
-
-function createFileHandle(entry: MemoryFileEntry): FileSystemFileHandle {
-  return {
-    kind: 'file',
-    name: entry.name,
-    async getFile() {
-      return new File([entry.content], entry.name, { type: 'text/plain', lastModified: entry.lastModified })
-    },
-    async createWritable() {
-      let nextContent = ''
-      return {
-        async write(data: string) {
-          nextContent += data
-        },
-        async close() {
-          entry.content = nextContent
-          entry.lastModified = Date.now()
-        },
-      } as FileSystemWritableFileStream
-    },
-  } as FileSystemFileHandle
-}
 
 /* ---------- 测试 ---------- */
 
-let root: MemoryDirectoryHandle
+/** 当前用例的磁盘（存储包的内存实现）：beforeEach 每次重建，要直接往盘上写文件的用例从这里取。 */
+let fs: Directory
 
 function runtime(): ToolRuntime {
   return {
@@ -110,30 +17,13 @@ function runtime(): ToolRuntime {
       id: 'test-project',
       name: 'Test Project',
       rootName: 'novel',
-      fs: toTestDirectory(root),
+      fs,
       config: {} as ProjectSnapshot['config'],
       manifest: {} as ProjectSnapshot['manifest'],
       tree: [],
       metadata: {} as ProjectSnapshot['metadata'],
     },
   }
-}
-
-function seedFile(path: string, content: string) {
-  const segments = path.split('/')
-  const fileName = segments.pop()!
-  let current = root.__entry
-
-  for (const segment of segments) {
-    let next = current.entries.get(segment)
-    if (!next || next.kind !== 'directory') {
-      next = { kind: 'directory', name: segment, entries: new Map() }
-      current.entries.set(segment, next)
-    }
-    current = next
-  }
-
-  current.entries.set(fileName, { kind: 'file', name: fileName, content, lastModified: Date.now() })
 }
 
 const GOOD_SKILL_MD = [
@@ -151,11 +41,15 @@ const GOOD_SKILL_MD = [
 ].join('\n')
 
 beforeEach(() => {
-  root = createMemoryDirectory('novel')
-  seedFile('skills/去AI味/SKILL.md', GOOD_SKILL_MD)
-  seedFile('skills/去AI味/references/词表.md', '词一\n词二\n词三')
-  seedFile('skills/去AI味/scripts/check.py', 'print(1)')
-  seedFile('skills/去AI味/assets/cover.png', 'binary')
+  fs = createMemoryDirectory({
+    name: 'novel',
+    files: {
+      'skills/去AI味/SKILL.md': GOOD_SKILL_MD,
+      'skills/去AI味/references/词表.md': '词一\n词二\n词三',
+      'skills/去AI味/scripts/check.py': 'print(1)',
+      'skills/去AI味/assets/cover.png': 'binary',
+    },
+  })
 })
 
 describe('validateInput', () => {
@@ -205,7 +99,7 @@ describe('run（L2：SKILL.md 正文 + 清单）', () => {
   })
 
   it('同轮新写的技能立即可以加载（每次调用重新发现）', async () => {
-    seedFile('skills/节奏大师/SKILL.md', '---\ndescription: 控制叙事节奏\n---\n正文')
+    await fs.writeText('skills/节奏大师/SKILL.md', '---\ndescription: 控制叙事节奏\n---\n正文')
 
     const output = await loadSkillTool.run({ name: '节奏大师' }, runtime())
 
@@ -260,7 +154,7 @@ describe('run（错误分支：教学式结果而非异常）', () => {
   })
 
   it('unavailable：命中坏技能诊断时给出原因', async () => {
-    seedFile('skills/坏技能/SKILL.md', '---\nname: 坏技能\n---\n缺 description')
+    await fs.writeText('skills/坏技能/SKILL.md', '---\nname: 坏技能\n---\n缺 description')
 
     const output = await loadSkillTool.run({ name: '坏技能' }, runtime())
 
@@ -340,7 +234,7 @@ describe('renderSkillContent（formatResult 渲染）', () => {
   it('超长正文截断提示：SKILL.md 超字节上限时引导分段读取', async () => {
     // 60 行 × 每行约 900 字（< 2000 字不触发单行截断），总量约 160KB 必超 50KB 字节闸
     const longBody = Array.from({ length: 60 }, (_, index) => `第${index}行：${'字'.repeat(900)}`).join('\n')
-    seedFile('skills/长技能/SKILL.md', `---\ndescription: 长\n---\n${longBody}`)
+    await fs.writeText('skills/长技能/SKILL.md', `---\ndescription: 长\n---\n${longBody}`)
 
     const output = await loadSkillTool.run({ name: '长技能' }, runtime())
     if (output.kind !== 'loaded') throw new Error('应加载成功')
