@@ -9,7 +9,7 @@ import { useSettingsStore } from '../../stores/settings'
 import AppIcon from '../ui/AppIcon.vue'
 import PasswordInput from '../ui/PasswordInput.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
-import { TOUCH_MIN_HEIGHT, TOUCH_SWITCH } from '../ui/touch-target'
+import { TOUCH_GLYPH_BUTTON, TOUCH_MIN_HEIGHT, TOUCH_PASSWORD_FIELD, TOUCH_SWITCH } from '../ui/touch-target'
 import { formatContextWindow, providerBadgeChar } from '../../utils/model-catalog-ui'
 
 /**
@@ -180,7 +180,7 @@ function removeModel(index: number) {
       <div class="relative">
         <button
           type="button"
-          :class="[TOUCH_MIN_HEIGHT, 'cursor-pointer rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
+          :class="[TOUCH_GLYPH_BUTTON, 'cursor-pointer rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
           aria-label="更多操作"
           data-testid="provider-more"
           @click="toggleMenu"
@@ -271,7 +271,7 @@ function removeModel(index: number) {
       <PasswordInput
         v-model="provider.apiKey"
         placeholder="sk-..."
-        :class="TOUCH_MIN_HEIGHT"
+        :class="TOUCH_PASSWORD_FIELD"
       />
       <p v-if="!provider.apiKey.trim()" class="text-xs text-red-600">未填写 API Key，该供应商下的模型无法发起请求</p>
     </div>
@@ -330,7 +330,7 @@ function removeModel(index: number) {
             </span>
             <button
               type="button"
-              :class="[TOUCH_MIN_HEIGHT, 'shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50']"
+              :class="[TOUCH_MIN_HEIGHT, 'pointer-coarse:min-w-11 shrink-0 cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50']"
               :disabled="rowTestStates.get(entry.modelId)?.status === 'running'"
               :data-testid="`model-test-${entry.modelId}`"
               @click="testModel(entry.modelId)"
@@ -340,7 +340,7 @@ function removeModel(index: number) {
             </button>
             <button
               type="button"
-              :class="[TOUCH_MIN_HEIGHT, 'shrink-0 cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
+              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700']"
               :aria-label="`编辑模型 ${entry.modelId}`"
               :data-testid="`model-edit-${entry.modelId}`"
               @click="emit('edit-model', index)"
@@ -350,7 +350,7 @@ function removeModel(index: number) {
             <button
               v-if="!isBuiltinModel(entry.modelId)"
               type="button"
-              :class="[TOUCH_MIN_HEIGHT, 'shrink-0 cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600']"
+              :class="[TOUCH_GLYPH_BUTTON, 'shrink-0 cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600']"
               :aria-label="`删除模型 ${entry.modelId}`"
               :data-testid="`model-delete-${entry.modelId}`"
               @click="removeModel(index)"

@@ -12,7 +12,7 @@ import type { ListModelsResultView } from '@novai/core/services/types'
 import BaseModal from '../ui/BaseModal.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
-import { TOUCH_MIN_HEIGHT, TOUCH_SWITCH } from '../ui/touch-target'
+import { TOUCH_GLYPH_BUTTON, TOUCH_MIN_HEIGHT, TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
  * 「添加模型 / 编辑模型配置」弹窗（多模型接入 D12，交互照搬 ZCode 弹窗）：
@@ -368,7 +368,7 @@ function manualNormalize(config: ProviderModelManualConfig): ProviderModelManual
       <h3 id="model-config-title" class="text-base font-semibold text-gray-900">
         {{ entry ? '编辑模型配置' : '添加模型' }}
       </h3>
-      <label class="flex cursor-pointer items-center gap-2">
+      <label class="flex cursor-pointer items-center gap-2" :class="TOUCH_MIN_HEIGHT">
         <span class="text-sm text-gray-600">智能配置</span>
         <ToggleSwitch
           :model-value="draft.useRecommendedConfig"
@@ -460,7 +460,7 @@ function manualNormalize(config: ProviderModelManualConfig): ProviderModelManual
       <div class="mt-4 rounded-lg border border-gray-200">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50']"
           :aria-expanded="advancedOpen"
           data-testid="model-config-advanced-toggle"
           @click="advancedOpen = !advancedOpen"
@@ -472,19 +472,19 @@ function manualNormalize(config: ProviderModelManualConfig): ProviderModelManual
           <div>
             <span class="mb-1.5 block text-sm font-medium text-gray-700">输入类型</span>
             <div class="flex flex-wrap gap-2">
-              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-400">
+              <label class="flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-400" :class="TOUCH_MIN_HEIGHT">
                 <AppIcon name="check" :size="14" class="h-3.5 w-3.5 text-gray-300" />
                 文本（恒支持）
               </label>
-              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50">
+              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50" :class="TOUCH_MIN_HEIGHT">
                 <input v-model="supportsImage" type="checkbox" class="accent-gray-900" data-testid="model-config-image" />
                 图片
               </label>
-              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50">
+              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50" :class="TOUCH_MIN_HEIGHT">
                 <input v-model="supportsVideo" type="checkbox" class="accent-gray-900" />
                 视频
               </label>
-              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50">
+              <label class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50" :class="TOUCH_MIN_HEIGHT">
                 <input v-model="supportsPdf" type="checkbox" class="accent-gray-900" />
                 PDF
               </label>
@@ -503,7 +503,7 @@ function manualNormalize(config: ProviderModelManualConfig): ProviderModelManual
                 <button
                   type="button"
                   :aria-label="`删除档位 ${level}`"
-                  class="cursor-pointer rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600"
+                  :class="[TOUCH_GLYPH_BUTTON, 'cursor-pointer rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600']"
                   @click="removeLevel(index)"
                 >
                   <AppIcon name="x" :size="12" class="h-3 w-3" />
@@ -512,13 +512,13 @@ function manualNormalize(config: ProviderModelManualConfig): ProviderModelManual
               <input
                 v-model="newLevelText"
                 type="text"
-                class="w-24 rounded-lg border border-gray-200 px-2 py-1 font-mono text-xs text-gray-900 outline-none focus:border-gray-400"
+                class="w-24 rounded-lg border border-gray-200 px-2 py-1 font-mono text-xs text-gray-900 outline-none focus:border-gray-400 pointer-coarse:min-h-11"
                 placeholder="添加档位"
                 @keydown.enter.prevent="addLevel"
               />
               <button
                 type="button"
-                class="cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+                :class="[TOUCH_GLYPH_BUTTON, 'cursor-pointer rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600']"
                 aria-label="添加档位"
                 @click="addLevel"
               >

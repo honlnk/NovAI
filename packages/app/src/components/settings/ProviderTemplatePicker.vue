@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { listProviderTemplates, type ProviderTemplateView } from '@novai/core/services/model-catalog-service'
 import AppIcon from '../ui/AppIcon.vue'
 import { providerBadgeChar } from '../../utils/model-catalog-ui'
-import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
+import { TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
 
 /**
  * 「添加供应商」模板选择页（多模型接入 D13）：目录单一列表（按目录顺序）+「创建自定义供应商」卡片。
@@ -24,7 +24,7 @@ const templates = computed(() => listProviderTemplates())
     <div class="flex items-center gap-2">
       <button
         type="button"
-        :class="[TOUCH_MIN_HEIGHT, 'flex cursor-pointer items-center rounded-lg px-2 py-2 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800']"
+        :class="[TOUCH_GLYPH_BUTTON, 'flex cursor-pointer items-center rounded-lg px-2 py-2 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800']"
         aria-label="返回供应商列表"
         data-testid="template-picker-back"
         @click="emit('back')"
