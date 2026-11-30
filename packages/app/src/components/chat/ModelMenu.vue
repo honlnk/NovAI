@@ -5,7 +5,7 @@ import { useProjectStore } from '../../stores/project'
 import { findSelectedModelRef, listAvailableModelRefs } from '../../utils/model-availability'
 import { reasoningLevelLabel } from '../../constants/reasoning-levels'
 import AppIcon from '../ui/AppIcon.vue'
-import { TOUCH_MIN_HEIGHT, TOUCH_PICKER_TRIGGER } from '../ui/touch-target'
+import { TOUCH_MIN_HEIGHT, TOUCH_PICKER_TRIGGER, TOUCH_PILL_TAB } from '../ui/touch-target'
 import { PICKER_MENU_MAX_HEIGHT, pickerMenuMaxHeight } from './picker-menu-height'
 
 /**
@@ -168,20 +168,23 @@ defineExpose({ toggle, openFromShortcut })
     <span>管理模型</span>
   </button>
 
-  <div v-else ref="rootRef" class="relative shrink-0 max-sm:static" data-testid="model-menu">
+  <!-- 根节点可收缩（min-w-0）：窄屏工具行放不下时模型 ID 按省略号截断，不换行、不伸出卡片。
+       sm 及以上 relative，菜单锚在触发器上；窄屏改 static，菜单挂到最近的定位祖先（输入区外壳）上铺满一行 -->
+  <div v-else ref="rootRef" class="relative min-w-0 max-sm:static" data-testid="model-menu">
     <button
       type="button"
-      class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-gray-50"
+      class="flex max-w-full items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-gray-50"
       :class="[selectedRef ? 'text-gray-600 hover:text-gray-800' : 'text-amber-700 hover:text-amber-800', TOUCH_PICKER_TRIGGER]"
       :title="selectedRef ? selectedByName : '当前所选模型不可用，点击另选'"
       data-testid="model-menu-trigger"
       @click="toggle"
     >
-      <AppIcon :name="selectedRef ? 'sparkles' : 'circle-alert'" :size="14" class="h-3.5 w-3.5" :class="selectedRef ? 'text-gray-400' : 'text-amber-500'" />
-      <span class="max-w-40 truncate whitespace-nowrap font-mono">{{ selectedRef ? selectedRef.modelId : '选择模型' }}</span>
+      <AppIcon :name="selectedRef ? 'sparkles' : 'circle-alert'" :size="14" class="h-3.5 w-3.5 shrink-0" :class="selectedRef ? 'text-gray-400' : 'text-amber-500'" />
+      <span class="min-w-0 max-w-40 truncate whitespace-nowrap font-mono">{{ selectedRef ? selectedRef.modelId : '选择模型' }}</span>
+      <!-- 档位徽标定宽（容纳两个汉字）：窄屏下触发器是否换行不随档位名宽度变——否则切档位时菜单会跟着跳一行 -->
       <span
         v-if="selectedRef && currentLevel"
-        class="max-w-20 truncate whitespace-nowrap rounded bg-gray-100 px-1 py-0.5 text-xs text-gray-500"
+        class="max-w-20 min-w-8 truncate whitespace-nowrap rounded bg-gray-100 px-1 py-0.5 text-center text-xs text-gray-500"
       >{{ reasoningLevelLabel(currentLevel) }}</span>
       <AppIcon name="chevron-down" :size="12" class="h-3 w-3 text-gray-400 transition-transform" :class="isOpen ? 'rotate-180' : ''" />
     </button>
@@ -198,13 +201,14 @@ defineExpose({ toggle, openFromShortcut })
       <!-- 供应商切换行（D21 触屏友好的平面化「供应商子菜单」） -->
       <div class="border-b border-gray-100 px-2 pt-2 pb-1">
         <p class="px-1 pb-1 text-xs font-medium text-gray-400">供应商</p>
-        <div class="flex flex-wrap gap-1">
+        <!-- chip 行（触屏下命中区上下外扩到 44px，行上下留出外扩的量；换行时行距拉开到 44px，外扩区互不重叠） -->
+        <div class="flex flex-wrap gap-1 pointer-coarse:gap-y-5 pointer-coarse:pt-0.5 pointer-coarse:pb-2.5">
           <button
             v-for="providerId in [...new Set(availableModels.map((ref) => ref.providerId))]"
             :key="providerId"
             type="button"
             class="max-w-full truncate rounded-lg px-2 py-1 text-xs font-medium transition-colors"
-            :class="browsingProviderId === providerId ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'"
+            :class="[TOUCH_PILL_TAB, browsingProviderId === providerId ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100']"
             :data-testid="`model-menu-provider-${providerId}`"
             @click="browseProvider(providerId)"
           >
@@ -222,7 +226,7 @@ defineExpose({ toggle, openFromShortcut })
           type="button"
           role="menuitemradio"
           :aria-checked="selectedRef?.providerId === model.providerId && selectedRef?.modelId === model.modelId"
-          class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-gray-50"
+          :class="[TOUCH_MIN_HEIGHT, 'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-gray-50']"
           :data-testid="`model-menu-model-${model.modelId}`"
           @click="pickModel(model.providerId, model.modelId)"
         >
@@ -246,10 +250,11 @@ defineExpose({ toggle, openFromShortcut })
             {{ reasoningLevelLabel(currentLevel) }}
           </span>
         </div>
+        <!-- 滑杆：触屏下盒子拉高到 44px（轨道仍居中，点盒子上下沿也能改值） -->
         <input
           v-if="currentLevels.length > 1"
           type="range"
-          class="mt-2 w-full accent-gray-900"
+          class="mt-2 w-full accent-gray-900 pointer-coarse:h-11"
           :min="0"
           :max="currentLevels.length - 1"
           :step="1"

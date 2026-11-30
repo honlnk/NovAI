@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import type { ChatSessionViewContextUsage } from '@novai/core/services/types'
 
-import { TOUCH_MIN_HEIGHT } from '../ui/touch-target'
+import { TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
 
 /**
  * 上下文用量环（多模型接入 §2.6/§5.4/D15，交互照搬 ZCode 三件套之一）：
@@ -19,8 +19,7 @@ const props = defineProps<{
 }>()
 
 const isCardOpen = ref(false)
-/** 桌面悬停与触屏点按共用一个开关；pointerenter 只在鼠标环境触发（触屏 tap 也发 enter，经 hasHover 过滤） */
-const hasHover = ref(false)
+const rootRef = ref<HTMLElement | null>(null)
 
 /** 显示值（Token）：上报值优先，否则估算。 */
 const displayedTokens = computed(() => {
@@ -83,39 +82,54 @@ function formatTokens(value: number): string {
   return String(Math.round(value))
 }
 
-function handleEnter() {
-  hasHover.value = true
+/** 桌面悬停与触屏点按共用一个开关，按指针类型分流：只有鼠标的 enter / leave 开关卡。
+ *  触屏与触控笔的点按同样先发 pointerenter 再发 click——若 enter 也开卡，同一次点按的 click 会把它切回关闭。 */
+function handleEnter(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') return
   isCardOpen.value = true
 }
 
-function handleLeave() {
-  hasHover.value = false
-  // 触屏 tap 打开后指针离开不关卡（等再次 tap 或外部点击）
-  if (!hasPointerCoarse()) {
-    isCardOpen.value = false
-  }
+function handleLeave(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') return
+  isCardOpen.value = false
 }
 
 function handleToggle() {
   isCardOpen.value = !isCardOpen.value
 }
 
-function hasPointerCoarse(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+/** 点组件外部关闭（触屏点按打开后指针离开不关卡，靠这里收）。 */
+function handleOutsidePointerDown(event: PointerEvent) {
+  if (isCardOpen.value && rootRef.value && !rootRef.value.contains(event.target as Node)) {
+    isCardOpen.value = false
+  }
 }
+
+onMounted(() => {
+  document.addEventListener('pointerdown', handleOutsidePointerDown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleOutsidePointerDown)
+})
 </script>
 
 <template>
+  <!-- 根节点 shrink-0：工具行放不下时换行，不把环压窄。
+       sm 及以上 relative，卡片锚在环上；窄屏改 static，让卡片挂到最近的定位祖先（输入区外壳）上铺满一行
+       （与 ModelMenu / PermissionPresetPicker 同一做法——否则卡片只有环那么宽） -->
   <div
     v-if="contextWindow && contextWindow > 0"
-    class="relative shrink-0"
+    ref="rootRef"
+    class="relative shrink-0 max-sm:static"
     data-testid="context-usage-ring"
     @pointerenter="handleEnter"
     @pointerleave="handleLeave"
   >
+    <!-- 触屏下 44×44（视觉仍只有 14px 的环，见 ui/touch-target.ts） -->
     <button
       type="button"
-      :class="[TOUCH_MIN_HEIGHT, 'flex cursor-pointer items-center justify-center rounded-lg px-1.5 py-1.5 transition-colors hover:bg-gray-100']"
+      :class="[TOUCH_GLYPH_BUTTON, 'flex cursor-pointer items-center justify-center rounded-lg px-1.5 py-1.5 transition-colors hover:bg-gray-100']"
       :title="tooltipText"
       :aria-label="tooltipText"
       :aria-expanded="isCardOpen"

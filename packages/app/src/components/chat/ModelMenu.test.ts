@@ -179,6 +179,24 @@ describe('菜单结构与写回', () => {
     expect(changeReasoningLevel).toHaveBeenCalledWith('p1', 'high')
   })
 
+  it('触屏触点（触屏仿真体检抓过）：chip 上下外扩到 44px、模型行与滑杆盒子 44 高；触发器可收缩、档位徽标定宽', async () => {
+    await openMenu()
+    const chip = byTestId('model-menu-provider-deepseek')!.classList
+    // chip 视觉 24px 高：靠 ::after 上下各外扩 10px
+    for (const cls of ['pointer-coarse:relative', 'pointer-coarse:after:absolute', 'pointer-coarse:after:-top-2.5', 'pointer-coarse:after:-bottom-2.5']) {
+      expect(chip.contains(cls)).toBe(true)
+    }
+    expect(byTestId('model-menu-model-deepseek-flash')!.classList.contains('pointer-coarse:min-h-11')).toBe(true)
+    expect(byTestId('model-menu-slider')!.classList.contains('pointer-coarse:h-11')).toBe(true)
+    // 窄屏工具行放不下时模型 ID 截断让位（根 min-w-0、按钮 max-w-full），不把用量环挤到下一行
+    expect(byTestId('model-menu')!.classList.contains('min-w-0')).toBe(true)
+    expect(byTestId('model-menu-trigger')!.classList.contains('max-w-full')).toBe(true)
+    // 档位徽标定宽：切档位不改变触发器宽度（否则窄屏下菜单会跟着跳一行）
+    const badge = byTestId('model-menu-trigger')!.querySelector('span.min-w-8')
+    expect(badge).not.toBeNull()
+    expect(badge!.classList.contains('text-center')).toBe(true)
+  })
+
   it('「管理模型」入口 emit 打开设置', async () => {
     const wrapper = await openMenu()
     byTestId('model-menu-manage')!.click()

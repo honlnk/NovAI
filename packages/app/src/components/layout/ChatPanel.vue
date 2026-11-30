@@ -1072,20 +1072,25 @@ defineExpose({ prefillDraft })
             </div>
             <!-- 工具行（多模型接入 W3 布局）：左侧 = 上下文用量环、模型菜单、权限档位、整理提醒；
                  右侧 = 停止 / 插话 / 发送不变。
-                 行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
-                 下一行右对齐——按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片（工具行超出视口时
-                 手机浏览器会把整页缩小以塞进屏幕） -->
-            <div class="mt-1 flex flex-wrap items-center justify-end gap-2">
-              <div class="mr-auto flex items-center gap-2">
+                 行可换行（移动适配）：左侧项直接铺在行里、不嵌套成组——嵌套组放不下时只会整组伸出卡片
+                 （390 宽下用量环 + 模型触发器 + 权限档位超过行宽，整组被挤到左侧导航栏底下）。
+                 右侧动作组 ml-auto：宽裕时与左侧项同一行、靠右；宽度不够时放不下的项换到下一行——
+                 左侧项靠左、动作组靠右。按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片
+                 （工具行超出视口时手机浏览器会把整页缩小以塞进屏幕）。
+                 用量环 + 模型触发器是唯一允许收缩的一组：行紧时触发器里的模型 ID 按省略号截断，
+                 两者不拆行（否则 360 宽下环会独占一行） -->
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+              <div class="flex min-w-0 items-center gap-2">
                 <ContextUsageRing
                   :usage="activeContextUsage"
                   :context-window="selectedModelContextWindow"
                 />
                 <ModelMenu @open-model-settings="emit('openModelSettings')" />
-                <PermissionPresetPicker
-                  :preset="currentPermissionPreset"
-                  @select="handlePermissionPresetSelect"
-                />
+              </div>
+              <PermissionPresetPicker
+                :preset="currentPermissionPreset"
+                @select="handlePermissionPresetSelect"
+              />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
                      × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
                      提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3）。
@@ -1120,54 +1125,56 @@ defineExpose({ prefillDraft })
                     ><AppIcon name="x" :size="12" /></span>
                   </div>
                 </Transition>
-              </div>
-              <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
-              <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+              <!-- 右侧动作组（ml-auto 靠右；组内放不下时换行、仍靠右） -->
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
+                <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="正在停止…"
+                    disabled
+                  >
+                    <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                  </button>
+                </Tooltip>
+                <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="停止运行"
+                    @click="handleStop"
+                  >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
+                    </svg>
+                  </button>
+                </Tooltip>
+                <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
+                     等待提问期间输入区整体被提问接管，本就不可见 -->
                 <button
-                  class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
-                  :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="正在停止…"
-                  disabled
-                >
-                  <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
-                </button>
-              </Tooltip>
-              <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
-                <button
-                  class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                  :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="停止运行"
-                  @click="handleStop"
-                >
-                  <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-              </Tooltip>
-              <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
-                   等待提问期间输入区整体被提问接管，本就不可见 -->
-              <button
-                v-if="chatStore.isRunning && !chatStore.pendingQuestion"
-                class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
-                :class="TOUCH_PRIMARY_BUTTON"
-                :disabled="!draft.trim()"
-                title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
-                @click="handleSend('steer')"
-              >
-                插话
-              </button>
-              <div class="flex items-center gap-2">
-                <button
-                  class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
+                  v-if="chatStore.isRunning && !chatStore.pendingQuestion"
+                  class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"
                   :disabled="!draft.trim()"
-                  :title="chatStore.isRunning
-                    ? '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'
-                    : '发送'"
-                  @click="handleSend('queue')"
+                  title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
+                  @click="handleSend('steer')"
                 >
-                  {{ chatStore.isRunning ? '排队发送' : '发送' }}
+                  插话
                 </button>
+                <div class="flex items-center gap-2">
+                  <button
+                    class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    :disabled="!draft.trim()"
+                    :title="chatStore.isRunning
+                      ? '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'
+                      : '发送'"
+                    @click="handleSend('queue')"
+                  >
+                    {{ chatStore.isRunning ? '排队发送' : '发送' }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
