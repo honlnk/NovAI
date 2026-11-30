@@ -408,7 +408,10 @@ async function runDriverTurn(options: {
   // 图片引用与参考文件清单都不进它的模型视图（查询循环中途的插话在 steering.drain 里同样处理）
   const receivesAttachments = role.id === 'main'
   for (const message of batch.steering) {
-    appendUserMessage(modelView, buildSteeringContent(receivesAttachments ? message : withoutAttachments(message)))
+    const forModel = receivesAttachments ? message : withoutAttachments(message)
+    // 插话图片同样要进模型视图：没有运行中的任务时按插话发出（或排队的插话被新一轮首先取到），
+    // 走的就是这里，与查询循环中途的抽干点一致
+    appendUserMessage(modelView, buildSteeringContent(forModel), toAgentImages(forModel.attachments))
   }
   if (batch.followup) {
     const followup = receivesAttachments ? batch.followup : withoutAttachments(batch.followup)

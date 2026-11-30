@@ -254,6 +254,24 @@ describe('会话轮次里的附件（主角色）', () => {
     const steering = modelUserMessages(session).find((message) => message.content.includes('参考这个文件'))
     expect(steering?.content.endsWith(`\n\n${buildAttachedFilesList([fileAttachment])}`)).toBe(true)
   })
+
+  it('插话作为本轮首批（没有运行中的任务时发插话）：图片同样进模型视图与请求', async () => {
+    const session = createSession()
+    enqueue(session, 'next-step', { text: '看这张图', attachments: [imageAttachment] })
+
+    await runChatDriver({ session, input: buildTurnInput() })
+
+    expect(fetchCalls.length).toBe(1)
+    const steering = modelUserText(session)
+    expect(steering.content.startsWith('用户插话（任务执行中发送，优先响应最新意图）：看这张图')).toBe(true)
+    expect(steering.images).toEqual([{ path: IMAGE_PATH, mediaType: 'image/webp', fileName: 'a.webp' }])
+    expect(wireUserMessages(fetchCalls[0]!)[0]!.content).toEqual([
+      { type: 'text', text: steering.content },
+      { type: 'image_url', image_url: { url: IMAGE_DATA_URL } },
+    ])
+    // 显示层是 steering 气泡，带附件
+    expect(displayUserMessages(session)[0]).toMatchObject({ text: '看这张图', steered: true, attachments: [imageAttachment] })
+  })
 })
 
 describe('会话轮次里的附件（非主角色，D5）', () => {
@@ -307,6 +325,17 @@ describe('会话轮次里的附件（非主角色，D5）', () => {
       (message) => typeof message.content === 'string' && message.content.includes('顺便看这张图'),
     )
     expect(wireSteering).toBeDefined()
+  })
+
+  it('插话作为本轮首批：非主角色同样不带图', async () => {
+    const session = createSession('element-manager')
+    enqueue(session, 'next-step', { text: '看这张图', attachments: [imageAttachment] })
+
+    await runChatDriver({ session, input: buildTurnInput() })
+
+    expect(modelUserText(session).images).toBeUndefined()
+    expect(modelUserText(session).content).not.toContain('请查看我上传的附件')
+    expect(typeof wireUserMessages(fetchCalls[0]!)[0]!.content).toBe('string')
   })
 })
 
