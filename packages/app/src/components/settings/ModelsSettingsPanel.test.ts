@@ -261,6 +261,48 @@ describe('模型配置弹窗', () => {
     expect((byTestId('model-config-id') as HTMLInputElement).value).toBe('')
   })
 
+  it('手填窗口 / 最大输出为手动值：存为稀疏覆盖，清空后恢复跟随推荐（A7）', async () => {
+    const form = formFixture([providerFixture()])
+    mountPanel(form)
+    byTestId('models-provider-row-deepseek')!.click()
+    await nextTick()
+    byTestId('model-edit-deepseek-flash')!.click()
+    await nextTick()
+
+    // type="number" 的 v-model 把输入转成 number 交给 setter——真机输入链路（浏览器实测抓过 .trim 抛错）
+    const windowInput = byTestId('model-config-window') as HTMLInputElement
+    const maxOutputInput = byTestId('model-config-max-output') as HTMLInputElement
+    windowInput.value = '200000'
+    windowInput.dispatchEvent(new Event('input'))
+    maxOutputInput.value = '50000'
+    maxOutputInput.dispatchEvent(new Event('input'))
+    await nextTick()
+    byTestId('model-config-save')!.click()
+    await nextTick()
+
+    expect(form.providers[0]!.models[0]).toEqual({
+      modelId: 'deepseek-flash',
+      enabled: true,
+      useRecommendedConfig: true,
+      config: { contextWindow: 200000, maxOutputTokens: { max: 50000 } },
+    })
+
+    // 再开弹窗：手动值回显；清空两框保存 → 覆盖清空，回到跟随推荐
+    byTestId('model-edit-deepseek-flash')!.click()
+    await nextTick()
+    expect((byTestId('model-config-window') as HTMLInputElement).value).toBe('200000')
+    expect((byTestId('model-config-max-output') as HTMLInputElement).value).toBe('50000')
+    for (const id of ['model-config-window', 'model-config-max-output']) {
+      const input = byTestId(id) as HTMLInputElement
+      input.value = ''
+      input.dispatchEvent(new Event('input'))
+    }
+    await nextTick()
+    byTestId('model-config-save')!.click()
+    await nextTick()
+    expect(form.providers[0]!.models[0]!.config).toEqual({})
+  })
+
   it('编辑既有模型：预填模型 ID，改名后 selection 跟随', async () => {
     const form = formFixture([providerFixture()], { providerId: 'deepseek', modelId: 'deepseek-flash' })
     const panel = mountPanel(form)

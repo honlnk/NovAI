@@ -67,12 +67,23 @@ const recommendedMaxOutput = computed(() => recommended.value.optionSpecs?.maxOu
 const recommendedLevels = computed(() => recommended.value.optionSpecs?.reasoningLevel?.values ?? [])
 const recommendedMap = computed(() => recommended.value.optionSpecs?.reasoningLevel?.map ?? '')
 
+/**
+ * 数值框文本 → 正整数；空串或非法返回 undefined（= 跟随推荐）。
+ * Vue 对 `type="number"` 的 v-model 会先经 looseToNumber 转成 number 再交给 setter，
+ * 这里统一按文本处理（按字符串调 .trim() 会在真机输入时抛 TypeError、值被静默丢弃）。
+ */
+function parsePositiveInt(value: string | number): number | undefined {
+  const text = String(value ?? '').trim()
+  const parsed = Number.parseInt(text, 10)
+  return text !== '' && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
 /** 显示值 = 覆盖优先，缺省跟随推荐（数值框留空即跟随）。 */
 const contextWindowText = computed({
   get: () => (draft.config.contextWindow !== undefined ? String(draft.config.contextWindow) : ''),
-  set: (value: string) => {
-    const parsed = Number.parseInt(value, 10)
-    if (value.trim() !== '' && Number.isInteger(parsed) && parsed > 0) {
+  set: (value: string | number) => {
+    const parsed = parsePositiveInt(value)
+    if (parsed !== undefined) {
       draft.config.contextWindow = parsed
     } else {
       delete draft.config.contextWindow
@@ -81,9 +92,9 @@ const contextWindowText = computed({
 })
 const maxOutputText = computed({
   get: () => (draft.config.maxOutputTokens?.max !== undefined ? String(draft.config.maxOutputTokens.max) : ''),
-  set: (value: string) => {
-    const parsed = Number.parseInt(value, 10)
-    if (value.trim() !== '' && Number.isInteger(parsed) && parsed > 0) {
+  set: (value: string | number) => {
+    const parsed = parsePositiveInt(value)
+    if (parsed !== undefined) {
       draft.config.maxOutputTokens = { max: parsed }
     } else {
       delete draft.config.maxOutputTokens
