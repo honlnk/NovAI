@@ -28,6 +28,7 @@ import type {
   ChatMessageView,
   ChatSessionSummaryView,
   ChatSessionView,
+  ChatSessionViewContextUsage,
   FileChangeConfirmationView,
   FileChangeRecordView,
   QueuedMessageView,
@@ -74,6 +75,12 @@ export const useChatStore = defineStore('chat', () => {
   const recentFileChanges = ref<RecentFileChange[]>([])
   /** 收件箱队列快照（QueueDock 渲染用），由 queue-updated 事件同步、切换会话时从 view 重建 */
   const queue = ref<QueuedMessageView[]>([])
+  /**
+   * 各会话的上下文用量快照（多模型接入 §5.4，输入框用量环数据源）：
+   * model-finish 事件实时更新（usage 缺省 = 压缩重置，回退估算）；会话切换/收尾
+   * 快照时从 view.contextUsage 水合（时间戳新者胜，事件数据不被旧快照打掉）。
+   */
+  const contextUsageBySession = ref(new Map<string, ChatSessionViewContextUsage>())
   const runStatus = ref('还没有开始执行。')
   // runStatus 的语义类型，供状态栏按类型上色（idle 灰 / running 蓝 / error 红）
   const runStatusType = ref<RunStatusType>('idle')
@@ -270,6 +277,8 @@ export const useChatStore = defineStore('chat', () => {
     sessionSaveFailures.value = new Map()
     latestRunIdBySession.clear()
     deletedSessionIds.clear()
+    // 用量快照按会话键，跨项目不串扰（§5.4）
+    clearContextUsage()
     // 恢复中手动切换（F6 验收2）：列表加载期间用户已发起别的选择（代次前进）时，
     // 初始化不再自动接管会话位——用户的最新意图优先，不被初始化拉回
     const entryGeneration = sessionSelectionGeneration
@@ -354,6 +363,8 @@ export const useChatStore = defineStore('chat', () => {
 
     sessionView.value = view
     activeSessionId.value = sessionId
+    // 用量快照水合（§5.4）：磁盘持久化的 contextUsage 恢复用量环显示；时间戳新者胜
+    hydrateContextUsage(view)
     // 切换会话时清空上一轮的运行态残留，避免跨会话串扰；
     // 队列/改动清单/运行态从目标会话的 view 与 driver 注册表重建
     changedFiles.value = view.changedFiles ?? []
@@ -784,6 +795,25 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
 
+    // 上下文用量（多模型接入 §5.4）：按会话路由，后台委派会话的用量同样入表；
+    // usage 缺省 = 上报值已失效（压缩重置），回退估算显示
+    if (event.type === 'model-finish') {
+      const existing = contextUsageBySession.value.get(event.sessionId)
+      const carryBreakdown = event.breakdown ?? existing?.breakdown
+      const next: ChatSessionViewContextUsage = {
+        inputTokens: event.usage?.inputTokens ?? 0,
+        outputTokens: event.usage?.outputTokens ?? 0,
+        ...(event.usage?.cachedTokens !== undefined ? { cachedTokens: event.usage.cachedTokens } : {}),
+        reportedTokens: event.usage ? event.usage.inputTokens + event.usage.outputTokens : 0,
+        estimatedTokens: event.estimatedTokens ?? existing?.estimatedTokens ?? 0,
+        modelId: existing?.modelId ?? '',
+        timestamp: Date.now(),
+        ...(carryBreakdown ? { breakdown: carryBreakdown } : {}),
+      }
+      contextUsageBySession.value = new Map(contextUsageBySession.value).set(event.sessionId, next)
+      return
+    }
+
     // 后台会话的完成与失败（F11 列表摘要）：只做摘要级反馈，不动当前现场——
     // 完成刷新列表（标题/updatedAt 重排），失败给持续错误 toast（用户不在该现场，
     // 失败不能静默）。激活会话的完整收尾处理在下方激活过滤之后。
@@ -949,6 +979,7 @@ export const useChatStore = defineStore('chat', () => {
       sessionView.value = windowStart > 0
         ? { ...full, messages: full.messages.slice(windowStart) }
         : full
+      hydrateContextUsage(full)
       changedFiles.value = event.result.session.changedFiles ?? []
       queue.value = event.result.session.queuedMessages ?? []
       // 状态栏常态显示会话级总数；本轮明细由 change-summary 面板承担
@@ -1069,11 +1100,43 @@ export const useChatStore = defineStore('chat', () => {
     recentFileChanges.value = []
   }
 
+  /**
+   * 从会话视图水合用量快照：仅当视图快照不旧于已记录条目时覆盖
+   * （运行中的 model-finish 事件比收尾快照新鲜，不被打掉）。
+   */
+  function hydrateContextUsage(view: ChatSessionView) {
+    if (!view.contextUsage) {
+      return
+    }
+    const existing = contextUsageBySession.value.get(view.sessionId)
+    if (existing && existing.timestamp > view.contextUsage.timestamp) {
+      return
+    }
+    contextUsageBySession.value = new Map(contextUsageBySession.value).set(view.sessionId, view.contextUsage)
+  }
+
+  /** 激活会话的用量快照（输入框用量环读取；无记录 = 从未上报，回退估算显示）。 */
+  const activeContextUsage = computed<ChatSessionViewContextUsage | null>(() => {
+    const active = activeSessionId.value
+    if (!active) {
+      return null
+    }
+    return contextUsageBySession.value.get(active) ?? sessionView.value?.contextUsage ?? null
+  })
+
+  /** 切项目时清空（initSessions 重置链路），避免跨项目残留 */
+  function clearContextUsage() {
+    contextUsageBySession.value = new Map()
+  }
+
   return {
     changedFiles,
     lastFileChange,
     recentFileChanges,
     clearRecentFileChanges,
+    contextUsageBySession,
+    activeContextUsage,
+    clearContextUsage,
     queue,
     isRunning,
     isStopping,

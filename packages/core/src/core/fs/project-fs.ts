@@ -722,8 +722,9 @@ function normalizeModelManualConfig(config: ProviderModelManualConfig | undefine
   }
   if (config.maxOutputTokens && typeof config.maxOutputTokens === 'object') {
     const max = config.maxOutputTokens.max
+    const map = config.maxOutputTokens.map
     if (typeof max === 'number' && Number.isInteger(max) && max > 0) {
-      result.maxOutputTokens = { max }
+      result.maxOutputTokens = { max, ...(typeof map === 'string' && map.trim() ? { map } : {}) }
     }
   }
   if (config.reasoningLevel && typeof config.reasoningLevel === 'object') {

@@ -231,7 +231,11 @@ function toggleRecommended(next: boolean) {
   if (!next) {
     draft.config = {
       contextWindow: draft.config.contextWindow ?? recommendedContextWindow.value,
-      maxOutputTokens: { max: draft.config.maxOutputTokens?.max ?? recommendedMaxOutput.value ?? 0 },
+      // 最大输出映射随生效值一并固化（W3）：手动模式没有目录参与，缺映射的模型不可执行
+      maxOutputTokens: {
+        max: draft.config.maxOutputTokens?.max ?? recommendedMaxOutput.value ?? 0,
+        map: draft.config.maxOutputTokens?.map ?? resolution.value.recommended.optionSpecs?.maxOutputTokens?.map,
+      },
       reasoningLevel: {
         values: [...(draft.config.reasoningLevel?.values ?? recommendedLevels.value)],
         map: draft.config.reasoningLevel?.map ?? recommendedMap.value,
@@ -319,7 +323,10 @@ function handleSave() {
 function manualNormalize(config: ProviderModelManualConfig): ProviderModelManualConfig {
   const result: ProviderModelManualConfig = {}
   if (config.contextWindow !== undefined) result.contextWindow = config.contextWindow
-  if (config.maxOutputTokens?.max !== undefined) result.maxOutputTokens = { max: config.maxOutputTokens.max }
+  if (config.maxOutputTokens?.max !== undefined) {
+    const map = config.maxOutputTokens.map?.trim()
+    result.maxOutputTokens = { max: config.maxOutputTokens.max, ...(map ? { map } : {}) }
+  }
   const reasoning = config.reasoningLevel
   if (reasoning) {
     const values = reasoning.values?.filter((level) => level.trim())

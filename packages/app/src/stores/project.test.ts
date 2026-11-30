@@ -61,7 +61,6 @@ function createProjectView(files: ProjectView['files']): ProjectView {
       providers: [],
       selection: null,
     },
-    llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
       embedding: { baseUrl: '', apiKey: '', model: '' },
       rerank: { enabled: false, baseUrl: '', apiKey: '', model: '', mode: 'text', topN: 8 },
       completion: { enabled: false, baseUrl: '', apiKey: '', model: '', debounceMs: 300, maxTokens: 128 },

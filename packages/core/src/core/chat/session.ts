@@ -22,6 +22,7 @@ import {
   appendUserMessage,
   createModelView,
   estimateTokens,
+  estimateUsageBreakdown,
   setSystemMessage,
   toRequestMessages,
 } from '../agent/model-view'
@@ -58,8 +59,19 @@ export type SessionEvent =
   | { type: 'message-reasoning-delta'; messageId: string; text: string }
   /** 收件箱在 driver 运行中被抽干/变化（首批 claim、steer 抽干点）；service 层据此广播 queue-updated。 */
   | { type: 'inbox-updated'; session: ChatSessionState }
-  /** 服务商用量上报（多模型接入计划 §5.4）：随会话保存为 contextUsage，输入框用量环读取。 */
-  | { type: 'model-usage'; usage: ModelUsage; step: number; toolCallCount: number; finishReason?: string }
+  /**
+   * 服务商用量上报（多模型接入计划 §5.4）：随会话保存为 contextUsage，输入框用量环读取。
+   * usage = null 表示「上报值已失效」（压缩后重置），estimatedTokens 携带新视图估算。
+   */
+  | {
+    type: 'model-usage'
+    usage: ModelUsage | null
+    step: number
+    toolCallCount: number
+    finishReason?: string
+    estimatedTokens?: number
+    breakdown?: import('../agent/model-view').ModelUsageBreakdown
+  }
 
 /** driver 生命周期事件：service 层据此广播 run-start / run-finish / run-error。 */
 type ChatDriverLifecycleEvent =
@@ -601,7 +613,8 @@ async function runDriverTurn(options: {
             },
             onEvent,
           )
-          // 压缩后旧用量不再代表当前视图：重置为估算（§5.4），等下一次调用上报覆盖
+          // 压缩后旧用量不再代表当前视图：重置为估算（§5.4），等下一次调用上报覆盖；
+          // 同步广播 usage=null 的 model-usage，让已打开的输入框立即回退估算显示
           session.contextUsage = {
             inputTokens: 0,
             outputTokens: 0,
@@ -609,12 +622,24 @@ async function runDriverTurn(options: {
             estimatedTokens: event.summaryTokens,
             modelId: selection?.modelId ?? session.contextUsage?.modelId ?? '',
             timestamp: Date.now(),
+            breakdown: estimateUsageBreakdown(
+              modelView,
+              Object.values(tools).map((tool) => tool?.schema ?? {}),
+            ),
           }
+          onEvent?.({
+            type: 'model-usage',
+            usage: null,
+            step: 0,
+            toolCallCount: 0,
+            estimatedTokens: event.summaryTokens,
+            breakdown: session.contextUsage.breakdown,
+          })
           return
         }
 
         if (event.type === 'model-finish' && event.usage) {
-          // 用量随会话保存（§5.4）；显示值口径 = 上报值，视图估算随上报一并记录
+          // 用量随会话保存（§5.4）；显示值口径 = 上报值，视图估算与来源分解随上报一并记录
           session.contextUsage = {
             inputTokens: event.usage.inputTokens,
             outputTokens: event.usage.outputTokens,
@@ -623,6 +648,10 @@ async function runDriverTurn(options: {
             estimatedTokens: modelView ? estimateTokens(modelView) : 0,
             modelId: selection?.modelId ?? '',
             timestamp: Date.now(),
+            breakdown: estimateUsageBreakdown(
+              modelView,
+              Object.values(tools).map((tool) => tool?.schema ?? {}),
+            ),
           }
           onEvent?.({
             type: 'model-usage',
@@ -630,6 +659,8 @@ async function runDriverTurn(options: {
             step: event.step,
             toolCallCount: event.toolCallCount,
             ...(event.finishReason ? { finishReason: event.finishReason } : {}),
+            estimatedTokens: session.contextUsage.estimatedTokens,
+            breakdown: session.contextUsage.breakdown,
           })
           return
         }

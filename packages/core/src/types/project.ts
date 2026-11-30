@@ -1,5 +1,5 @@
 import type { Directory } from '../core/fs/storage'
-import type { ModelProtocol, ReasoningEffort } from './ai'
+import type { ModelProtocol } from './ai'
 
 /**
  * 恢复/打开最近项目时目录读写权限未授予：与「没有记录」（service 返回 null）区分开，
@@ -90,10 +90,12 @@ export type ModelApiConfig = {
 /**
  * 模型级手动配置（智能配置开启 = 稀疏覆盖，只写改过的字段；关闭 = 完整手动值）。
  * 可写字段与计划 §5.1 一致：窗口、最大输出上限、档位表与映射、输入类型（视觉徽标）、启用。
+ * maxOutputTokens.map 是 W3 补充的可写字段：手动模式物化时随生效值一并固化最大输出映射
+ * （否则手动模式缺该映射、模型不可执行——「生效值整体转为手动管理」语义的必要部分）。
  */
 export type ProviderModelManualConfig = {
   contextWindow?: number
-  maxOutputTokens?: { max?: number }
+  maxOutputTokens?: { max?: number; map?: string }
   reasoningLevel?: { values?: string[]; map?: string }
   inputFormat?: { supportsImage?: boolean; supportsVideo?: boolean; supportsPdf?: boolean }
   enabled?: boolean

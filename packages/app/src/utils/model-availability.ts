@@ -16,6 +16,8 @@ export type AvailableModelRef = {
   modelIndex: number
   /** 生效配置支持图片输入（输入框「视觉」徽标）。 */
   supportsImage: boolean
+  /** 上下文窗口（用量环分母）；生效配置缺失时 undefined。 */
+  contextWindow: number | undefined
   /** 思考档位列表（从低到高）。 */
   reasoningLevels: readonly string[]
 }
@@ -34,6 +36,7 @@ export function listAvailableModelRefs(config: ProjectConfigView | null | undefi
         modelId: model.modelId,
         modelIndex,
         supportsImage: model.effectiveConfig.properties?.inputFormat?.supportsImage === true,
+        contextWindow: model.effectiveConfig.properties?.contextWindow,
         reasoningLevels: model.effectiveConfig.optionSpecs?.reasoningLevel?.values ?? [],
       })
     }

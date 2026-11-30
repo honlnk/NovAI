@@ -32,7 +32,6 @@ function createConfigView(overrides: Partial<ProjectConfigView> = {}): ProjectCo
       providers: [],
       selection: null,
     },
-    llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
     embedding: { baseUrl: '', apiKey: '', model: '' },
     rerank: { enabled: false, baseUrl: '', apiKey: '', model: '', mode: 'text', topN: 8 },
     completion: { enabled: false, baseUrl: '', apiKey: '', model: '', debounceMs: 600, maxTokens: 64 },

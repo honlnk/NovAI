@@ -51,10 +51,10 @@ import { AGENT_ROLE_META } from '../../constants/agent-roles'
 import { composerPlaceholder } from '../../constants/composer-copy'
 import { REPO_URL } from '../../constants/repo'
 import type { PermissionPreset } from '@novai/core/types/project'
-import type { ReasoningEffort } from '@novai/core/types/ai'
 
-import ReasoningEffortPicker from '../chat/ReasoningEffortPicker.vue'
-import { reasoningEffortLabel, reasoningEffortOptions } from '../../constants/reasoning-efforts'
+import ContextUsageRing from '../chat/ContextUsageRing.vue'
+import ModelMenu from '../chat/ModelMenu.vue'
+import { findSelectedModelRef } from '../../utils/model-availability'
 
 /** 选中引用的数据结构，与 ContentPanel emit 的 selectQuote payload 一致 */
 type SelectionQuote = {
@@ -84,6 +84,8 @@ const emit = defineEmits<{
   changeOutline: [path: string | null]
   /** 打开右侧内容面板的写入确认审阅（§8：聊天区只留标记与返回入口） */
   openConfirmReview: []
+  /** 打开设置并定位到「模型」页签（输入框模型菜单的「管理模型」入口，W3） */
+  openModelSettings: []
 }>()
 
 const chatStore = useChatStore()
@@ -147,20 +149,13 @@ function handlePermissionPresetSelect(preset: PermissionPreset) {
   void projectStore.changePermissionPreset(props.projectId, preset)
 }
 
-/** 当前思考强度档位与可选档位（按协议 × 方言过滤，思考强度计划 D3；未配置按 off 显示） */
-const currentReasoningEffort = computed(
-  () => projectStore.currentProject?.config.llm.reasoningEffort ?? 'off',
-)
-const reasoningEffortOptionList = computed(() => {
-  const llm = projectStore.currentProject?.config.llm
-  return reasoningEffortOptions(llm?.protocol ?? 'openai', llm?.baseUrl ?? '')
-})
-const currentReasoningEffortLabel = computed(() => reasoningEffortLabel(currentReasoningEffort.value))
+// ---------- 输入框三件套（多模型接入 W3） ----------
 
-/** 切换思考档位：updateConfig 写回，下一轮请求起生效 */
-function handleReasoningEffortSelect(effort: ReasoningEffort) {
-  void projectStore.changeReasoningEffort(props.projectId, effort)
-}
+/** 上下文用量环：激活会话的用量快照 + 当前所选模型的窗口（分母） */
+const activeContextUsage = computed(() => chatStore.activeContextUsage)
+const selectedModelContextWindow = computed(
+  () => findSelectedModelRef(projectStore.currentProject?.config ?? null)?.contextWindow,
+)
 
 // 最新一条 change-summary 的 id（该面板默认展开文件列表，历史轮折叠成标题行）
 const lastChangeSummaryId = computed(() => {
@@ -1075,13 +1070,18 @@ defineExpose({ prefillDraft })
                 @keydown="handleKeydown"
               />
             </div>
-            <!-- 工具行：左侧权限档位，右侧发送（模式感知文案）/ 停止按钮（独立位置，仅运行中显示）。
-                 思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出。
+            <!-- 工具行（多模型接入 W3 布局）：左侧 = 上下文用量环、模型菜单、权限档位、整理提醒；
+                 右侧 = 停止 / 插话 / 发送不变。
                  行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
                  下一行右对齐——按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片（工具行超出视口时
-                 手机浏览器会把整页缩小以塞进屏幕）。思考强度与发送绑成一组不拆开，保持「紧贴发送按钮左侧」 -->
+                 手机浏览器会把整页缩小以塞进屏幕） -->
             <div class="mt-1 flex flex-wrap items-center justify-end gap-2">
               <div class="mr-auto flex items-center gap-2">
+                <ContextUsageRing
+                  :usage="activeContextUsage"
+                  :context-window="selectedModelContextWindow"
+                />
+                <ModelMenu @open-model-settings="emit('openModelSettings')" />
                 <PermissionPresetPicker
                   :preset="currentPermissionPreset"
                   @select="handlePermissionPresetSelect"
@@ -1157,12 +1157,6 @@ defineExpose({ prefillDraft })
                 插话
               </button>
               <div class="flex items-center gap-2">
-                <ReasoningEffortPicker
-                  :effort="currentReasoningEffort"
-                  :options="reasoningEffortOptionList"
-                  :label="currentReasoningEffortLabel"
-                  @select="handleReasoningEffortSelect"
-                />
                 <button
                   class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"

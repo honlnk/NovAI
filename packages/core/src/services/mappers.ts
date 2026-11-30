@@ -6,7 +6,6 @@ import type {
   ProjectView,
 } from './types'
 import { resolveProviderModelEffectiveConfig } from '../core/agent/model-selection'
-import { reasoningLevelToLegacyEffort } from '../core/agent/model-selection'
 import type { ProviderConfig, ProviderModelEntry } from '../types/project'
 import type { ModelConfigData } from '../core/model-catalog/types'
 
@@ -35,8 +34,6 @@ export function toProjectConfigView(config: ProjectConfig): ProjectConfigView {
       providers,
       selection: config.models.selection ? { ...config.models.selection } : null,
     },
-    // 旧 llm 视图（仅施工期存在，W3 删除）：由 selection 派生，旧界面继续可用
-    llm: deriveLlmProjection(config),
     embedding: { ...config.embedding },
     rerank: { ...config.rerank },
     completion: { ...config.completion },
@@ -120,27 +117,9 @@ function collectModelIssues(
 }
 
 /**
- * 旧 llm 兼容投影（仅施工期存在，W3 删除）：selection → 供应商 + 模型 → 裸连接五项。
- * 没有可用选择时返回与旧出厂默认一致的空值形态。
+ * 旧 llm 兼容投影已随多模型接入 W3 删除：旧四档选择器、`config.llm` 读取面与
+ * 「LLM 配置」页签全部退役，模型接入统一走 models.selection 与设置页「模型」页签。
  */
-function deriveLlmProjection(config: ProjectConfig): ProjectConfigView['llm'] {
-  const selection = config.models.selection
-  const provider = selection
-    ? config.models.providers.find((candidate) => candidate.providerId === selection.providerId)
-    : undefined
-  if (!selection || !provider) {
-    return { baseUrl: '', apiKey: '', model: '', protocol: 'openai' }
-  }
-  return {
-    baseUrl: provider.api.baseUrl,
-    apiKey: provider.apiKey,
-    model: selection.modelId,
-    protocol: provider.api.type,
-    reasoningEffort: selection.reasoningLevel
-      ? reasoningLevelToLegacyEffort(selection.reasoningLevel)
-      : undefined,
-  }
-}
 
 /** 要素管理员旧 llm 投影已随 W2「模型」页签上线删除（视图与补丁都改为 model 引用）。 */
 

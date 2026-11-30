@@ -33,7 +33,6 @@ import type {
   ProjectView,
 } from '@novai/core/services/types'
 import { ProjectPermissionRequiredError } from '@novai/core/types/project'
-import type { ReasoningEffort } from '@novai/core/types/ai'
 import type {
   ForeshadowingStatusMode,
   PermissionPreset,
@@ -722,11 +721,13 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * 切换思考强度档位（旧输入区选择器写回链路，过渡桥至 W3 替换选择器）：
-   * 旧四档写为 selection.reasoningLevel——off = 清除显式档位（落回该模型第一档，
-   * 即 D8 的默认关闭语义）；其余原值写回，档位不在该模型档位表内时请求层落回第一档。
+   * 切换主模型（输入框模型菜单写回链路，多模型接入 W3）：写 selection 的供应商与模型；
+   * D9 —— 换模型时清掉已选思考档位（不写 reasoningLevel，请求层落回该模型第一档）。
    */
-  async function changeReasoningEffort(projectId: string, effort: ReasoningEffort) {
+  async function changeModelSelection(
+    projectId: string,
+    selection: { providerId: string; modelId: string },
+  ) {
     errorMessage.value = ''
 
     const currentConfig = currentProject.value?.config
@@ -735,13 +736,34 @@ export const useProjectStore = defineStore('project', () => {
     }
 
     try {
-      const models = structuredCloneModels(currentConfig.models)
+      const models = cloneModelsConfig(currentConfig.models)
+      models.selection = { providerId: selection.providerId, modelId: selection.modelId }
+      const savedConfig = await updateConfig(projectId, { models })
+      updateCurrentProjectConfig(savedConfig)
+      statusMessage.value = '已切换主模型，下一轮起生效'
+      return savedConfig
+    } catch (error) {
+      errorMessage.value = toMessage(error, '切换模型失败')
+      return null
+    }
+  }
+
+  /**
+   * 切换思考档位（输入框模型菜单滑杆写回链路，W3）：写 selection.reasoningLevel；
+   * 档位不在该模型档位表内时请求层落回第一档（与 core 解析同口径）。
+   */
+  async function changeReasoningLevel(projectId: string, level: string) {
+    errorMessage.value = ''
+
+    const currentConfig = currentProject.value?.config
+    if (!currentConfig) {
+      return null
+    }
+
+    try {
+      const models = cloneModelsConfig(currentConfig.models)
       if (models.selection) {
-        if (effort === 'off') {
-          delete models.selection.reasoningLevel
-        } else {
-          models.selection.reasoningLevel = effort
-        }
+        models.selection.reasoningLevel = level
       }
       const savedConfig = await updateConfig(projectId, { models })
       updateCurrentProjectConfig(savedConfig)
@@ -826,7 +848,8 @@ export const useProjectStore = defineStore('project', () => {
     statusMessage,
     changeActiveOutlinePath,
     changePermissionPreset,
-    changeReasoningEffort,
+    changeModelSelection,
+    changeReasoningLevel,
     changeForeshadowingStatusMode,
     clearActiveFile,
     closeCurrentProject,
@@ -854,11 +877,6 @@ export const useProjectStore = defineStore('project', () => {
 /** 目录选择器用户取消时浏览器抛出的 AbortError（DOMException 的现代浏览器形态）。 */
 function isAbortError(error: unknown) {
   return error instanceof Error && error.name === 'AbortError'
-}
-
-/** models 块深克隆（补丁整组替换用）：视图里带出的 effectiveConfig/issues 不进补丁。 */
-function structuredCloneModels(models: ProjectConfigView['models']) {
-  return cloneModelsConfig(models)
 }
 
 function toMessage(error: unknown, fallback: string) {

@@ -115,6 +115,8 @@ const isRhythmPanelOpen = ref(false)
 const isConfirmPanelOpen = ref(false)
 const showGuide = ref(false)
 const isSettingsOpen = ref(false)
+/** 打开设置时指定的初始页签（模型菜单「管理模型」入口定位「模型」页签，多模型 W3）；null = 记住上次页签 */
+const settingsInitialTab = ref<'llm' | null>(null)
 const isRagOpen = ref(false)
 /** 关系图谱弹窗（独立入口，与向量索引同款按需挂载） */
 const isRelationOpen = ref(false)
@@ -697,7 +699,8 @@ function handleBackToHome() {
 /**
  * 打开设置模态框（R2：从路由页迁移为弹窗，按需挂载，每次打开都重新读取磁盘配置）。
  */
-function handleOpenSettings() {
+function handleOpenSettings(initialTab: 'llm' | null = null) {
+  settingsInitialTab.value = initialTab
   isSettingsOpen.value = true
 }
 
@@ -1910,6 +1913,7 @@ function handleGoToSettings() {
         @clear-quote="handleClearQuote"
         @change-outline="handleChangeOutline"
         @open-confirm-review="isConfirmPanelOpen = true"
+        @open-model-settings="handleOpenSettings('llm')"
       >
         <!-- 首次使用引导 -->
         <template #guide>
@@ -2180,6 +2184,7 @@ function handleGoToSettings() {
     <SettingsModal
       v-if="isSettingsOpen"
       :project-id="projectId"
+      :initial-tab="settingsInitialTab ?? undefined"
       @close="isSettingsOpen = false"
     />
 

@@ -132,7 +132,9 @@ function manualConfigToOverride(config: ProviderModelEntry['config']): ModelConf
       ? {
           optionSpecs: {
             ...(config.reasoningLevel ? { reasoningLevel: { ...config.reasoningLevel } } : {}),
-            ...(config.maxOutputTokens ? { maxOutputTokens: { ...config.maxOutputTokens } } : {}),
+            ...(config.maxOutputTokens
+              ? { maxOutputTokens: { ...config.maxOutputTokens } }
+              : {}),
           },
         }
       : {}),
@@ -209,14 +211,7 @@ export function selectionProtocol(selection: ResolvedModelSelection): ModelProto
   return selection.provider.api.type
 }
 
-/** 请求档位 → 旧四档枚举（off/low/high/max），只用于兼容投影写回 v1 语义的界面字段。 */
-export function reasoningLevelToLegacyEffort(level: string): 'off' | 'low' | 'high' | 'max' {
-  if (level === 'disabled' || level === 'none' || level === 'off') return 'off'
-  if (level === 'low') return 'low'
-  if (level === 'high') return 'high'
-  if (level === 'max' || level === 'xhigh') return 'max'
-  return 'off'
-}
+/** 请求档位 → 旧四档枚举的映射已随多模型接入 W3 删除（旧选择器与 `config.llm` 读取面退役）。 */
 
 /** 已用 Token = 输入 + 输出（§5.4）。 */
 export function usageTotalTokens(usage: ModelUsage): number {
