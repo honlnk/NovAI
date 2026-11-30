@@ -92,10 +92,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <p v-else class="text-sm text-white/90" role="alert">
         {{ errorMessage ?? ATTACHMENT_COPY.lightboxMissing }}
       </p>
-      <!-- 关闭按钮：点击冒泡到遮罩即关闭（整层点任意处都关），这里只给键盘与读屏一个明确的落点 -->
+      <!-- 关闭按钮：点击冒泡到遮罩即关闭（整层点任意处都关），这里只给键盘与读屏一个明确的落点；
+           触屏下撑到 44×44（视觉 40，差 4px 不够触点档） -->
       <button
         type="button"
-        class="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+        class="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:h-11 pointer-coarse:w-11"
         aria-label="关闭"
       >
         <AppIcon name="x" :size="24" />
