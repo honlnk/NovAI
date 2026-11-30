@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { ChatMessageView } from '@novai/core/services/types'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@novai/core/types/chat'
 
 import MessageItem from './MessageItem.vue'
 
@@ -116,5 +117,72 @@ describe('MessageItem 本地命令状态行', () => {
     await flushPromises()
     expect(copyButton?.text()).toBe('复制')
     wrapper.unmount()
+  })
+})
+
+describe('MessageItem 附件区（图片与文件上传施工计划 D8、D10、D13）', () => {
+  const image: ImageAttachmentRef = {
+    type: 'image',
+    path: '.novel/attachments/session-1/截图.webp',
+    mediaType: 'image/webp',
+    fileName: '截图.webp',
+    width: 1200,
+    height: 800,
+    thumbnail: 'data:image/png;base64,dGh1bWJuYWls',
+  }
+  const file: FileAttachmentRef = { type: 'file', path: 'references/设定集.md', fileName: '设定集.md', size: 12288 }
+
+  function userMessage(overrides: Record<string, unknown> = {}): ChatMessageView {
+    return {
+      id: 'u1',
+      role: 'user',
+      text: '请看这两份材料',
+      quote: '引用的内容',
+      attachments: [image, file],
+      createdAt: '2026-12-01T10:00:00.000Z',
+      ...overrides,
+    } as ChatMessageView
+  }
+
+  it('有附件：附件区在引用块上方；图片显示缩略图，文件显示文件名与大小', () => {
+    const wrapper = mountWith(userMessage())
+    const area = wrapper.find('[data-testid="message-attachments"]')
+    expect(area.exists()).toBe(true)
+    // 气泡里的顺序：附件区 → 引用块 → 正文
+    const bubble = wrapper.find('.bg-blue-600').element
+    expect(bubble.firstElementChild).toBe(area.element)
+    expect(bubble.children[1]?.textContent).toContain('引用的内容')
+
+    const thumbnail = area.find('img')
+    expect(thumbnail.attributes('src')).toBe(image.thumbnail)
+    expect(thumbnail.attributes('alt')).toBe('截图.webp')
+    expect(area.text()).toContain('设定集.md')
+    expect(area.text()).toContain('12 KB')
+    wrapper.unmount()
+  })
+
+  it('点缩略图抛出 open-image 带图片引用；点文件标签抛出 open-file 带文件引用', async () => {
+    const wrapper = mountWith(userMessage())
+    await wrapper.find('[data-attachment-kind="image"]').trigger('click')
+    await wrapper.find('[data-attachment-kind="file"]').trigger('click')
+    expect(wrapper.emitted('open-image')).toEqual([[image]])
+    expect(wrapper.emitted('open-file')).toEqual([[file]])
+    wrapper.unmount()
+  })
+
+  it('只有附件没有文字（D8）：不渲染文字段落，附件区与时间戳照常', () => {
+    const wrapper = mountWith(userMessage({ text: '', quote: undefined }))
+    expect(wrapper.find('[data-testid="message-attachments"]').exists()).toBe(true)
+    expect(wrapper.find('p.whitespace-pre-wrap.text-white').exists()).toBe(false)
+    expect(wrapper.find('p.text-right').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('没有附件的消息（含旧会话无此字段）：不渲染附件区', () => {
+    for (const overrides of [{ attachments: [] }, { attachments: undefined }]) {
+      const wrapper = mountWith(userMessage(overrides))
+      expect(wrapper.find('[data-testid="message-attachments"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
   })
 })

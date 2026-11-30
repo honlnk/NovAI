@@ -11,6 +11,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { QueuedMessageView } from '@novai/core/services/types'
+import type { AttachmentRef } from '@novai/core/types/chat'
 import QueueDock from './QueueDock.vue'
 
 function queuedMessage(overrides: Partial<QueuedMessageView> = {}): QueuedMessageView {
@@ -129,6 +130,41 @@ describe('QueueDock 编辑重推导（#技能 点名）', () => {
     expect(text.startsWith(slashOnly)).toBe(true)
     expect(text.endsWith('（作者点名使用技能：去AI味。请先用 LoadSkill 逐个加载，再按技能方法完成本条请求。）')).toBe(true)
     expect(displayLabel).toBe(draft)
+    wrapper.unmount()
+  })
+})
+
+describe('QueueDock 附件计数（图片与文件上传施工计划 D10）', () => {
+  const attachments: AttachmentRef[] = [
+    {
+      type: 'image',
+      path: '.novel/attachments/session-1/截图.webp',
+      mediaType: 'image/webp',
+      fileName: '截图.webp',
+      width: 1200,
+      height: 800,
+      thumbnail: 'data:image/png;base64,dGh1bWJuYWls',
+    },
+    { type: 'file', path: 'references/设定集.md', fileName: '设定集.md', size: 12288 },
+  ]
+
+  it('带附件的排队消息：位置徽标之后、文字之前显示图标与数量，悬停列出文件名', () => {
+    const wrapper = mountDock([queuedMessage({ text: '请查看我上传的附件。', attachments })])
+    const count = wrapper.find('[data-testid="queue-attachment-count"]')
+    expect(count.exists()).toBe(true)
+    expect(count.text()).toBe('2')
+    expect(count.attributes('title')).toBe('截图.webp、设定集.md')
+    expect(count.find('svg').exists()).toBe(true)
+    // 行内顺序：位置徽标（0）→ 附件计数（1）→ 消息文字（2）
+    const row = count.element.parentElement!
+    expect([...row.children].indexOf(count.element)).toBe(1)
+    expect(row.children[2]?.textContent).toBe('请查看我上传的附件。')
+    wrapper.unmount()
+  })
+
+  it('没有附件的排队消息：不显示计数', () => {
+    const wrapper = mountDock([queuedMessage()])
+    expect(wrapper.find('[data-testid="queue-attachment-count"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

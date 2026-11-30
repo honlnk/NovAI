@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import {
@@ -19,6 +19,8 @@ import {
   archiveAgentSession,
   compactSession as compactAgentSession,
 } from '@novai/core/services/agent-service'
+import { getAttachmentPolicy } from '@novai/core/services/attachment-service'
+import type { AttachmentInput } from '@novai/core/types/chat'
 
 import type {
   AgentRoleId,
@@ -31,6 +33,7 @@ import type {
   FileChangeConfirmationView,
   FileChangeRecordView,
   QueuedMessageView,
+  AttachmentPolicyView,
 } from '@novai/core/services/types'
 
 import { buildRenderItems, type ChatRenderItem } from './chat-render'
@@ -572,6 +575,8 @@ export const useChatStore = defineStore('chat', () => {
     quote?: string,
     mode: 'queue' | 'steer' = 'queue',
     displayLabel?: string,
+    /** 附件内容（图片与文件上传计划 §6.5）：引擎校验并落盘，失败抛错 → 这里返回 false，附件由界面回填 */
+    attachments?: AttachmentInput[],
   ): Promise<boolean> {
     if (!sessionView.value) {
       setRunStatus('没有活跃的会话', 'error')
@@ -592,6 +597,8 @@ export const useChatStore = defineStore('chat', () => {
         activeFilePath: projectStore.activeFile?.path ?? null,
         // 匿名联网配额身份：随消息注入，沿 ChatTurnInput → ToolRuntime 到达 WebSearch/WebFetch
         webClientId: getOrCreateClientId(),
+        // 没选附件时不传（空数组与不带附件在引擎里等价，这里统一成不带）
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
       })
       return true
     } catch (error) {
@@ -599,6 +606,28 @@ export const useChatStore = defineStore('chat', () => {
       return false
     }
   }
+
+  /**
+   * 附件策略（图片与文件上传计划 §6.5）：当前模型是否支持图片输入 + 各限额数值。
+   * 输入框只用这一处拿数值。随激活会话所属的项目取；项目没打开（或取不到）时为 null，
+   * 输入框据此不收附件。
+   */
+  const attachmentPolicy = ref<AttachmentPolicyView | null>(null)
+  watch(
+    () => sessionView.value?.projectId,
+    (projectId) => {
+      if (!projectId) {
+        attachmentPolicy.value = null
+        return
+      }
+      try {
+        attachmentPolicy.value = getAttachmentPolicy(projectId)
+      } catch {
+        attachmentPolicy.value = null
+      }
+    },
+    { immediate: true },
+  )
 
   /** QueueDock 行内编辑排队消息；displayLabel = 编辑后的显示草稿（缺省清除命令标记）；失败抛错由 UI toast。 */
   async function editQueuedMessage(id: string, text: string, displayLabel?: string): Promise<void> {
@@ -1118,6 +1147,7 @@ export const useChatStore = defineStore('chat', () => {
     selectSession,
     setSessionProjectForTest,
     sendMessage,
+    attachmentPolicy,
     setRunStatus,
     skipCurrentQuestion,
     steerQueuedMessage,
