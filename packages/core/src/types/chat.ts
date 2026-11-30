@@ -60,6 +60,36 @@ export type ChatToolName =
   | 'DelegateToElementManager'
   | 'AskUserQuestion'
 
+/**
+ * 图片附件引用（《图片与文件上传施工计划》D1/D2）：随消息落盘的只有路径引用与一张
+ * 96px 缩略图的数据链接，图片本体在项目内部目录 `.novel/attachments/<会话 id>/`，
+ * 每轮请求前才读成 base64。旧会话无附件字段，按可选字段处理。
+ */
+export type ImageAttachmentRef = {
+  type: 'image'
+  /** 项目内相对路径（`.novel/attachments/<sessionId>/<文件名>`） */
+  path: string
+  /** 图片类型（`image/webp` 或 `image/png`，D6 重编码后的两种输出） */
+  mediaType: string
+  fileName: string
+  width: number
+  height: number
+  /** 96 像素缩略图的数据链接，历史消息直接显示 */
+  thumbnail: string
+}
+
+/** 文件附件引用：参考文件存进项目 `references/` 目录（D9），消息里只存路径、文件名与大小。 */
+export type FileAttachmentRef = {
+  type: 'file'
+  /** 项目内相对路径（`references/<文件名>`） */
+  path: string
+  fileName: string
+  /** 文件大小（字节） */
+  size: number
+}
+
+export type AttachmentRef = ImageAttachmentRef | FileAttachmentRef
+
 export type UserTextMessage = {
   id: string
   role: 'user'
@@ -75,6 +105,8 @@ export type UserTextMessage = {
   quote?: string
   /** 插话（steer）标记：渲染与普通用户气泡零视觉区别，仅供任务组分组规则判定（不是组边界）。 */
   steered?: boolean
+  /** 随消息发送的附件引用（图片 + 参考文件）；无附件的消息与旧会话无此字段。 */
+  attachments?: AttachmentRef[]
   createdAt: string
 }
 
@@ -266,6 +298,11 @@ export type QueuedMessage = {
    * 可选字段：旧会话队列无此字段，执行时回退到唤醒 driver 时的快照。
    */
   activeFilePath?: string | null
+  /**
+   * 入队时随消息的附件引用（图片已落盘到本会话目录、参考文件已写进 references/）；
+   * 排队消息的附件只随消息走，不支持行内编辑（明确不做清单）。
+   */
+  attachments?: AttachmentRef[]
   /** 入队时间（ISO） */
   at: string
 }

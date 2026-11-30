@@ -6,6 +6,7 @@ import {
   resolveApiUrl,
 } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
@@ -250,6 +251,7 @@ type AnthropicContentBlock =
   | { type: 'thinking'; thinking: string; signature?: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_result'; tool_use_id: string; content: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
 
 type AnthropicMessage = {
   role: 'user' | 'assistant'
@@ -270,7 +272,19 @@ function toAnthropicMessages(messages: AgentMessage[]): AnthropicMessage[] {
     }
 
     if (message.role === 'user') {
-      result.push({ role: 'user', content: [{ type: 'text', text: message.content }] })
+      // 有图时在正文块之后追加 image 块（base64 来源，媒体类型与数据分开给）；
+      // 没带上数据的图换成占位文字接在正文后面（D3）。无图消息的线格式与此前逐字节相同
+      const { inline, placeholders } = splitUserImages(message)
+      result.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: userTextWithPlaceholders(message.content, placeholders) },
+          ...inline.map((image) => ({
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: image.mediaType, data: image.base64 },
+          })),
+        ],
+      })
       continue
     }
 

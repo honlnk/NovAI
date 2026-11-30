@@ -1,4 +1,4 @@
-import type { AgentAssistantMessage, AgentMessage, AgentToolResultMessage } from './messages'
+import type { AgentAssistantMessage, AgentImageRef, AgentMessage, AgentToolResultMessage } from './messages'
 
 /**
  * 模型视图（ModelView）：发给 LLM 的当前消息序列的唯一来源。
@@ -16,8 +16,15 @@ export function createModelView(messages: AgentMessage[] = []): ModelView {
   return { messages: [...messages] }
 }
 
-export function appendUserMessage(view: ModelView, content: string): void {
-  view.messages = [...view.messages, { role: 'user', content }]
+/**
+ * 追加用户消息。images 为可选的图片引用（《图片与文件上传施工计划》§6.6）：只有真的
+ * 带图时才落 images 字段——无图消息的对象形状与此前完全相同（线格式不变、旧会话零迁移）。
+ */
+export function appendUserMessage(view: ModelView, content: string, images?: AgentImageRef[]): void {
+  view.messages = [
+    ...view.messages,
+    { role: 'user', content, ...(images && images.length > 0 ? { images } : {}) },
+  ]
 }
 
 export function appendAssistantMessage(view: ModelView, message: AgentAssistantMessage): void {
@@ -112,6 +119,12 @@ export function toRequestMessages(view: ModelView): AgentMessage[] {
 const MESSAGE_OVERHEAD_TOKENS = 4
 
 /**
+ * 每张图片固定按多少 token 计（D11）：各家算法不同，取中间量级；只用于压缩阈值判断，
+ * 对 DeepSeek 偏保守（它单张图的 Token 有上限，官方文档写 1024）。
+ */
+export const IMAGE_TOKENS = 1200
+
+/**
  * 估算整个视图发给模型时的 token 量。
  * 只用于压缩阈值判断，不需要精确——稳定、单调、量级正确即可。
  */
@@ -127,6 +140,11 @@ export function estimateMessagesTokens(messages: AgentMessage[]): number {
     total += MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(message.content)
     if (message.role === 'assistant' && message.toolCalls?.length) {
       total += estimateTextTokens(JSON.stringify(message.toolCalls))
+    }
+    // 用户消息里的图片按固定 token 计（D11），让压缩阈值对图片有感知——视图里只有引用，
+    // 不带 base64，不能按字符串长度估
+    if (message.role === 'user' && message.images?.length) {
+      total += IMAGE_TOKENS * message.images.length
     }
   }
 

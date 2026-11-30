@@ -70,9 +70,25 @@ export type AgentSystemMessage = {
   content: string
 }
 
+/**
+ * 模型视图里用户消息的图片引用（《图片与文件上传施工计划》§6.6）：视图与会话文件里
+ * 只存路径、类型与文件名；数据链接（dataUrl）只在请求装配时临时带到请求消息的拷贝上，
+ * 不落盘。没带上数据的图片（压缩请求、文件读不到、模型不支持、超出预算）由协议层
+ * 统一换成一行占位文字（D3）。
+ */
+export type AgentImageRef = {
+  path: string
+  mediaType: string
+  fileName: string
+  /** 请求装配时临时附上的 base64 数据链接；模型视图里的引用不带此字段 */
+  dataUrl?: string
+}
+
 export type AgentUserMessage = {
   role: 'user'
   content: string
+  /** 用户消息随附的图片引用；无图的消息与旧会话无此字段（线格式与此前逐字节相同） */
+  images?: AgentImageRef[]
 }
 
 export type AgentAssistantMessage = {

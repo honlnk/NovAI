@@ -1,4 +1,5 @@
 import {
+  assertReadableTextFilePath,
   assertTextFilePath,
   assertWritableTextFilePath,
   internalPathError,
@@ -61,9 +62,10 @@ export function assertWritableDocumentPath(path: string, label: string) {
  * 读路径断言（ReadFile 专用）：内部路径整体禁读，唯独 `.novel/spill/` 放行——
  * spill 省略标记指引模型分段读回完整内容，这个口子就是取回通道。
  * spill 文件仍禁止写/改/删（写断言不含此例外）。
+ * 扩展名按可读集合放行（含 references/ 里的参考文件类型，D9）；写断言仍是原集合。
  */
 export function assertReadableDocumentPath(path: string, label: string) {
-  assertTextFilePath(path)
+  assertReadableTextFilePath(path)
 
   if (isInternalPath(path) && !isSpillReadablePath(path)) {
     throw internalPathError(label)

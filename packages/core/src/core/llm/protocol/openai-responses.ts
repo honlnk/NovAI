@@ -6,6 +6,7 @@ import {
   resolveApiUrl,
 } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
@@ -228,7 +229,14 @@ function resolveThinkingWire(input: ProtocolLlmInput) {
 }
 
 type ResponsesInputItem =
-  | { type: 'message'; role: 'user' | 'assistant'; content: Array<{ type: 'input_text' | 'output_text'; text: string }> }
+  | {
+      type: 'message'
+      role: 'user' | 'assistant'
+      content: Array<
+        | { type: 'input_text' | 'output_text'; text: string }
+        | { type: 'input_image'; image_url: string }
+      >
+    }
   | { type: 'function_call'; call_id: string; name: string; arguments: string }
   | { type: 'function_call_output'; call_id: string; output: string }
 
@@ -242,10 +250,16 @@ function toResponsesInput(messages: AgentMessage[]): ResponsesInputItem[] {
     }
 
     if (message.role === 'user') {
+      // 有图时在正文段之后追加 input_image（base64 数据链接）；没带上数据的图换成占位文字
+      // 接在正文后面（D3）。无图消息的线格式与此前逐字节相同
+      const { inline, placeholders } = splitUserImages(message)
       result.push({
         type: 'message',
         role: 'user',
-        content: [{ type: 'input_text', text: message.content }],
+        content: [
+          { type: 'input_text', text: userTextWithPlaceholders(message.content, placeholders) },
+          ...inline.map((image) => ({ type: 'input_image' as const, image_url: image.dataUrl })),
+        ],
       })
       continue
     }
