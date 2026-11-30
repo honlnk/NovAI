@@ -61,6 +61,9 @@ export function setImageInputGate(gate: (config: ProjectConfig) => boolean): voi
 /** 只有附件、没有文字时发给模型的引导句（D8）；气泡里不显示这句话。 */
 export const ATTACHMENT_ONLY_PROMPT = '请查看我上传的附件。'
 
+/** 首轮只有附件、没有文字时的会话标题（D8）：没有用户原句可取。 */
+export const ATTACHMENT_ONLY_TITLE = '附件消息'
+
 /** 占位文字（D3）：没带上数据的图片在协议层统一换成这一行，适配器不需要知道原因。 */
 export function imagePlaceholder(fileName: string): string {
   return `[图片：${fileName}（内容未随本次请求发送）]`
@@ -151,7 +154,7 @@ function readImageData(fs: Directory, path: string, mediaType: string, cache: Ma
 }
 
 /** 浏览器与 Node 都有的 btoa：按 32KB 分片拼二进制串，避免一次展开几十万个参数。 */
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunkSize = 0x8000
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {

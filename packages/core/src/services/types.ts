@@ -16,7 +16,8 @@ import type {
   RhythmScanIssue,
   RhythmStatus,
 } from '../types/rhythm'
-import type { FileChangeCoords } from '../types/chat'
+import type { AttachmentInput, AttachmentRef, FileChangeCoords } from '../types/chat'
+import type { ATTACHMENT_LIMITS } from '../core/agent/attachments'
 
 // app 层的合法导入面（services/*、types/*）；思考档位可见性按协议 × 方言过滤时使用
 export { isDeepSeekDialect } from '../core/ai/shared'
@@ -649,6 +650,8 @@ export type ChatMessageView =
       quote?: string
       /** 插话产生的用户消息：渲染与普通气泡相同，仅作分组边界判定的数据标记（不是组边界） */
       steered?: boolean
+      /** 附件引用（《图片与文件上传施工计划》D2）：图片带路径与缩略图，参考文件带路径与大小；旧消息无此字段 */
+      attachments?: AttachmentRef[]
       createdAt: string
     }
   | {
@@ -799,6 +802,12 @@ export type EnqueueMessageInput = {
   mode: 'queue' | 'steer'
   /** 发送时打开的文件路径（隐式上下文快照，目标解析用） */
   activeFilePath?: string | null
+  /**
+   * 附件内容（《图片与文件上传施工计划》§6.5）：图片是重编码后的字节，参考文件是原始字节。
+   * 引擎校验并落盘之后，入队的消息只带路径引用和缩略图；落盘失败则整条消息不入队、调用抛错。
+   * 只有主智能体会话收附件（D5）。
+   */
+  attachments?: AttachmentInput[]
 }
 
 /** 排队消息操作：edit 行内编辑 / remove 撤回 / steer 升级为插话（仅运行中可用）。 */
@@ -816,8 +825,19 @@ export type QueuedMessageView = {
   /** 气泡显示文本（显示/指令分离）：斜杠命令排队时为用户原草稿；缺省渲染 text */
   displayLabel?: string
   quote?: string
+  /** 排队消息的附件引用（已落盘）：排队行显示图标与数量；行内编辑只改文字 */
+  attachments?: AttachmentRef[]
   at: string
   placement: 'queued' | 'steering'
+}
+
+/**
+ * 附件策略（《图片与文件上传施工计划》§6.5）：当前模型是否支持图片输入（门控的界面出口，
+ * 开发分支恒为支持），以及各限额数值——界面只用这一处拿数值，不在界面里另写一份。
+ */
+export type AttachmentPolicyView = {
+  supportsImageInput: boolean
+  limits: typeof ATTACHMENT_LIMITS
 }
 
 /**

@@ -90,6 +90,32 @@ export type FileAttachmentRef = {
 
 export type AttachmentRef = ImageAttachmentRef | FileAttachmentRef
 
+/**
+ * 发送入口的附件内容（界面 → 服务层，只在这次调用里存在）：图片是浏览器里重编码后的字节（D6），
+ * 参考文件是原始字节。引擎校验并落盘之后，界面和会话里只剩上面的引用（AttachmentRef）。
+ */
+export type ImageAttachmentInput = {
+  type: 'image'
+  fileName: string
+  /** 重编码后的图片类型：`image/png` 或 `image/webp`（D6 的两种输出） */
+  mediaType: string
+  /** 重编码后的图片字节 */
+  data: Uint8Array
+  width: number
+  height: number
+  /** 96 像素缩略图的数据链接（随引用落盘，历史消息直接显示） */
+  thumbnail: string
+}
+
+export type FileAttachmentInput = {
+  type: 'file'
+  fileName: string
+  /** 文件原始字节；引擎校验扩展名、大小、UTF-8 与零字节后解码落盘 */
+  data: Uint8Array
+}
+
+export type AttachmentInput = ImageAttachmentInput | FileAttachmentInput
+
 export type UserTextMessage = {
   id: string
   role: 'user'

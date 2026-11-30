@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryDirectory } from '@novai/storage'
+
+import { getAttachmentPolicy, readAttachmentImage } from './attachment-service'
+import { clearRuntimeProjects, setRuntimeProject } from './project-runtime'
+import { ATTACHMENT_LIMITS, setImageInputGate, supportsImageInput } from '../core/agent/attachments'
+import { buildSessionAttachmentsDir } from '../core/chat/attachments-store'
+import type { ProjectConfig, ProjectSnapshot } from '../types/project'
+
+/**
+ * 附件服务（《图片与文件上传施工计划》§6.5）：附件策略是门控的界面出口；读取原图只认
+ * 本会话图片目录里的文件——引用来自落盘的会话文件，不能让它把项目里别的文件当图片读出来。
+ */
+
+const PROJECT_ID = 'proj-policy'
+const SESSION_ID = 'session-img'
+const IMAGE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const IMAGE_DATA_URL = `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\n')}`
+const SESSION_DIR = buildSessionAttachmentsDir(SESSION_ID)
+
+let project: ProjectSnapshot
+
+beforeEach(() => {
+  clearRuntimeProjects()
+  const fs = createMemoryDirectory({
+    name: 'novel',
+    files: {
+      'chapters/第001章.txt': '第一章正文',
+      'references/设定集.md': '# 设定',
+      [`${SESSION_DIR}/a.png`]: IMAGE_BYTES,
+      [`${buildSessionAttachmentsDir('other-session')}/a.png`]: IMAGE_BYTES,
+      [`${SESSION_DIR}/sub/b.png`]: IMAGE_BYTES,
+    },
+  })
+  project = {
+    id: PROJECT_ID,
+    name: 'Policy Test',
+    rootName: 'novel',
+    fs,
+    config: {} as ProjectConfig,
+    manifest: {
+      projectId: PROJECT_ID,
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastOpenedAt: '2026-01-01T00:00:00.000Z',
+    },
+    tree: [],
+    metadata: {} as ProjectSnapshot['metadata'],
+  }
+  setRuntimeProject(project)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  clearRuntimeProjects()
+  setImageInputGate(() => true)
+})
+
+describe('getAttachmentPolicy：附件策略', () => {
+  it('门控开着时支持图片输入，限额数值与引擎同一份', () => {
+    const policy = getAttachmentPolicy(PROJECT_ID)
+    expect(policy.supportsImageInput).toBe(true)
+    expect(policy.limits).toBe(ATTACHMENT_LIMITS)
+    expect(policy.limits.maxImagesPerMessage).toBe(5)
+    expect(policy.limits.maxFilesPerMessage).toBe(5)
+    expect(policy.limits.referenceFileMaxBytes).toBe(1024 * 1024)
+  })
+
+  it('门控关着时界面据此隐藏图片入口（U1）；开发期默认开', () => {
+    setImageInputGate(() => false)
+    expect(getAttachmentPolicy(PROJECT_ID).supportsImageInput).toBe(false)
+    expect(supportsImageInput({} as ProjectConfig)).toBe(false)
+
+    setImageInputGate(() => true)
+    expect(getAttachmentPolicy(PROJECT_ID).supportsImageInput).toBe(true)
+  })
+
+  it('项目未打开时报错，与其它服务一致', () => {
+    expect(() => getAttachmentPolicy('proj-closed')).toThrow('项目未打开或运行时已释放：proj-closed')
+  })
+})
+
+describe('readAttachmentImage：读取原图', () => {
+  it('返回带媒体类型的数据链接', async () => {
+    const dataUrl = await readAttachmentImage(PROJECT_ID, SESSION_ID, { path: `${SESSION_DIR}/a.png`, mediaType: 'image/png' })
+    expect(dataUrl).toBe(IMAGE_DATA_URL)
+  })
+
+  it('路径不在本会话图片目录内的一律拒绝：别的目录、别的会话、子目录、缺文件名、带 . 或 ..', async () => {
+    const rejected = [
+      'chapters/第001章.txt',
+      'references/设定集.md',
+      `${buildSessionAttachmentsDir('other-session')}/a.png`,
+      `${SESSION_DIR}/sub/b.png`,
+      `${SESSION_DIR}/../${SESSION_ID}/a.png`,
+      `${SESSION_DIR}/./a.png`,
+      SESSION_DIR,
+      `${SESSION_DIR}/`,
+      '',
+    ]
+    for (const path of rejected) {
+      await expect(readAttachmentImage(PROJECT_ID, SESSION_ID, { path, mediaType: 'image/png' }))
+        .rejects.toThrow('图片路径不在本会话的图片目录内')
+    }
+  })
+
+  it('文件不存在时报「不存在或已被删除」', async () => {
+    await expect(readAttachmentImage(PROJECT_ID, SESSION_ID, { path: `${SESSION_DIR}/missing.png`, mediaType: 'image/png' }))
+      .rejects.toThrow('图片文件不存在或已被删除')
+  })
+
+  it('读文件时的其它错误原样抛出', async () => {
+    vi.spyOn(project.fs, 'readBytes').mockRejectedValue(new Error('IO error'))
+    await expect(readAttachmentImage(PROJECT_ID, SESSION_ID, { path: `${SESSION_DIR}/a.png`, mediaType: 'image/png' }))
+      .rejects.toThrow('IO error')
+  })
+})

@@ -1,5 +1,6 @@
 import { listFilesInDirectory } from '../fs/project-fs'
 import { createModelView } from '../agent/model-view'
+import { removeSessionAttachments } from './attachments-store'
 import type { AgentRoleId } from '../agent/roles'
 import type { AgentMessage } from '../agent/messages'
 import type { ProjectSnapshot } from '../../types/project'
@@ -48,7 +49,10 @@ export async function loadSession(
   }
 }
 
-/** 删除会话文件。文件不存在时静默成功（removeEntry 对缺失条目本就抛错，这里吞掉）。 */
+/**
+ * 删除会话文件，并一并删除它的图片目录（D14：图片属于会话）。文件不存在时静默成功。
+ * 参考文件属于项目，不随会话删除。
+ */
 export async function deleteSessionFile(
   project: ProjectSnapshot,
   sessionId: string,
@@ -58,6 +62,7 @@ export async function deleteSessionFile(
   } catch {
     // 文件已不存在视为删除成功
   }
+  await removeSessionAttachments(project.fs, sessionId)
 }
 
 /**
