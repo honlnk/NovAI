@@ -1,4 +1,8 @@
-import { createDefaultConfig, createDefaultManifest, DEFAULT_CONFIG, DEFAULT_ELEMENT_SCHEMA, DEFAULT_OUTLINE_TEMPLATE, DEFAULT_SYSTEM_PROMPT, isElementManagerPermissionPreset, isForeshadowingStatusMode, isModelProtocol, isPermissionPreset, isReasoningEffort, isSearchProvider } from '../project/defaults'
+import { createDefaultConfig, createDefaultManifest, DEFAULT_CONFIG, DEFAULT_ELEMENT_SCHEMA, DEFAULT_OUTLINE_TEMPLATE, DEFAULT_SYSTEM_PROMPT, isElementManagerPermissionPreset, isForeshadowingStatusMode, isModelProtocol, isPermissionPreset, isReasoningEffort, isSearchProvider, MODEL_PROTOCOLS } from '../project/defaults'
+import { modelCatalog } from '../model-catalog/catalog'
+import { novaiApiTypeToCatalogType } from '../model-catalog/api-type'
+import { normalizeBaseUrl } from '../ai/shared'
+import type { ProviderConfig, ProviderModelEntry, ProviderModelManualConfig } from '../../types/project'
 import { cloneTree, rescanProjectTree, scanProjectTree } from './project-tree-cache'
 import { getStorage, isStorageError, type Directory, type StorageErrorCode } from './storage'
 
@@ -419,27 +423,38 @@ export async function writeProjectConfig(
   return nextConfig
 }
 
+/**
+ * 配置归一化 + v1→v2 迁移（多模型接入计划 §7）。
+ *
+ * 迁移在读取时于内存完成，下次保存落盘为 version: 2，旧字段（`llm`、
+ * `settings.conversationTokenLimit`）不再写回；重复读取结果一致（幂等）。
+ */
 function normalizeProjectConfig(config: ProjectConfig): ProjectConfig {
   // 旧字段 activeScenePromptPath（W3 前身）读入后即被新字段取代，写回时不再保留。
   const legacySettings = (config.settings ?? {}) as ProjectConfig['settings'] & {
     activeScenePromptPath?: unknown
+    conversationTokenLimit?: unknown
   }
-  const { activeScenePromptPath: legacyScenePromptPath, ...settingsRest } = legacySettings
+  const { activeScenePromptPath: legacyScenePromptPath, conversationTokenLimit: _legacyTokenLimit, ...settingsRest } = legacySettings
+  void _legacyTokenLimit
+  // v1 的 llm 段随迁移转为 models，写回不再保留（§7）
+  const { llm: _legacyLlm, ...configRest } = config as typeof config & { llm?: unknown }
+  void _legacyLlm
+
+  const migratedModels = migrateLegacyModels(config)
+  const models = migratedModels ?? normalizeModelsSection((config as { models?: ProjectConfig['models'] }).models)
+  const elementManager = migratedModels
+    ? migrateLegacyElementManager(config, models)
+    : normalizeElementManagerConfig((config as { elementManager?: ProjectConfig['elementManager'] }).elementManager)
   return {
     ...DEFAULT_CONFIG,
-    ...config,
+    ...configRest,
+    version: 2,
     project: {
       ...DEFAULT_CONFIG.project,
       ...config.project,
     },
-    llm: {
-      ...DEFAULT_CONFIG.llm,
-      ...config.llm,
-      // 思考档位：非法值（含已废弃的 'default'）回退缺省（请求层按 off 解析，零迁移语义）
-      reasoningEffort: isReasoningEffort(config.llm?.reasoningEffort)
-        ? config.llm.reasoningEffort
-        : undefined,
-    },
+    models,
     embedding: {
       ...DEFAULT_CONFIG.embedding,
       ...config.embedding,
@@ -463,17 +478,17 @@ function normalizeProjectConfig(config: ProjectConfig): ProjectConfig {
         ? config.search.provider
         : DEFAULT_CONFIG.search.provider,
     },
-    // 要素管理员覆盖块（Phase 2 计划 D2/D3）：块缺省 → undefined（全继承，零迁移）；
-    // llm 残缺/协议非法整组剔除、permissionPreset 非三档值剔除，均回退继承。
-    elementManager: normalizeElementManagerConfig(config.elementManager),
+    // 要素管理员覆盖块（D14 改引用模型）：块缺省 → undefined（全继承，零迁移）；
+    // 引用指向缺失的供应商/模型时剔除该覆盖项回退继承，permissionPreset 非三档值剔除。
+    elementManager,
     // 要素整理提醒块（入口重构 W3）：空模板/非法时间戳剔除；全空删块（回退默认模板）。
     elementReminder: normalizeElementReminderConfig(config.elementReminder),
     settings: {
       ...DEFAULT_CONFIG.settings,
       ...settingsRest,
+      // conversationTokenLimit（v1 阈值）退役：不再归一化、不再写回
       ragCandidateLimit: clampInt(config.settings?.ragCandidateLimit, 1, 100, DEFAULT_CONFIG.settings.ragCandidateLimit),
       ragContextMaxItems: clampInt(config.settings?.ragContextMaxItems, 1, 50, DEFAULT_CONFIG.settings.ragContextMaxItems),
-      conversationTokenLimit: clampInt(config.settings?.conversationTokenLimit, 1000, 200000, DEFAULT_CONFIG.settings.conversationTokenLimit),
       compressionKeepRecentTurns: clampInt(config.settings?.compressionKeepRecentTurns, 1, 20, DEFAULT_CONFIG.settings.compressionKeepRecentTurns),
       // 权限档位：旧配置无此字段回填默认档；非法值同回退
       permissionPreset: isPermissionPreset(config.settings?.permissionPreset)
@@ -498,6 +513,256 @@ function normalizeProjectConfig(config: ProjectConfig): ProjectConfig {
   }
 }
 
+// ---------- models 段：v1 迁移与 v2 归一化 ----------
+
+/** v1 配置特征：无 models 段但有 llm 段（新项目出厂即 v2，models 恒存在）。 */
+function migrateLegacyModels(config: ProjectConfig): ProjectConfig['models'] | null {
+  const raw = config as unknown as {
+    models?: { providers?: unknown; selection?: unknown }
+    llm?: { baseUrl?: unknown; apiKey?: unknown; model?: unknown; protocol?: unknown; reasoningEffort?: unknown }
+    settings?: { conversationTokenLimit?: unknown }
+  }
+  if (raw.models?.providers !== undefined && raw.models.selection !== undefined) {
+    return null
+  }
+  const llm = raw.llm
+  if (!llm || typeof llm !== 'object') {
+    return { providers: [], selection: null }
+  }
+  const baseUrl = typeof llm.baseUrl === 'string' ? llm.baseUrl.trim() : ''
+  const apiKey = typeof llm.apiKey === 'string' ? llm.apiKey : ''
+  const modelId = typeof llm.model === 'string' ? llm.model.trim() : ''
+  const protocol = isModelProtocol(llm.protocol) ? llm.protocol : 'openai'
+
+  const providers: ProviderConfig[] = []
+  let selection: ProjectConfig['models']['selection'] = null
+  if (baseUrl && modelId) {
+    // 协议与服务地址同某个模板完全一致 → 取该模板（带模板 ID 与模板名）；否则建自定义供应商
+    const catalogType = novaiApiTypeToCatalogType(protocol)
+    const template = modelCatalog.templates.find(
+      (candidate) => candidate.apiType === catalogType && normalizeBaseUrl(candidate.baseUrl) === normalizeBaseUrl(baseUrl),
+    )
+    const provider: ProviderConfig = template
+      ? {
+          providerId: template.templateId,
+          templateId: template.templateId,
+          name: template.nameZhCN,
+          enabled: true,
+          api: { type: protocol, baseUrl },
+          apiKey,
+          models: [buildMigratedModelEntry(modelId, raw.settings?.conversationTokenLimit)],
+        }
+      : {
+          providerId: 'custom-provider',
+          name: '自定义供应商',
+          enabled: true,
+          api: { type: protocol, baseUrl },
+          apiKey,
+          models: [buildMigratedModelEntry(modelId, raw.settings?.conversationTokenLimit)],
+        }
+    providers.push(provider)
+    // reasoningEffort：off → disabled，其余原值；非法值丢弃（落到第一档）
+    const reasoningLevel = isReasoningEffort(llm.reasoningEffort)
+      ? legacyEffortToReasoningLevel(llm.reasoningEffort)
+      : undefined
+    selection = {
+      providerId: provider.providerId,
+      modelId,
+      ...(reasoningLevel ? { reasoningLevel } : {}),
+    }
+  }
+  return normalizeModelsSection({ providers, selection })
+}
+
+/** 迁移单个模型条目；旧阈值不等于出厂默认 12000 时写手动窗口 = 旧阈值 + 34000（D18）。 */
+function buildMigratedModelEntry(modelId: string, legacyTokenLimit: unknown): ProviderModelEntry {
+  const entry: ProviderModelEntry = {
+    modelId,
+    enabled: true,
+    useRecommendedConfig: true,
+    config: {},
+  }
+  const limit = typeof legacyTokenLimit === 'number' && Number.isFinite(legacyTokenLimit)
+    ? Math.round(legacyTokenLimit)
+    : undefined
+  if (limit !== undefined && limit !== 12000) {
+    entry.config = { contextWindow: limit + 34000 }
+  }
+  return entry
+}
+
+/**
+ * elementManager.llm → elementManager.model（§7）：协议、地址、Key 与已有供应商一致
+ * → 引用该供应商，缺这个模型就补一条；否则新建自定义供应商再引用。
+ */
+function migrateLegacyElementManager(config: ProjectConfig, models: ProjectConfig['models']): ProjectConfig['elementManager'] {
+  const raw = config as unknown as {
+    elementManager?: {
+      llm?: { baseUrl?: unknown; apiKey?: unknown; model?: unknown; protocol?: unknown; reasoningEffort?: unknown }
+      permissionPreset?: unknown
+    }
+  }
+  const block = raw.elementManager
+  const permissionPreset = isElementManagerPermissionPreset(block?.permissionPreset)
+    ? block.permissionPreset
+    : undefined
+  const llm = block?.llm
+  if (!llm || typeof llm !== 'object') {
+    return permissionPreset ? { permissionPreset } : undefined
+  }
+  const baseUrl = typeof llm.baseUrl === 'string' ? llm.baseUrl.trim() : ''
+  const apiKey = typeof llm.apiKey === 'string' ? llm.apiKey : ''
+  const modelId = typeof llm.model === 'string' ? llm.model.trim() : ''
+  if (!baseUrl || !modelId || !isModelProtocol(llm.protocol)) {
+    return permissionPreset ? { permissionPreset } : undefined
+  }
+
+  const matched = models.providers.find(
+    (candidate) =>
+      candidate.api.type === llm.protocol
+      && normalizeBaseUrl(candidate.api.baseUrl) === normalizeBaseUrl(baseUrl)
+      && candidate.apiKey === apiKey,
+  )
+  let providerId: string
+  if (matched) {
+    providerId = matched.providerId
+    if (!matched.models.some((entry) => entry.modelId === modelId)) {
+      matched.models.push(buildMigratedModelEntry(modelId, undefined))
+    }
+  } else {
+    const second: ProviderConfig = {
+      providerId: 'custom-provider-element',
+      name: models.providers.some((candidate) => candidate.name === '自定义供应商') ? '自定义供应商 2' : '自定义供应商',
+      enabled: true,
+      api: { type: llm.protocol, baseUrl },
+      apiKey,
+      models: [buildMigratedModelEntry(modelId, undefined)],
+    }
+    models.providers.push(second)
+    providerId = second.providerId
+  }
+  const reasoningLevel = isReasoningEffort(llm.reasoningEffort)
+    ? legacyEffortToReasoningLevel(llm.reasoningEffort)
+    : undefined
+  return {
+    model: {
+      providerId,
+      modelId,
+      ...(reasoningLevel ? { reasoningLevel } : {}),
+    },
+    ...(permissionPreset ? { permissionPreset } : {}),
+  }
+}
+
+/** v2 models 段归一化：剔除非法条目（空模型 ID、非法接口类型、重复标识）、selection 指向缺失时清空。 */
+function normalizeModelsSection(models: ProjectConfig['models'] | undefined): ProjectConfig['models'] {
+  const providers: ProviderConfig[] = []
+  const seenProviderIds = new Set<string>()
+  for (const candidate of models?.providers ?? []) {
+    if (!candidate || typeof candidate !== 'object') continue
+    if (!isModelProtocol(candidate.api?.type)) continue
+    if (typeof candidate.api?.baseUrl !== 'string' || !candidate.api.baseUrl.trim()) continue
+    const providerId = typeof candidate.providerId === 'string' && candidate.providerId.trim()
+      ? candidate.providerId
+      : createProviderId(candidate.templateId)
+    if (seenProviderIds.has(providerId)) continue
+    seenProviderIds.add(providerId)
+    const seenModelIds = new Set<string>()
+    const entries: ProviderModelEntry[] = []
+    for (const model of candidate.models ?? []) {
+      if (!model || typeof model !== 'object') continue
+      const modelId = typeof model.modelId === 'string' ? model.modelId.trim() : ''
+      if (!modelId || seenModelIds.has(modelId)) continue
+      seenModelIds.add(modelId)
+      entries.push({
+        modelId,
+        enabled: model.enabled !== false,
+        useRecommendedConfig: model.useRecommendedConfig !== false,
+        config: normalizeModelManualConfig(model.config),
+      })
+    }
+    providers.push({
+      providerId,
+      ...(typeof candidate.templateId === 'string' && candidate.templateId.trim() ? { templateId: candidate.templateId } : {}),
+      name: typeof candidate.name === 'string' && candidate.name.trim() ? candidate.name : providerId,
+      enabled: candidate.enabled !== false,
+      api: { type: candidate.api.type, baseUrl: candidate.api.baseUrl },
+      apiKey: typeof candidate.apiKey === 'string' ? candidate.apiKey : '',
+      models: entries,
+    })
+  }
+
+  const selection = models?.selection ?? null
+  const selectionValid =
+    selection
+    && typeof selection.providerId === 'string'
+    && typeof selection.modelId === 'string'
+    && providers.some((candidate) => candidate.providerId === selection!.providerId
+      && candidate.models.some((entry) => entry.modelId === selection!.modelId))
+  return {
+    providers,
+    selection: selectionValid
+      ? {
+          providerId: selection!.providerId,
+          modelId: selection!.modelId,
+          ...(typeof selection!.reasoningLevel === 'string' && selection!.reasoningLevel ? { reasoningLevel: selection!.reasoningLevel } : {}),
+        }
+      : null,
+  }
+}
+
+/** 手动配置归一化：只保留计划 §5.1 允许的字段；非法值剔除。 */
+function normalizeModelManualConfig(config: ProviderModelManualConfig | undefined): ProviderModelManualConfig {
+  if (!config || typeof config !== 'object') {
+    return {}
+  }
+  const result: ProviderModelManualConfig = {}
+  if (typeof config.contextWindow === 'number' && Number.isInteger(config.contextWindow) && config.contextWindow > 0) {
+    result.contextWindow = config.contextWindow
+  }
+  if (config.maxOutputTokens && typeof config.maxOutputTokens === 'object') {
+    const max = config.maxOutputTokens.max
+    if (typeof max === 'number' && Number.isInteger(max) && max > 0) {
+      result.maxOutputTokens = { max }
+    }
+  }
+  if (config.reasoningLevel && typeof config.reasoningLevel === 'object') {
+    const values = config.reasoningLevel.values
+    const map = config.reasoningLevel.map
+    if (Array.isArray(values) && values.every((value) => typeof value === 'string' && value.trim())) {
+      result.reasoningLevel = {
+        values: [...values],
+        ...(typeof map === 'string' && map.trim() ? { map } : {}),
+      }
+    } else if (typeof map === 'string' && map.trim()) {
+      result.reasoningLevel = { map }
+    }
+  }
+  if (config.inputFormat && typeof config.inputFormat === 'object') {
+    const inputFormat: NonNullable<ProviderModelManualConfig['inputFormat']> = {}
+    for (const field of ['supportsImage', 'supportsVideo', 'supportsPdf'] as const) {
+      const value = config.inputFormat[field]
+      if (typeof value === 'boolean') inputFormat[field] = value
+    }
+    if (Object.keys(inputFormat).length > 0) result.inputFormat = inputFormat
+  }
+  if (typeof config.enabled === 'boolean') {
+    result.enabled = config.enabled
+  }
+  return result
+}
+
+function createProviderId(templateId?: string): string {
+  const random = Math.random().toString(36).slice(2, 8)
+  return templateId ? `${templateId}-${random}` : `provider-${Date.now()}-${random}`
+}
+
+/** v1 思考档位 → v2 目录档位（off → disabled，其余原值）。 */
+function legacyEffortToReasoningLevel(effort: 'off' | 'low' | 'high' | 'max'): string {
+  return effort === 'off' ? 'disabled' : effort
+}
+
+void MODEL_PROTOCOLS
 
 /** prompts/scenes/ 路径前缀 → prompts/outlines/；空/非法值归一为 null。 */
 function remapOutlinePath(path: unknown): string | null {
@@ -522,23 +787,48 @@ function normalizeAgentMaxTurns(value: unknown): number {
 }
 
 /**
- * 要素管理员覆盖块归一化：块缺省/两覆盖项全被剔除 → undefined（全继承主 Agent）；
- * 否则只保留合法覆盖项。不主动写入默认值（零迁移，D2）。
+ * 要素管理员覆盖块归一化（v2，D14）：块缺省/两覆盖项全被剔除 → undefined（全继承主 Agent）；
+ * model 引用残缺（缺 providerId/modelId）剔除回退继承；permissionPreset 非三档值剔除。
+ * 不主动写入默认值（零迁移）。
  */
 function normalizeElementManagerConfig(elementManager: ProjectConfig['elementManager']): ProjectConfig['elementManager'] {
   if (!elementManager || typeof elementManager !== 'object') {
     return undefined
   }
-  const llm = normalizeElementManagerLlm(elementManager.llm)
+  const model = normalizeElementManagerModel(elementManager.model)
   const permissionPreset = isElementManagerPermissionPreset(elementManager.permissionPreset)
     ? elementManager.permissionPreset
     : undefined
-  if (!llm && !permissionPreset) {
+  if (!model && !permissionPreset) {
     return undefined
   }
   return {
-    ...(llm ? { llm } : {}),
+    ...(model ? { model } : {}),
     ...(permissionPreset ? { permissionPreset } : {}),
+  }
+}
+
+/**
+ * 要素管理员模型引用校验：providerId/modelId 必须是非空字符串，reasoningLevel 非法剔除
+ * （undefined = 跟随主 Agent 当前档位）。
+ */
+function normalizeElementManagerModel(
+  model: NonNullable<ProjectConfig['elementManager']>['model'],
+): NonNullable<ProjectConfig['elementManager']>['model'] {
+  if (!model || typeof model !== 'object') {
+    return undefined
+  }
+  const providerId = typeof model.providerId === 'string' ? model.providerId.trim() : ''
+  const modelId = typeof model.modelId === 'string' ? model.modelId.trim() : ''
+  if (!providerId || !modelId) {
+    return undefined
+  }
+  return {
+    providerId,
+    modelId,
+    ...(typeof model.reasoningLevel === 'string' && model.reasoningLevel.trim()
+      ? { reasoningLevel: model.reasoningLevel }
+      : {}),
   }
 }
 
@@ -564,32 +854,6 @@ function normalizeElementReminderConfig(
   return {
     ...(template ? { template } : {}),
     ...(lastRemindedAt !== undefined ? { lastRemindedAt } : {}),
-  }
-}
-
-/**
- * 要素管理员 llm 覆盖块校验：四必填（baseUrl/apiKey/model/protocol）任一缺失或协议非法 →
- * 整组剔除回退继承（防半覆盖拼出无效组合，D2）。reasoningEffort 合法才带键——
- * 刻意不用显式 undefined：合成时展开覆盖，undefined 键会遮蔽主配置的思考档。
- */
-function normalizeElementManagerLlm(
-  llm: NonNullable<ProjectConfig['elementManager']>['llm'],
-): NonNullable<ProjectConfig['elementManager']>['llm'] {
-  if (!llm || typeof llm !== 'object') {
-    return undefined
-  }
-  const baseUrl = typeof llm.baseUrl === 'string' ? llm.baseUrl.trim() : ''
-  const apiKey = typeof llm.apiKey === 'string' ? llm.apiKey : ''
-  const model = typeof llm.model === 'string' ? llm.model.trim() : ''
-  if (!baseUrl || !model || !isModelProtocol(llm.protocol)) {
-    return undefined
-  }
-  return {
-    baseUrl,
-    apiKey,
-    model,
-    protocol: llm.protocol,
-    ...(isReasoningEffort(llm.reasoningEffort) ? { reasoningEffort: llm.reasoningEffort } : {}),
   }
 }
 

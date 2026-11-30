@@ -107,7 +107,6 @@ const elementManagerForm = reactive({
 const projectForm = reactive({
   ragCandidateLimit: 20,
   ragContextMaxItems: 8,
-  conversationTokenLimit: 12000,
   compressionKeepRecentTurns: 5,
   agentMaxTurns: 0,
   permissionPreset: 'chapter-material' as 'review' | 'chapter' | 'material' | 'chapter-material' | 'full',
@@ -186,7 +185,6 @@ onMounted(async () => {
       Object.assign(projectForm, {
         ragCandidateLimit: settings.ragCandidateLimit ?? 20,
         ragContextMaxItems: settings.ragContextMaxItems ?? 8,
-        conversationTokenLimit: settings.conversationTokenLimit ?? 12000,
         compressionKeepRecentTurns: settings.compressionKeepRecentTurns ?? 5,
         agentMaxTurns: settings.agentMaxTurns ?? 0,
         permissionPreset: settings.permissionPreset ?? 'chapter-material',

@@ -11,7 +11,6 @@ defineProps<{
   form: {
     ragCandidateLimit: number
     ragContextMaxItems: number
-    conversationTokenLimit: number
     compressionKeepRecentTurns: number
     agentMaxTurns: number
     permissionPreset: 'review' | 'chapter' | 'material' | 'chapter-material' | 'full'
@@ -64,18 +63,6 @@ defineProps<{
       <div class="border-t border-gray-200 pt-5">
         <h4 class="text-sm font-semibold text-gray-900">对话设置</h4>
         <div class="mt-3 space-y-4">
-          <div>
-            <label class="mb-1 block text-sm font-medium text-gray-700">对话上下文 Token 阈值</label>
-            <input
-              v-model.number="form.conversationTokenLimit"
-              type="number"
-              min="1000"
-              max="200000"
-              step="1000"
-              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
-            />
-            <p class="mt-1.5 text-xs text-gray-500">对话历史接近此 token 量时自动压缩：早期消息浓缩为检查点摘要，近期原文保留</p>
-          </div>
           <div>
             <label class="mb-1 block text-sm font-medium text-gray-700">压缩保留轮数</label>
             <input

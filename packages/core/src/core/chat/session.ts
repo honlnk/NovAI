@@ -13,11 +13,15 @@ import {
   runCompaction,
   selectCompactionRange,
 } from '../agent/compaction'
+import { resolveModelSelection, isSelectionExecutable } from '../agent/model-selection'
+import { computeCompactionThreshold } from '../agent/compaction-policy'
+import type { ModelUsage } from '../../types/ai'
 import { getAgentRole, syncConstraintDocReminder, type AgentRoleId } from '../agent/roles'
 import type { TaggedToolExecutionEvent } from '../agent/tool-execution'
 import {
   appendUserMessage,
   createModelView,
+  estimateTokens,
   setSystemMessage,
   toRequestMessages,
 } from '../agent/model-view'
@@ -54,6 +58,8 @@ export type SessionEvent =
   | { type: 'message-reasoning-delta'; messageId: string; text: string }
   /** 收件箱在 driver 运行中被抽干/变化（首批 claim、steer 抽干点）；service 层据此广播 queue-updated。 */
   | { type: 'inbox-updated'; session: ChatSessionState }
+  /** 服务商用量上报（多模型接入计划 §5.4）：随会话保存为 contextUsage，输入框用量环读取。 */
+  | { type: 'model-usage'; usage: ModelUsage; step: number; toolCallCount: number; finishReason?: string }
 
 /** driver 生命周期事件：service 层据此广播 run-start / run-finish / run-error。 */
 type ChatDriverLifecycleEvent =
@@ -239,7 +245,12 @@ export async function compactChatSession(options: {
 }): Promise<ManualCompactionOutcome> {
   const { session, config } = options
   const view = createModelView(session.modelView?.messages ?? [])
-  const thresholdTokens = config.settings.conversationTokenLimit
+  // 阈值与摘要调用按主模型选择的生效配置计算（D18/§5.3）
+  const selection = resolveModelSelection(config)
+  if (!selection || !isSelectionExecutable(selection)) {
+    return { kind: 'noop', reason: 'nothing-to-compact' }
+  }
+  const thresholdTokens = computeCompactionThreshold(selection.effective)
   const keepRecentTurns = config.settings.compressionKeepRecentTurns
   const retainTokens = computeRetainTokens(view.messages, thresholdTokens, keepRecentTurns)
 
@@ -248,7 +259,7 @@ export async function compactChatSession(options: {
     return { kind: 'noop', reason: 'nothing-to-compact' }
   }
 
-  const result = await runCompaction({ config, view, retainTokens, signal: options.signal })
+  const result = await runCompaction({ selection, view, retainTokens, signal: options.signal })
   if (!result) {
     return { kind: 'noop', reason: 'summary-rejected' }
   }
@@ -342,8 +353,10 @@ async function runDriverTurn(options: {
 
   // 同会话内 system.md 变化或模型切换时，刷新视图里的 system message（恒在 index 0）。
   // 身份行含模型名：换 LLM → 身份变化 → hash 变化 → system 重建一次（前缀缓存本就随换模型作废）。
+  // 身份行读 selection（§6 W1）：换模型 → 身份变化 → hash 变化 → system 重建一次
+  const selection = resolveModelSelection(input.config)
   const newSystemContent = role.buildSystemPrompt({
-    model: input.config.llm.model,
+    model: selection?.modelId ?? input.config.models.selection?.modelId ?? '',
     systemPrompt: input.systemPrompt,
   })
   const newSystemHash = hashContent(newSystemContent)
@@ -588,6 +601,36 @@ async function runDriverTurn(options: {
             },
             onEvent,
           )
+          // 压缩后旧用量不再代表当前视图：重置为估算（§5.4），等下一次调用上报覆盖
+          session.contextUsage = {
+            inputTokens: 0,
+            outputTokens: 0,
+            reportedTokens: 0,
+            estimatedTokens: event.summaryTokens,
+            modelId: selection?.modelId ?? session.contextUsage?.modelId ?? '',
+            timestamp: Date.now(),
+          }
+          return
+        }
+
+        if (event.type === 'model-finish' && event.usage) {
+          // 用量随会话保存（§5.4）；显示值口径 = 上报值，视图估算随上报一并记录
+          session.contextUsage = {
+            inputTokens: event.usage.inputTokens,
+            outputTokens: event.usage.outputTokens,
+            ...(event.usage.cachedTokens !== undefined ? { cachedTokens: event.usage.cachedTokens } : {}),
+            reportedTokens: event.usage.inputTokens + event.usage.outputTokens,
+            estimatedTokens: modelView ? estimateTokens(modelView) : 0,
+            modelId: selection?.modelId ?? '',
+            timestamp: Date.now(),
+          }
+          onEvent?.({
+            type: 'model-usage',
+            usage: event.usage,
+            step: event.step,
+            toolCallCount: event.toolCallCount,
+            ...(event.finishReason ? { finishReason: event.finishReason } : {}),
+          })
           return
         }
 

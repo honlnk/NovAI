@@ -33,6 +33,18 @@
               }
             }
           }
+        },
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https://api\\.deepseek\\.com(?:/.*)?",
+          "config": {
+            "optionSpecs": {
+              "maxOutputTokens": {
+                "map": "{'max_tokens': maxOutputTokens}"
+              }
+            }
+          }
         }
       ],
       "templateModelRules": [],

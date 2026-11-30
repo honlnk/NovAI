@@ -1,5 +1,5 @@
 import type { ForeshadowingStatusMode, PermissionPreset, ProjectConfig, SearchConfig } from '../types/project'
-import type { ReasoningEffort } from '../types/ai'
+import type { ModelUsage, ReasoningEffort } from '../types/ai'
 import type { AgentRoleId } from '../core/agent/roles'
 import type { PlanScanIssue } from '../types/plans'
 import type {
@@ -37,6 +37,16 @@ export type ProjectConfigView = {
     createdAt: string
     updatedAt: string
   }
+  /** 多供应商多模型配置（多模型接入计划 §5.1/§6 W1）；每个模型带算好的生效配置。 */
+  models: {
+    providers: ProviderView[]
+    selection: ProjectConfig['models']['selection']
+  }
+  /**
+   * 旧单主模型配置的兼容投影（仅施工期存在，W3 删除）：由 models.selection 派生，
+   * 让尚未改造的旧界面（输入框档位选择器、首次引导等）继续可用。写回经
+   * settings-service 翻译到 models 结构。
+   */
   llm: {
     baseUrl: string
     apiKey: string
@@ -69,16 +79,24 @@ export type ProjectConfigView = {
   }
   search: SearchConfig
   /**
-   * 要素管理员子代理覆盖配置（Phase 2 计划 D2-D5）：可选块，无值 = 全继承主 Agent
-   * 当前配置（每次委派时动态取值）。类型与语义见 types/project.ts。
+   * 要素管理员子代理覆盖配置（Phase 2 计划 D2-D5；多模型接入 D14 改引用模型）：
+   * 可选块，无值 = 全继承主 Agent 当前配置（每次委派时动态取值）。类型与语义见 types/project.ts。
+   * `llm` 为旧裸端点覆盖的兼容投影（仅施工期存在，W2 删除）：由 model 引用派生。
    */
-  elementManager?: ProjectConfig['elementManager']
+  elementManager?: ProjectConfig['elementManager'] & {
+    llm?: {
+      baseUrl: string
+      apiKey: string
+      model: string
+      protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
+      reasoningEffort?: ReasoningEffort
+    }
+  }
   /** 要素整理提醒（入口重构 W3）：模板可配 + 上次提醒时间戳；类型与语义见 types/project.ts。 */
   elementReminder?: ProjectConfig['elementReminder']
   settings: {
     ragCandidateLimit: number
     ragContextMaxItems: number
-    conversationTokenLimit: number
     compressionKeepRecentTurns: number
     agentMaxTurns: number
     /** 写工具权限档位（五档，判定规则见 core/agent/permission.ts） */
@@ -97,6 +115,18 @@ export type ProjectInfoView = ProjectConfigView['project']
 
 export type LlmConfigView = ProjectConfigView['llm']
 
+/** 供应商视图：模型条目带目录解析出的生效配置与完整性问题（计划 §5.1）。 */
+export type ProviderView = Omit<ProjectConfig['models']['providers'][number], 'models'> & {
+  models: Array<ProjectConfig['models']['providers'][number]['models'][number] & {
+    /** 生效配置 = 目录解析叠加手动配置（含推荐值）；界面直接读，不重复实现规则。 */
+    effectiveConfig: import('../core/model-catalog/types').ModelConfigData
+    /** 完整性问题；空数组 = 配置完整可用。 */
+    issues: import('../core/model-catalog/types').CatalogIssue[]
+  }>
+}
+
+export type ModelsConfigView = ProjectConfigView['models']
+
 export type EmbeddingConfigView = ProjectConfigView['embedding']
 
 export type RerankConfigView = ProjectConfigView['rerank']
@@ -109,6 +139,16 @@ export type ProjectSettingsView = ProjectConfigView['settings']
 
 export type ProjectConfigPatch = Partial<{
   project: Partial<ProjectInfoView>
+  /**
+   * models 整组替换语义：带此键即替换整个 models 块（供应商列表 + 选择）。
+   * 归一化（剔非法条目、清空失效选择）发生在写盘时的 normalize。
+   */
+  models: ProjectConfig['models']
+  /**
+   * 旧 llm 补丁（仅施工期存在，W2 删除输入面板后移除）：写回经 settings-service
+   * 翻译到 models 结构——reasoningEffort → selection.reasoningLevel；连接信息写到
+   * selection 指向的供应商（没有供应商时建自定义供应商 + selection）。
+   */
   llm: Partial<LlmConfigView>
   embedding: Partial<EmbeddingConfigView>
   rerank: Partial<RerankConfigView>
@@ -117,8 +157,17 @@ export type ProjectConfigPatch = Partial<{
   /**
    * 要素管理员块为整组替换语义（与其他组的浅合并不同）：带此键即替换整块——
    * 覆盖项为空（两项都未覆盖）时写 undefined（删除块、回退全继承）；不带此键 = 保持现状。
+   * `llm` 为旧裸端点覆盖补丁（仅施工期存在，W2 删除）：翻译成 model 引用（§7 同款匹配）。
    */
-  elementManager: ProjectConfig['elementManager']
+  elementManager: ProjectConfig['elementManager'] & {
+    llm?: {
+      baseUrl: string
+      apiKey: string
+      model: string
+      protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
+      reasoningEffort?: ReasoningEffort
+    }
+  }
   /** 要素整理提醒块为浅合并语义（同 settings 组）：带键字段覆盖、不带保持；空串模板经 normalize 剔除回退默认。 */
   elementReminder: Partial<NonNullable<ProjectConfig['elementReminder']>>
   settings: Partial<ProjectSettingsView>
@@ -886,7 +935,7 @@ export type AgentUiEvent =
   /** 思考流增量（瞬态渲染态）；与正文 delta 共享 messageId，思考先于正文，正文开始即收起思考块。 */
   | { type: 'message-reasoning-delta'; sessionId: string; messageId: string; text: string }
   | { type: 'model-start'; sessionId: string; step: number }
-  | { type: 'model-finish'; sessionId: string; step: number; toolCallCount: number; finishReason?: string }
+  | { type: 'model-finish'; sessionId: string; step: number; toolCallCount: number; finishReason?: string; usage?: ModelUsage }
   | { type: 'tool-call'; sessionId: string; toolCall: ToolCallView }
   | { type: 'tool-result'; sessionId: string; toolResult: ToolResultView }
   /** 写工具落盘后广播（载荷为完整账本记录）；文件树刷新用。 */

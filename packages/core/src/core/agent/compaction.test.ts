@@ -14,6 +14,7 @@ import {
   validateSummary,
 } from './compaction'
 import { streamAgentCompletion } from './llm'
+import { resolveModelSelection } from './model-selection'
 import { createModelView, estimateMessagesTokens, estimateTextTokens, type ModelView } from './model-view'
 import type { AgentMessage } from './messages'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
@@ -29,11 +30,28 @@ vi.mock('./llm', async (importOriginal) => {
 const mockedStream = vi.mocked(streamAgentCompletion)
 
 const stubConfig = {
-  llm: { baseUrl: 'https://example.com', apiKey: 'key', model: 'model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com' },
+      apiKey: 'key',
+      models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
   settings: { enableDebugLogging: false, conversationTokenLimit: 12000, compressionKeepRecentTurns: 5 },
 } as unknown as ProjectConfig
 
 const stubProject = { fs: {} } as unknown as ProjectSnapshot
+/** 从 stub 配置解析主模型选择（W1 起 runCompaction 接收 selection 而非整份 config）。 */
+function stubSelection(config: ProjectConfig) {
+  const selection = resolveModelSelection(config)
+  if (!selection) throw new Error('测试配置缺少可用模型选择')
+  return selection
+}
+
 
 /** 构造 [system, ...turns] 视图；每条正文默认 10 个中文字符（≈10 token） */
 function createViewWithTurns(turnTexts: string[], options: { longText?: string } = {}): ModelView {
@@ -210,7 +228,7 @@ describe('runCompaction', () => {
       finishReason: 'stop',
     })
 
-    const result = await runCompaction({ config: stubConfig, view, retainTokens: 50 })
+    const result = await runCompaction({ selection: stubSelection(stubConfig), view, retainTokens: 50 })
 
     expect(result).not.toBeNull()
     expect(result!.originalTokens).toBeGreaterThan(result!.summaryTokens)
@@ -218,9 +236,13 @@ describe('runCompaction', () => {
     expect(view.messages[1].content).toContain(COMPACTED_SUMMARY_OPEN) // 区间被摘要替换
     expect(view.messages.length).toBeLessThan(13)
     expect(estimateTextTokens(view.messages.map((m) => m.content).join(''))).toBeLessThan(tokensBefore)
-    // 摘要调用不带 tools，且带输出上限（防 provider 默认不设防、配合 length 截断拒落地）
+    // 摘要调用不带 tools，且带输出上限（防 provider 默认不设防、配合 length 截断拒落地）：
+    // W1 起上限经 options 传入（min(SUMMARY_MAX_TOKENS, 模型上限)，档位固定第一档）
     expect(mockedStream.mock.calls[0][0].tools).toEqual([])
-    expect(mockedStream.mock.calls[0][0].maxTokens).toBe(SUMMARY_MAX_TOKENS)
+    expect(mockedStream.mock.calls[0][0].options).toMatchObject({
+      maxOutputTokens: SUMMARY_MAX_TOKENS,
+      reasoningLevel: 'disabled',
+    })
   })
 
   it('摘要比原文长时放弃，视图不变', async () => {
@@ -233,7 +255,7 @@ describe('runCompaction', () => {
       finishReason: 'stop',
     })
 
-    const result = await runCompaction({ config: stubConfig, view, retainTokens: 5 })
+    const result = await runCompaction({ selection: stubSelection(stubConfig), view, retainTokens: 5 })
 
     expect(result).toBeNull()
     expect(view.messages).toEqual(before)
@@ -249,7 +271,7 @@ describe('runCompaction', () => {
       finishReason: 'length', // 截断
     })
 
-    const result = await runCompaction({ config: stubConfig, view, retainTokens: 5 })
+    const result = await runCompaction({ selection: stubSelection(stubConfig), view, retainTokens: 5 })
 
     expect(result).toBeNull()
     expect(view.messages).toEqual(before)
@@ -261,7 +283,7 @@ describe('runCompaction', () => {
 
     mockedStream.mockRejectedValue(new Error('模型服务不可用'))
 
-    const result = await runCompaction({ config: stubConfig, view, retainTokens: 5 })
+    const result = await runCompaction({ selection: stubSelection(stubConfig), view, retainTokens: 5 })
 
     expect(result).toBeNull()
     expect(view.messages).toEqual(before)
@@ -278,7 +300,7 @@ describe('runCompaction', () => {
 
     mockedStream.mockResolvedValue({ content: '新摘要', toolCalls: [], finishReason: 'stop' })
 
-    const result = await runCompaction({ config: stubConfig, view, retainTokens: 5 })
+    const result = await runCompaction({ selection: stubSelection(stubConfig), view, retainTokens: 5 })
 
     expect(result).not.toBeNull()
     // 发出的摘要请求里带着旧检查点原文与自合并指令

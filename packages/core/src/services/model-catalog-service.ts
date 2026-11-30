@@ -8,19 +8,10 @@ import type { CatalogIssue, ModelConfigData } from '../core/model-catalog/types'
  * 解析配置。规则解析只发生在 core；界面拿到的每个模型都带算好的生效配置。
  */
 
-/** NovAI 四协议 → ZCode 目录接口类型（D6）。gemini 是补充文件自造的接口类型。 */
-const NOVAI_API_TYPE_TO_CATALOG_TYPE = {
-  openai: 'openai-chat-completions',
-  'openai-responses': 'openai-responses',
-  anthropic: 'anthropic-messages',
-  gemini: 'gemini',
-} as const
+import { catalogTypeToNovaiApiType, novaiApiTypeToCatalogType, type NovaiApiType } from '../core/model-catalog/api-type'
 
-export type NovaiApiType = keyof typeof NOVAI_API_TYPE_TO_CATALOG_TYPE
-
-export function isNovaiApiType(value: string): value is NovaiApiType {
-  return value in NOVAI_API_TYPE_TO_CATALOG_TYPE
-}
+export type { NovaiApiType }
+export { isNovaiApiType } from '../core/model-catalog/api-type'
 
 export interface ProviderTemplateView {
   readonly templateId: string
@@ -80,7 +71,7 @@ export function resolveModelConfig(input: ResolveModelConfigInput): ModelCatalog
   const recommended = resolveRecommendedConfig(modelCatalog.rules, {
     templateId: input.templateId ?? null,
     modelId: input.modelId,
-    apiType: NOVAI_API_TYPE_TO_CATALOG_TYPE[input.apiType],
+    apiType: novaiApiTypeToCatalogType(input.apiType),
     baseUrl: input.baseUrl,
   })
   const effective = overlayModelConfigData(recommended, input.personalConfig ?? undefined)
@@ -92,12 +83,7 @@ export function resolveModelConfig(input: ResolveModelConfigInput): ModelCatalog
 }
 
 function catalogTypeToNovai(catalogType: string): NovaiApiType {
-  for (const [novaiType, catalog] of Object.entries(NOVAI_API_TYPE_TO_CATALOG_TYPE)) {
-    if (catalog === catalogType) return novaiType as NovaiApiType
-  }
-  // 目录校验已把接口类型约束在四种之内；gemini 模板不会出现在 ZCode 模板表里，
-  // 走到这里说明上游目录新增了未知类型，保守归到 openai 兼容并在调用处按需覆盖。
-  return 'openai'
+  return catalogTypeToNovaiApiType(catalogType)
 }
 
 /** 完整性检查：enabled、properties 全量、optionSpecs 两个映射齐全才算可用。 */

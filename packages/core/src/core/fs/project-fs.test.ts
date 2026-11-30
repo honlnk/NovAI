@@ -66,13 +66,13 @@ describe('project config 数值钳制', () => {
         ...config.settings,
         ragCandidateLimit: -3,
         ragContextMaxItems: 500,
-        conversationTokenLimit: 5,
+        conversationTokenLimit: 5, // v1 残留值：normalize 丢弃不写回（字段退役）
         compressionKeepRecentTurns: 0,
         agentMaxTurns: 0,
       },
-    })
+    } as never)
 
-    expect(saved.settings.conversationTokenLimit).toBe(1000)
+    expect(saved.settings.conversationTokenLimit).toBeUndefined()
     expect(saved.settings.compressionKeepRecentTurns).toBe(1)
     expect(saved.settings.ragCandidateLimit).toBe(1)
     expect(saved.settings.ragContextMaxItems).toBe(50)
@@ -86,11 +86,11 @@ describe('project config 数值钳制', () => {
       ...config,
       settings: {
         ...config.settings,
-        conversationTokenLimit: 999999,
+        conversationTokenLimit: 999999, // v1 残留值随写盘丢弃
         compressionKeepRecentTurns: 100,
       },
     })
-    expect(savedHigh.settings.conversationTokenLimit).toBe(200000)
+    expect(savedHigh.settings.conversationTokenLimit).toBeUndefined()
     expect(savedHigh.settings.compressionKeepRecentTurns).toBe(20)
   })
 
@@ -137,7 +137,7 @@ describe('project config 数值钳制', () => {
 
     const config = await readProjectConfig(fs)
 
-    expect(config.settings.conversationTokenLimit).toBe(12000)
+    expect(config.settings.conversationTokenLimit).toBeUndefined()
     expect(config.settings.compressionKeepRecentTurns).toBe(5)
     expect(config.settings.ragCandidateLimit).toBe(30)
   })
@@ -174,7 +174,7 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
     expect(config.elementManager).toBeUndefined()
   })
 
-  it('完整 llm 覆盖 + 三档 preset 原样保留；reasoningEffort 非法剔除', async () => {
+  it('v1 llm 覆盖随迁移变 model 引用（§7）：无匹配供应商 → 新建自定义供应商再引用；档位非法剔除', async () => {
     const fs = createMemoryDirectory({ name: 'novel', files: {
       'novel.config.json': JSON.stringify({
         elementManager: {
@@ -188,11 +188,15 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
     } })
 
     const config = await readProjectConfig(fs)
-    expect(config.elementManager?.llm).toEqual({
-      baseUrl: 'https://strong.example.com', apiKey: 'k', model: 'claude-x',
-      protocol: 'anthropic', reasoningEffort: 'max',
+    // 无协议+地址+Key 都一致的供应商 → 新建自定义供应商并引用
+    expect(config.elementManager?.model).toEqual({
+      providerId: 'custom-provider-element', modelId: 'claude-x', reasoningLevel: 'max',
     })
     expect(config.elementManager?.permissionPreset).toBe('material')
+    const referenced = config.models.providers.find((p) => p.providerId === 'custom-provider-element')
+    expect(referenced?.api).toEqual({ type: 'anthropic', baseUrl: 'https://strong.example.com' })
+    expect(referenced?.apiKey).toBe('k')
+    expect(referenced?.models.map((m) => m.modelId)).toEqual(['claude-x'])
 
     // 非法思考档剔除（无键 → 合成时继承主档）
     await fs.writeText('novel.config.json', JSON.stringify({
@@ -204,7 +208,9 @@ describe('要素管理员覆盖块归一化（Phase 2 计划 D2/D3）', () => {
       },
     }))
     const stripped = await readProjectConfig(fs)
-    expect(stripped.elementManager?.llm && 'reasoningEffort' in stripped.elementManager.llm).toBe(false)
+    expect(stripped.elementManager?.model).toEqual({
+      providerId: 'custom-provider-element', modelId: 'm',
+    })
   })
 
   it('llm 覆盖残缺（缺必填/协议非法）→ 整组剔除回退继承；preset 合法则保留', async () => {

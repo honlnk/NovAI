@@ -55,9 +55,13 @@ function createProjectView(files: ProjectView['files']): ProjectView {
     rootName: '测试书',
     files,
     config: {
-      version: 1,
+      version: 2,
       project: { name: '测试书', createdAt: '2026-01-01', updatedAt: '2026-01-01' },
-      llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
+    models: {
+      providers: [],
+      selection: null,
+    },
+    llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
       embedding: { baseUrl: '', apiKey: '', model: '' },
       rerank: { enabled: false, baseUrl: '', apiKey: '', model: '', mode: 'text', topN: 8 },
       completion: { enabled: false, baseUrl: '', apiKey: '', model: '', debounceMs: 300, maxTokens: 128 },
@@ -65,8 +69,7 @@ function createProjectView(files: ProjectView['files']): ProjectView {
       settings: {
         ragCandidateLimit: 20,
         ragContextMaxItems: 8,
-        conversationTokenLimit: 12000,
-        compressionKeepRecentTurns: 6,
+          compressionKeepRecentTurns: 6,
         agentMaxTurns: 0,
         permissionPreset: 'chapter-material',
         embeddingTextVersion: 1,

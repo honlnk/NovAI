@@ -64,13 +64,14 @@ describe('内置目录快照', () => {
         compiled += 1
       }
     }
-    // ZCode 快照内 168 + 87（账号规则不携带映射），补充文件 3 个：gemini 两个映射、openai 官方站点一个映射
-    expect(compiled).toBe(258)
+    // ZCode 快照内 168 + 87（账号规则不携带映射），补充文件 4 个：gemini 两个映射、
+    // openai 官方站点一个映射、DeepSeek 官方站点一个映射（A10 探测结论）
+    expect(compiled).toBe(259)
   })
 
   it('解析规则只含四类、补充规则追加在 ZCode 之后、账号规则不参与解析', () => {
     const zcodeCount = 83 + 73 + 58 + 317
-    expect(modelCatalog.rules).toHaveLength(zcodeCount + 2)
+    expect(modelCatalog.rules).toHaveLength(zcodeCount + 3)
     expect(modelCatalog.rules[0]!.layer).toBe('model')
     // ZCode 四类内部保持文件顺序
     const layers = modelCatalog.rules.map((rule) => rule.layer)
@@ -91,6 +92,7 @@ describe('内置目录快照', () => {
       'max',
     ])
     expect(modelCatalog.rules[zcodeCount + 1]!.layer).toBe('provider-site')
+    expect(modelCatalog.rules[zcodeCount + 2]!.layer).toBe('provider-site')
     // 任何一条解析规则都不携带账号供应商身份
     for (const rule of modelCatalog.rules) {
       expect(rule).not.toHaveProperty('providerId')

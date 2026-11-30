@@ -813,6 +813,18 @@ function createSessionEventForwarder(session: ChatSessionState, ledgerBaseline: 
       })
       return
     }
+    // 服务商用量的界面事件（多模型接入计划 §5.4）：输入框用量环与悬停卡片读取
+    if (event.type === 'model-usage') {
+      broadcastAgentEvent({
+        type: 'model-finish',
+        sessionId: session.sessionId,
+        step: event.step,
+        toolCallCount: event.toolCallCount,
+        ...(event.finishReason ? { finishReason: event.finishReason } : {}),
+        usage: event.usage,
+      })
+      return
+    }
     // 收件箱被抽干（首批 claim / steer 抽干点）→ 全量快照广播
     if (event.type === 'inbox-updated') {
       broadcastQueueUpdated(event.session)
