@@ -1744,6 +1744,11 @@ function toggleContentPanel() {
   isContentPanelOpen.value = !isContentPanelOpen.value
 }
 
+/** 只展开内容面板（聊天区点附件文件标签时用；与切换不同，已展开时不收起） */
+function openContentPanel() {
+  isContentPanelOpen.value = true
+}
+
 function handleCloseGuide() {
   showGuide.value = false
 }
@@ -1906,6 +1911,7 @@ function handleGoToSettings() {
         :skills="skillStore.skills"
         @toggle-sidebar="toggleSidebar"
         @toggle-content-panel="toggleContentPanel"
+        @open-content-panel="openContentPanel"
         @clear-quote="handleClearQuote"
         @change-outline="handleChangeOutline"
         @open-confirm-review="isConfirmPanelOpen = true"

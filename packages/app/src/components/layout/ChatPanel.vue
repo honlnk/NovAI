@@ -84,6 +84,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleSidebar: []
   toggleContentPanel: []
+  /** 展开右侧内容面板（只开不收；点气泡里的附件文件标签时用） */
+  openContentPanel: []
   clearQuote: []
   /** 切换激活大纲，path 为 null 表示关闭 **/
   changeOutline: [path: string | null]
@@ -211,8 +213,12 @@ async function handleDrop(event: DragEvent) {
   await handleFilesAdded(Array.from(event.dataTransfer?.files ?? []))
 }
 
-/** 点气泡里的文件标签：在右侧内容面板里以只读方式打开（D13） */
+/**
+ * 点气泡里的文件标签：在右侧内容面板里以只读方式打开（D13）。
+ * 面板收起时先展开——打开文件只换内容，不管面板可见性；只读由面板判定（参考文件不在可编辑范围）。
+ */
 function handleOpenAttachmentFile(file: FileAttachmentRef) {
+  emit('openContentPanel')
   void projectStore.openFile(file.path)
 }
 
