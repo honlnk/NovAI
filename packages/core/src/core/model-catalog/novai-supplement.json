@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "config": {
+    "modelConfigRules": {
+      "modelRules": [],
+      "modelApiRules": [
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "gemini",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "low", "high", "max"],
+                "map": "reasoningLevel == \"disabled\"\n  ? { \"generationConfig\": { \"thinkingConfig\": { \"thinkingBudget\": 0 } } }\n  : reasoningLevel == \"low\"\n    ? { \"generationConfig\": { \"thinkingConfig\": { \"thinkingBudget\": 2048 } } }\n    : reasoningLevel == \"high\"\n      ? { \"generationConfig\": { \"thinkingConfig\": { \"thinkingBudget\": 8192 } } }\n      : { \"generationConfig\": { \"thinkingConfig\": { \"thinkingBudget\": 32768 } } }"
+              },
+              "maxOutputTokens": {
+                "map": "{ \"generationConfig\": { \"maxOutputTokens\": maxOutputTokens } }"
+              }
+            }
+          }
+        }
+      ],
+      "providerSiteRules": [
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "openai-chat-completions",
+          "baseUrlMatch": "https://api\\.openai\\.com/v1/?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "reasoningLevel == \"disabled\" || reasoningLevel == \"off\" || reasoningLevel == \"none\"\n  ? {}\n  : { \"reasoning_effort\": reasoningLevel }"
+              }
+            }
+          }
+        }
+      ],
+      "templateModelRules": [],
+      "builtinProviderModelRules": []
+    }
+  }
+}
