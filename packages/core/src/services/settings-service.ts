@@ -15,6 +15,7 @@ import {
   writeProjectConfig,
 } from '../core/fs/project-fs'
 import { testLlmConnection } from '../core/llm/client'
+import { compileModelOptionMap } from '../core/model-catalog/option-map'
 
 import type { ProjectConfig } from '../types/project'
 import {
@@ -28,7 +29,7 @@ import type {
   EmbeddingConfigView,
   ListModelsInputView,
   ListModelsResultView,
-  LlmConfigView,
+  LlmConnectionTestInput,
   ModelListPurposeView,
   ProjectConfigPatch,
   ProjectConfigView,
@@ -47,13 +48,13 @@ export async function updateConfig(
 ): Promise<ProjectConfigView> {
   const project = requireRuntimeProject(projectId)
   const currentConfig = await readProjectConfig(project.fs)
-  // 补丁翻译（仅施工期兼容层）：patch.llm → models 结构变更；patch.elementManager.llm →
-  // elementManager.model 引用（§7 同款匹配）。翻译以 currentConfig 的 models 为底稿。
+  // models 整组替换语义：带键即整体落盘（结构化克隆防外部引用）；不带键保持现状。
+  // 旧 llm 补丁通道已随 W2「模型」页签上线移除。
   const models = patch.models !== undefined
     ? structuredReplaceModels(patch.models)
-    : applyLegacyLlmPatch(currentConfig.models, patch.llm)
-  const elementManagerModels = patch.elementManager !== undefined
-    ? translateElementManagerPatch(currentConfig, patch.elementManager)
+    : structuredReplaceModels(currentConfig.models)
+  const elementManager = patch.elementManager !== undefined
+    ? normalizeElementManagerPatch(patch.elementManager)
     : (currentConfig.elementManager ?? undefined)
 
   const nextConfig: ProjectConfig = {
@@ -81,8 +82,7 @@ export async function updateConfig(
     },
     // 要素管理员块整组替换语义：patch 带 elementManager 键即替换（两项覆盖都空 → 删除块回退全继承）；
     // 不带键保持现状。与其他组的浅合并不同，见 ProjectConfigPatch 注释。
-    // 带 model 或旧 llm 补丁时写翻译后的引用块；都没有（显式清空）→ undefined 回退全继承。
-    elementManager: elementManagerModels,
+    elementManager,
     // 要素整理提醒块（入口重构 W3）：浅合并（同 settings 组），template 空串经 normalize 落盘时剔除
     elementReminder: {
       ...currentConfig.elementReminder,
@@ -106,7 +106,7 @@ export async function updateConfig(
   return toProjectConfigView(savedConfig)
 }
 
-// ---------- 补丁翻译（仅施工期兼容层，W2/W3 删除） ----------
+// ---------- 补丁结构化（仅克隆与空块判断，不翻译字段） ----------
 
 function structuredReplaceModels(models: ProjectConfig['models']): ProjectConfig['models'] {
   return {
@@ -123,96 +123,19 @@ function structuredReplaceModels(models: ProjectConfig['models']): ProjectConfig
 }
 
 /**
- * 旧 llm 补丁翻译：reasoningEffort → selection.reasoningLevel；连接信息写到 selection
- * 指向的供应商（改地址/协议/Key/模型名）。没有供应商时按旧表单语义建自定义供应商 + selection
- * （旧「LLM 配置」面板在 W2 删除前的过渡行为）。
+ * 要素管理员补丁按整组替换语义规整：两项覆盖都空 → undefined（写盘删除块、回退全继承）。
+ * 残缺的 model 引用（缺 providerId/modelId）不拦截——写盘时的 normalize 会整组剔除。
  */
-function applyLegacyLlmPatch(
-  models: ProjectConfig['models'],
-  llmPatch: Partial<ProjectConfigView['llm']> | undefined,
-): ProjectConfig['models'] {
-  const next = structuredReplaceModels(models)
-  if (!llmPatch) {
-    return next
-  }
-  const selection = next.selection
-  const provider = selection
-    ? next.providers.find((candidate) => candidate.providerId === selection.providerId)
-    : undefined
-  if (provider && selection) {
-    if (llmPatch.baseUrl !== undefined) provider.api.baseUrl = llmPatch.baseUrl
-    if (llmPatch.apiKey !== undefined) provider.apiKey = llmPatch.apiKey
-    if (llmPatch.protocol !== undefined) provider.api.type = llmPatch.protocol
-    if (llmPatch.model !== undefined && llmPatch.model !== selection.modelId) {
-      // 模型改名：保留该条目的手动配置，仅换 modelId
-      const entry = provider.models.find((candidate) => candidate.modelId === selection.modelId)
-      if (entry) {
-        entry.modelId = llmPatch.model
-      }
-      selection.modelId = llmPatch.model
-    }
-    if (llmPatch.reasoningEffort !== undefined) {
-      const level = legacyEffortToReasoningLevel(llmPatch.reasoningEffort)
-      if (level) {
-        selection.reasoningLevel = level
-      } else {
-        delete selection.reasoningLevel
-      }
-    }
-    return next
-  }
-  // 无供应商：整组字段齐了才建（旧面板保存时五项都在视图里， Partial 只带变化键）
-  if (llmPatch.baseUrl && llmPatch.model && llmPatch.protocol) {
-    const newProvider = {
-      providerId: 'custom-provider',
-      name: '自定义供应商',
-      enabled: true,
-      api: { type: llmPatch.protocol, baseUrl: llmPatch.baseUrl },
-      apiKey: llmPatch.apiKey ?? '',
-      models: [{ modelId: llmPatch.model, enabled: true, useRecommendedConfig: true, config: {} }],
-    }
-    next.providers.push(newProvider)
-    next.selection = {
-      providerId: newProvider.providerId,
-      modelId: llmPatch.model,
-      ...(llmPatch.reasoningEffort !== undefined && legacyEffortToReasoningLevel(llmPatch.reasoningEffort)
-        ? { reasoningLevel: legacyEffortToReasoningLevel(llmPatch.reasoningEffort) }
-        : {}),
-    }
-  }
-  return next
-}
-
-/** 旧 elementManager.llm 补丁 → elementManager.model 引用（§7 同款匹配；都缺时按整组替换删块）。 */
-function translateElementManagerPatch(
-  current: ProjectConfig,
+function normalizeElementManagerPatch(
   patch: NonNullable<ProjectConfigPatch['elementManager']>,
 ): ProjectConfig['elementManager'] | undefined {
-  const permissionPreset = patch.permissionPreset
-  let model = patch.model
-    ? { ...patch.model }
-    : (current.elementManager?.model ? { ...current.elementManager.model } : undefined)
-  if (patch.llm) {
-    const llmPatch = patch.llm
-    const models = applyLegacyLlmPatch(current.models, llmPatch)
-    // applyLegacyLlmPatch 可能已把 selection 指到新建/更新的供应商——引用同一供应商与模型
-    const selection = models.selection
-    if (selection) {
-      model = {
-        providerId: selection.providerId,
-        modelId: selection.modelId,
-        ...(llmPatch.reasoningEffort !== undefined && legacyEffortToReasoningLevel(llmPatch.reasoningEffort)
-          ? { reasoningLevel: legacyEffortToReasoningLevel(llmPatch.reasoningEffort) }
-          : {}),
-      }
-    }
-  }
-  if (!model && !permissionPreset) {
+  const model = patch.model
+  if (!model && !patch.permissionPreset) {
     return undefined
   }
   return {
-    ...(model ? { model } : {}),
-    ...(permissionPreset ? { permissionPreset } : {}),
+    ...(model ? { model: { ...model } } : {}),
+    ...(patch.permissionPreset ? { permissionPreset: patch.permissionPreset } : {}),
   }
 }
 
@@ -227,13 +150,7 @@ function stripLegacySettings(
   return rest
 }
 
-function legacyEffortToReasoningLevel(effort: 'off' | 'low' | 'high' | 'max'): string | undefined {
-  if (effort === 'off') return 'disabled'
-  if (effort === 'low' || effort === 'high' || effort === 'max') return effort
-  return undefined
-}
-
-export async function testLlm(config: LlmConfigView): Promise<ConnectionTestResultView> {
+export async function testLlm(config: LlmConnectionTestInput): Promise<ConnectionTestResultView> {
   return testLlmConnection({
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
@@ -324,5 +241,21 @@ export async function listModels(
     models,
     filtered: input.purpose ? filterModelsByPurpose(models, input.purpose) : models,
     source: 'api',
+  }
+}
+
+/**
+ * 校验模型配置弹窗的映射表达式（D12 校验文案「推理参数映射无效」）：与请求装配走
+ * 同一个编译器（option-map），可编译且结果必须为对象才算有效；失败带出编译器的人话原因。
+ */
+export function validateModelOptionMap(
+  source: string,
+  optionName: 'reasoningLevel' | 'maxOutputTokens',
+): { ok: true } | { ok: false; message: string } {
+  try {
+    compileModelOptionMap(source, optionName)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : '表达式无效' }
   }
 }

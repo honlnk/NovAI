@@ -44,8 +44,8 @@ export type ProjectConfigView = {
   }
   /**
    * 旧单主模型配置的兼容投影（仅施工期存在，W3 删除）：由 models.selection 派生，
-   * 让尚未改造的旧界面（输入框档位选择器、首次引导等）继续可用。写回经
-   * settings-service 翻译到 models 结构。
+   * 让尚未改造的旧界面（输入框档位选择器、首次引导等）继续可用。旧补丁写回通道
+   * 已随 W2「模型」页签上线移除，此字段自 W2 起只读。
    */
   llm: {
     baseUrl: string
@@ -81,17 +81,8 @@ export type ProjectConfigView = {
   /**
    * 要素管理员子代理覆盖配置（Phase 2 计划 D2-D5；多模型接入 D14 改引用模型）：
    * 可选块，无值 = 全继承主 Agent 当前配置（每次委派时动态取值）。类型与语义见 types/project.ts。
-   * `llm` 为旧裸端点覆盖的兼容投影（仅施工期存在，W2 删除）：由 model 引用派生。
    */
-  elementManager?: ProjectConfig['elementManager'] & {
-    llm?: {
-      baseUrl: string
-      apiKey: string
-      model: string
-      protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
-      reasoningEffort?: ReasoningEffort
-    }
-  }
+  elementManager?: ProjectConfig['elementManager']
   /** 要素整理提醒（入口重构 W3）：模板可配 + 上次提醒时间戳；类型与语义见 types/project.ts。 */
   elementReminder?: ProjectConfig['elementReminder']
   settings: {
@@ -144,12 +135,6 @@ export type ProjectConfigPatch = Partial<{
    * 归一化（剔非法条目、清空失效选择）发生在写盘时的 normalize。
    */
   models: ProjectConfig['models']
-  /**
-   * 旧 llm 补丁（仅施工期存在，W2 删除输入面板后移除）：写回经 settings-service
-   * 翻译到 models 结构——reasoningEffort → selection.reasoningLevel；连接信息写到
-   * selection 指向的供应商（没有供应商时建自定义供应商 + selection）。
-   */
-  llm: Partial<LlmConfigView>
   embedding: Partial<EmbeddingConfigView>
   rerank: Partial<RerankConfigView>
   completion: Partial<CompletionConfigView>
@@ -157,17 +142,8 @@ export type ProjectConfigPatch = Partial<{
   /**
    * 要素管理员块为整组替换语义（与其他组的浅合并不同）：带此键即替换整块——
    * 覆盖项为空（两项都未覆盖）时写 undefined（删除块、回退全继承）；不带此键 = 保持现状。
-   * `llm` 为旧裸端点覆盖补丁（仅施工期存在，W2 删除）：翻译成 model 引用（§7 同款匹配）。
    */
-  elementManager: ProjectConfig['elementManager'] & {
-    llm?: {
-      baseUrl: string
-      apiKey: string
-      model: string
-      protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
-      reasoningEffort?: ReasoningEffort
-    }
-  }
+  elementManager: ProjectConfig['elementManager']
   /** 要素整理提醒块为浅合并语义（同 settings 组）：带键字段覆盖、不带保持；空串模板经 normalize 剔除回退默认。 */
   elementReminder: Partial<NonNullable<ProjectConfig['elementReminder']>>
   settings: Partial<ProjectSettingsView>
@@ -176,6 +152,17 @@ export type ProjectConfigPatch = Partial<{
 export type ConnectionTestResultView = {
   ok: boolean
   message: string
+}
+
+/**
+ * LLM 连接测试输入（多模型接入 W2 起与旧 llm 视图解耦）：设置页「模型」页签的
+ * 模型行「测试连接」按供应商连接信息 + 模型 ID 组装，不经过 selection。
+ */
+export type LlmConnectionTestInput = {
+  baseUrl: string
+  apiKey: string
+  model: string
+  protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
 }
 
 /** 拉取模型列表的输入；protocol 仅 LLM 配置使用，其余配置固定 OpenAI 兼容协议。 */

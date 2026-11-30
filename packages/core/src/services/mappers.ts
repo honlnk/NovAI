@@ -41,15 +41,8 @@ export function toProjectConfigView(config: ProjectConfig): ProjectConfigView {
     rerank: { ...config.rerank },
     completion: { ...config.completion },
     search: { ...config.search },
-    // 可选覆盖块：有则浅拷贝透传 + 旧 llm 投影，无则不带键（设置页据此显示继承态）
-    ...(config.elementManager
-      ? {
-          elementManager: {
-            ...config.elementManager,
-            ...(deriveElementManagerLlmProjection(config) ? { llm: deriveElementManagerLlmProjection(config) } : {}),
-          },
-        }
-      : {}),
+    // 可选覆盖块：有则浅拷贝透传，无则不带键（设置页据此显示继承态）
+    ...(config.elementManager ? { elementManager: { ...config.elementManager } } : {}),
     ...(config.elementReminder ? { elementReminder: { ...config.elementReminder } } : {}),
     settings: { ...config.settings },
   }
@@ -59,15 +52,24 @@ function toProviderView(provider: ProviderConfig): ProjectConfigView['models']['
   return {
     ...provider,
     api: { ...provider.api },
-    models: provider.models.map((entry) => {
-      const effectiveConfig = resolveProviderModelEffectiveConfig(provider, entry)
-      return {
-        ...entry,
-        config: { ...entry.config },
-        effectiveConfig,
-        issues: collectModelIssues(provider, entry, effectiveConfig),
-      }
-    }),
+    models: provider.models.map((entry) => resolveProviderModelEntryView(provider, entry)),
+  }
+}
+
+/**
+ * 单个模型条目的视图解析（设置页「模型」页签在编辑会话中对工作副本逐模型调用，
+ * 与加载时的 toProviderView 同一条链路）：生效配置 + 完整性问题。
+ */
+export function resolveProviderModelEntryView(
+  provider: ProviderConfig,
+  entry: ProviderModelEntry,
+): ProjectConfigView['models']['providers'][number]['models'][number] {
+  const effectiveConfig = resolveProviderModelEffectiveConfig(provider, entry)
+  return {
+    ...entry,
+    config: { ...entry.config },
+    effectiveConfig,
+    issues: collectModelIssues(provider, entry, effectiveConfig),
   }
 }
 
@@ -140,35 +142,7 @@ function deriveLlmProjection(config: ProjectConfig): ProjectConfigView['llm'] {
   }
 }
 
-/** 要素管理员旧 llm 投影的类型：裸连接五项（与旧 elementManager.llm 同形）。 */
-type ElementManagerLlmProjection = {
-  baseUrl: string
-  apiKey: string
-  model: string
-  protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
-  reasoningEffort?: 'off' | 'low' | 'high' | 'max'
-}
-
-/** 要素管理员旧 llm 投影：model 引用 → 裸连接五项；无引用或缺引用对象时 undefined。 */
-function deriveElementManagerLlmProjection(config: ProjectConfig): ElementManagerLlmProjection | undefined {
-  const model = config.elementManager?.model
-  if (!model) {
-    return undefined
-  }
-  const provider = config.models.providers.find((candidate) => candidate.providerId === model.providerId)
-  if (!provider) {
-    return undefined
-  }
-  return {
-    baseUrl: provider.api.baseUrl,
-    apiKey: provider.apiKey,
-    model: model.modelId,
-    protocol: provider.api.type,
-    reasoningEffort: model.reasoningLevel
-      ? reasoningLevelToLegacyEffort(model.reasoningLevel)
-      : undefined,
-  }
-}
+/** 要素管理员旧 llm 投影已随 W2「模型」页签上线删除（视图与补丁都改为 model 引用）。 */
 
 export function toProjectFileNodeViews(nodes: TreeNode[]): ProjectFileNodeView[] {
   return nodes.map((node) => ({

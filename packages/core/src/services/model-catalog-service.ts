@@ -3,6 +3,9 @@ import { resolveRecommendedConfig } from '../core/model-catalog/model-config-rul
 import { overlayModelConfigData } from '../core/model-catalog/config-overlay'
 import type { CatalogIssue, ModelConfigData } from '../core/model-catalog/types'
 
+/** 目录数据契约透出（设置页弹窗占位与徽标读取生效配置字段时使用）。 */
+export type { CatalogIssue, ModelConfigData }
+
 /**
  * 模型目录服务（计划 §5.5）：对界面暴露两个纯函数——列出供应商模板、按模型身份
  * 解析配置。规则解析只发生在 core；界面拿到的每个模型都带算好的生效配置。
@@ -80,6 +83,45 @@ export function resolveModelConfig(input: ResolveModelConfigInput): ModelCatalog
     effective,
     issues: validateComplete(effective),
   }
+}
+
+/**
+ * 「已匹配到智能配置」判定（ZCode 弹窗绿条同款语义）：该模型身份在目录里有专属规则，
+ * 而非只落到兜底规则。做法：用同一接口类型与服务地址、一个必然无匹配的模型 ID 解析
+ * 纯兜底基线，两边推荐配置不等即说明有专属规则命中（含模板 × 模型规则）。
+ */
+export function isRecommendedFromCatalog(input: Omit<ResolveModelConfigInput, 'modelId' | 'personalConfig'> & {
+  modelId: string
+}): boolean {
+  const toIdentity = (modelId: string) => ({
+    templateId: input.templateId ?? null,
+    modelId,
+    apiType: novaiApiTypeToCatalogType(input.apiType),
+    baseUrl: input.baseUrl,
+  })
+  const recommended = resolveRecommendedConfig(modelCatalog.rules, toIdentity(input.modelId))
+  const baseline = resolveRecommendedConfig(modelCatalog.rules, toIdentity('\u0000no-such-model'))
+  return !modelConfigDataEquals(recommended, baseline)
+}
+
+/** 生效配置的浅结构深比较（目录配置是纯 JSON 数据；键顺序无关）。 */
+function modelConfigDataEquals(a: ModelConfigData, b: ModelConfigData): boolean {
+  return jsonValueEquals(a as unknown, b as unknown)
+}
+
+function jsonValueEquals(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => jsonValueEquals(item, b[index]))
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const aRecord = a as Record<string, unknown>
+    const bRecord = b as Record<string, unknown>
+    const aKeys = Object.keys(aRecord)
+    const bKeys = Object.keys(bRecord)
+    return aKeys.length === bKeys.length && aKeys.every((key) => jsonValueEquals(aRecord[key], bRecord[key]))
+  }
+  return false
 }
 
 function catalogTypeToNovai(catalogType: string): NovaiApiType {

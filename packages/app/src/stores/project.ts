@@ -42,6 +42,7 @@ import type {
 } from '@novai/core/types/project'
 import { toLoadProgressView } from '../utils/project-load-progress'
 import type { ProjectLoadAction, ProjectLoadProgressView } from '../utils/project-load-progress'
+import { cloneModelsConfig } from '../utils/models-config'
 
 /**
  * 首屏计数刷新的并发开关。
@@ -721,16 +722,28 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * 切换思考强度档位（对话输入区选择器写回链路，思考强度计划 D3，四档）：
-   * 直接写回所选档位；未配置（字段缺省）由请求层按 off 解析，无需 'default' 占位。
+   * 切换思考强度档位（旧输入区选择器写回链路，过渡桥至 W3 替换选择器）：
+   * 旧四档写为 selection.reasoningLevel——off = 清除显式档位（落回该模型第一档，
+   * 即 D8 的默认关闭语义）；其余原值写回，档位不在该模型档位表内时请求层落回第一档。
    */
   async function changeReasoningEffort(projectId: string, effort: ReasoningEffort) {
     errorMessage.value = ''
 
+    const currentConfig = currentProject.value?.config
+    if (!currentConfig) {
+      return null
+    }
+
     try {
-      const savedConfig = await updateConfig(projectId, {
-        llm: { reasoningEffort: effort },
-      })
+      const models = structuredCloneModels(currentConfig.models)
+      if (models.selection) {
+        if (effort === 'off') {
+          delete models.selection.reasoningLevel
+        } else {
+          models.selection.reasoningLevel = effort
+        }
+      }
+      const savedConfig = await updateConfig(projectId, { models })
       updateCurrentProjectConfig(savedConfig)
       statusMessage.value = '已切换思考强度档位，下一轮起生效'
       return savedConfig
@@ -841,6 +854,11 @@ export const useProjectStore = defineStore('project', () => {
 /** 目录选择器用户取消时浏览器抛出的 AbortError（DOMException 的现代浏览器形态）。 */
 function isAbortError(error: unknown) {
   return error instanceof Error && error.name === 'AbortError'
+}
+
+/** models 块深克隆（补丁整组替换用）：视图里带出的 effectiveConfig/issues 不进补丁。 */
+function structuredCloneModels(models: ProjectConfigView['models']) {
+  return cloneModelsConfig(models)
 }
 
 function toMessage(error: unknown, fallback: string) {
