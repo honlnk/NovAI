@@ -621,12 +621,13 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * 附件策略（图片与文件上传计划 §6.5）：当前模型是否支持图片输入 + 各限额数值。
    * 输入框只用这一处拿数值。随激活会话所属的项目取；项目没打开（或取不到）时为 null，
-   * 输入框据此不收附件。
+   * 输入框据此不收附件。项目配置一变就重取（计划 §13 第 2 条）：输入框模型菜单切换模型、
+   * 设置页改模型能力都走配置写回并同步项目快照，「当前模型不支持图片」始终对着最新的主模型。
    */
   const attachmentPolicy = ref<AttachmentPolicyView | null>(null)
   watch(
-    () => sessionView.value?.projectId,
-    (projectId) => {
+    [() => sessionView.value?.projectId, () => useProjectStore().currentProject?.config],
+    ([projectId]) => {
       if (!projectId) {
         attachmentPolicy.value = null
         return

@@ -72,7 +72,8 @@ const stubConfig = {
       enabled: true,
       api: { type: 'openai', baseUrl: 'https://main.example.com/v1' },
       apiKey: 'key',
-      models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: true, config: {} }],
+      // 主模型声明「支持图片输入」：门控读主模型生效配置（计划 §13），不声明的话图会被换成占位
+      models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: true, config: { inputFormat: { supportsImage: true } } }],
     }],
     selection: { providerId: 'provider-1', modelId: 'main-model', reasoningLevel: 'disabled' },
   },

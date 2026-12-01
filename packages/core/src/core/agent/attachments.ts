@@ -1,5 +1,6 @@
 import { attachOutlineReminder } from './prompt'
 import { REFERENCE_FILE_EXTENSIONS } from '../tools/path'
+import { resolveModelSelection } from './model-selection'
 import type { ModelView } from './model-view'
 import type { AgentImageRef, AgentMessage, AgentUserMessage } from './messages'
 import type { Directory } from '../fs/storage'
@@ -35,25 +36,16 @@ export const ATTACHMENT_LIMITS = {
   referenceFileExtensions: REFERENCE_FILE_EXTENSIONS,
 } as const
 
-// ---------- 门控（U1 / U2 / D4） ----------
+// ---------- 门控（U1 / U2） ----------
 
 /**
- * 门控的判定函数：当前模型是否支持图片输入——「不支持就不允许添加图片」这条规则的引擎出口。
- * 开发分支上门控不生效，恒为「支持」（D4）；多模型分支合并后换成读当前主模型生效配置里
- * 「支持图片输入」的标记（计划 §13）——届时只改这一处，supportsImageInput 的签名不变。
+ * 门控：当前主模型是否支持图片输入——「不支持就不允许添加图片」这条规则的引擎出口。
+ * 读主模型生效配置里「支持图片输入」的标记（计划 §13 第 1 条）；输入框模型菜单的「视觉」徽标
+ * 读的是同一份生效配置（都经 resolveProviderModelEffectiveConfig），不会出现徽标亮着却发不了图。
+ * 没有可用的主模型（没配置、已停用、Key 为空）时视为不支持。
  */
-let imageInputGate = (_config: ProjectConfig): boolean => true
-
 export function supportsImageInput(config: ProjectConfig): boolean {
-  return imageInputGate(config)
-}
-
-/**
- * 替换门控判定：多模型合并后的接线点；单测用它验证门控为否时的降级路径
- * （一张都不读、全部换成占位文字）。
- */
-export function setImageInputGate(gate: (config: ProjectConfig) => boolean): void {
-  imageInputGate = gate
+  return resolveModelSelection(config)?.effective.properties?.inputFormat?.supportsImage === true
 }
 
 // ---------- 文案 ----------

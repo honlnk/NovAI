@@ -10,25 +10,46 @@ import {
   formatByteSize,
   imagePlaceholder,
   imageRefsOf,
-  setImageInputGate,
   supportsImageInput,
   textForModel,
   toAgentImages,
 } from './attachments'
 import { appendUserMessage, createModelView, estimateMessagesTokens, IMAGE_TOKENS } from './model-view'
+import { resolveProviderModelEntryView } from '../../services/mappers'
 import { readFileTool } from '../tools/file-tools/read-file'
 import { createFileTool } from '../tools/file-tools/create-file'
 import type { AgentImageRef, AgentUserMessage } from './messages'
 import type { AttachmentRef, FileAttachmentRef, ImageAttachmentRef } from '../../types/chat'
-import type { ProjectConfig } from '../../types/project'
+import type { ProjectConfig, ProviderConfig } from '../../types/project'
 
 /**
  * 附件引擎出口（图片与文件上传施工计划 W1）：模型视图带图追加与估算（D11）、请求装配
  * （预算顺序、最新消息受保护、读失败、门控为否、同轮只读一次，D3/D7）、文案与引用转换、
  * 以及参考文件读得回来（D9：ReadFile 可读集合含参考文件类型，写集合不变）。
+ * 门控读主模型生效配置（计划 §13）：用例用「支持图片」「不支持」「没选模型」三种配置驱动。
  */
 
-const config = {} as ProjectConfig
+/** 一个供应商、一个模型的配置；inputFormat 是模型手动配置里「输入类型」的稀疏覆盖。 */
+function configWithModel(inputFormat?: { supportsImage?: boolean }): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: 'openai', baseUrl: 'https://example.com' },
+        apiKey: 'key',
+        models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: inputFormat ? { inputFormat } : {} }],
+      }],
+      selection: { providerId: 'provider-1', modelId: 'model' },
+    },
+  } as unknown as ProjectConfig
+}
+
+/** 主模型声明「支持图片输入」 */
+const config = configWithModel({ supportsImage: true })
+/** 主模型没声明（目录推荐兜底为不支持）：门控为否 */
+const textOnlyConfig = configWithModel()
 
 function encode(text: string): Uint8Array {
   return new TextEncoder().encode(text)
@@ -74,8 +95,6 @@ function dataUrlsOf(message: AgentUserMessage): Array<string | undefined> {
 }
 
 afterEach(() => {
-  // 门控是模块级状态：用过的用例必须还原成「支持」
-  setImageInputGate(() => true)
   vi.restoreAllMocks()
 })
 
@@ -163,22 +182,41 @@ describe('请求装配：读图 + 预算 + 缓存（D7）', () => {
   })
 
   it('门控为否（模型不支持图片）：一张都不读，全部不带数据', async () => {
-    setImageInputGate(() => false)
-    expect(supportsImageInput(config)).toBe(false)
+    expect(supportsImageInput(textOnlyConfig)).toBe(false)
 
     const view = createModelView()
     appendUserMessage(view, '看看', [imageRef('a.webp'), imageRef('d.webp')])
     const fs = createFs()
     const readSpy = vi.spyOn(fs, 'readBytes')
 
-    const request = await assembleRequestMessages({ view, fs, config })
+    const request = await assembleRequestMessages({ view, fs, config: textOnlyConfig })
 
     expect(readSpy).not.toHaveBeenCalled()
     expect(dataUrlsOf(userMessages(request)[0]!)).toEqual([undefined, undefined])
   })
 
-  it('缺省门控恒为「支持」（D4）', () => {
+  it('门控读主模型的生效配置（§13 第 1 条），与「视觉」徽标同一来源（§13 第 4 条）', () => {
+    for (const configUnderTest of [config, textOnlyConfig]) {
+      const provider = (configUnderTest.models.providers[0] as ProviderConfig)
+      const entry = provider.models[0]!
+      // 「视觉」徽标在模型菜单里的读法：设置视图的 effectiveConfig.properties.inputFormat.supportsImage
+      const badge = resolveProviderModelEntryView(provider, entry).effectiveConfig.properties?.inputFormat?.supportsImage === true
+      expect(supportsImageInput(configUnderTest)).toBe(badge)
+    }
     expect(supportsImageInput(config)).toBe(true)
+    expect(supportsImageInput(textOnlyConfig)).toBe(false)
+
+    // 没选模型、选到已停用的模型：没有可用的主模型，视为不支持
+    const noSelection = { models: { ...textOnlyConfig.models, selection: null } } as unknown as ProjectConfig
+    expect(supportsImageInput(noSelection)).toBe(false)
+    const provider = textOnlyConfig.models.providers[0] as ProviderConfig
+    const disabledModel = {
+      models: {
+        providers: [{ ...provider, models: [{ ...provider.models[0]!, enabled: false }] }],
+        selection: textOnlyConfig.models.selection,
+      },
+    } as unknown as ProjectConfig
+    expect(supportsImageInput(disabledModel)).toBe(false)
   })
 
   it('同一轮里每张图只读一次磁盘：同一视图多次装配共用缓存', async () => {

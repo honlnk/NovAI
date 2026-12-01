@@ -8,6 +8,7 @@ import type {
   AttachmentPolicyView,
   ChatSessionView,
   FileChangeConfirmationView,
+  ProjectConfigView,
   RunAgentTurnResult,
 } from '@novai/core/services/types'
 import type { FileAttachmentInput, ImageAttachmentInput } from '@novai/core/types/chat'
@@ -1216,5 +1217,32 @@ describe('chat store 附件（图片与文件上传施工计划 §6.5）', () =>
     await nextTick()
     expect(store.attachmentPolicy).toBeNull()
     expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(3)
+  })
+
+  it('attachmentPolicy 随项目配置重取：模型菜单切换模型后，「是否支持图片」对着新模型（§13 第 2 条）', async () => {
+    const projectStore = useProjectStore()
+    const store = useChatStore()
+    /** 只带 selection 的配置视图：附件策略只认主模型是谁 */
+    const configOf = (modelId: string): ProjectConfigView =>
+      ({ models: { selection: { providerId: 'p', modelId } } }) as unknown as ProjectConfigView
+    // 项目快照带着配置（changeModelSelection 写回后由 updateCurrentProjectConfig 换掉 config）
+    projectStore.currentProject = { ...projectStore.currentProject!, config: configOf('vision') }
+    mockedGetAttachmentPolicy.mockReturnValue({ ...POLICY, supportsImageInput: true })
+    mockedCreateSession.mockResolvedValue(createSessionView('session-current'))
+    await store.createNewSession('project-1', { skipReload: true })
+    await nextTick()
+    expect(store.attachmentPolicy?.supportsImageInput).toBe(true)
+
+    // 切到不支持图片的模型：配置换成新对象 → 重取，输入框据此拒收图片、发送按钮禁用
+    mockedGetAttachmentPolicy.mockReturnValue({ ...POLICY, supportsImageInput: false })
+    projectStore.currentProject = { ...projectStore.currentProject!, config: configOf('text') }
+    await nextTick()
+    expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(2)
+    expect(store.attachmentPolicy?.supportsImageInput).toBe(false)
+
+    // 换了项目对象但配置没换（例如文件树刷新）：不重取
+    projectStore.currentProject = { ...projectStore.currentProject! }
+    await nextTick()
+    expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(2)
   })
 })

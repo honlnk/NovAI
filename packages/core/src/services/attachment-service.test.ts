@@ -3,14 +3,15 @@ import { createMemoryDirectory } from '@novai/storage'
 
 import { getAttachmentPolicy, imageInputToDataUrl, readAttachmentImage } from './attachment-service'
 import { clearRuntimeProjects, setRuntimeProject } from './project-runtime'
-import { ATTACHMENT_LIMITS, setImageInputGate, supportsImageInput } from '../core/agent/attachments'
+import { ATTACHMENT_LIMITS } from '../core/agent/attachments'
 import { buildSessionAttachmentsDir } from '../core/chat/attachments-store'
 import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 
 /**
- * 附件服务（《图片与文件上传施工计划》§6.5）：附件策略是门控的界面出口；读取原图只认
- * 本会话图片目录里的文件——引用来自落盘的会话文件，不能让它把项目里别的文件当图片读出来；
- * 预览条里的图片还没落盘，看大图时直接把字节转成数据链接，不读盘。
+ * 附件服务（《图片与文件上传施工计划》§6.5）：附件策略是门控的界面出口，「是否支持图片」
+ * 跟着主模型的生效配置走（计划 §13）；读取原图只认本会话图片目录里的文件——引用来自落盘的
+ * 会话文件，不能让它把项目里别的文件当图片读出来；预览条里的图片还没落盘，看大图时直接把
+ * 字节转成数据链接，不读盘。
  */
 
 const PROJECT_ID = 'proj-policy'
@@ -18,6 +19,32 @@ const SESSION_ID = 'session-img'
 const IMAGE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const IMAGE_DATA_URL = `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\n')}`
 const SESSION_DIR = buildSessionAttachmentsDir(SESSION_ID)
+
+/** 一个供应商、若干模型的配置；selection 指向选中的那个。supportsImage 写进模型手动配置的「输入类型」。 */
+function configOf(models: Array<{ modelId: string; supportsImage?: boolean }>, selected: string): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: 'openai', baseUrl: 'https://example.com' },
+        apiKey: 'key',
+        models: models.map((model) => ({
+          modelId: model.modelId,
+          enabled: true,
+          useRecommendedConfig: true,
+          config: model.supportsImage === undefined ? {} : { inputFormat: { supportsImage: model.supportsImage } },
+        })),
+      }],
+      selection: { providerId: 'provider-1', modelId: selected },
+    },
+  } as unknown as ProjectConfig
+}
+
+const IMAGE_MODEL = { modelId: 'vision-model', supportsImage: true }
+/** 没声明支持图片：目录推荐兜底为不支持 */
+const TEXT_MODEL = { modelId: 'text-model' }
 
 let project: ProjectSnapshot
 
@@ -38,7 +65,7 @@ beforeEach(() => {
     name: 'Policy Test',
     rootName: 'novel',
     fs,
-    config: {} as ProjectConfig,
+    config: configOf([IMAGE_MODEL], IMAGE_MODEL.modelId),
     manifest: {
       projectId: PROJECT_ID,
       version: 1,
@@ -54,11 +81,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   clearRuntimeProjects()
-  setImageInputGate(() => true)
 })
 
 describe('getAttachmentPolicy：附件策略', () => {
-  it('门控开着时支持图片输入，限额数值与引擎同一份', () => {
+  it('主模型支持图片输入时策略放行，限额数值与引擎同一份', () => {
     const policy = getAttachmentPolicy(PROJECT_ID)
     expect(policy.supportsImageInput).toBe(true)
     expect(policy.limits).toBe(ATTACHMENT_LIMITS)
@@ -67,13 +93,15 @@ describe('getAttachmentPolicy：附件策略', () => {
     expect(policy.limits.referenceFileMaxBytes).toBe(1024 * 1024)
   })
 
-  it('门控关着时界面据此隐藏图片入口（U1）；开发期默认开', () => {
-    setImageInputGate(() => false)
+  it('「是否支持图片」跟着主模型走：切到不支持的模型就关上（U1）；选不到可用模型时也关上', () => {
+    project.config = configOf([IMAGE_MODEL, TEXT_MODEL], TEXT_MODEL.modelId)
     expect(getAttachmentPolicy(PROJECT_ID).supportsImageInput).toBe(false)
-    expect(supportsImageInput({} as ProjectConfig)).toBe(false)
 
-    setImageInputGate(() => true)
+    project.config = configOf([IMAGE_MODEL, TEXT_MODEL], IMAGE_MODEL.modelId)
     expect(getAttachmentPolicy(PROJECT_ID).supportsImageInput).toBe(true)
+
+    project.config = configOf([IMAGE_MODEL], 'missing-model')
+    expect(getAttachmentPolicy(PROJECT_ID).supportsImageInput).toBe(false)
   })
 
   it('项目未打开时报错，与其它服务一致', () => {
