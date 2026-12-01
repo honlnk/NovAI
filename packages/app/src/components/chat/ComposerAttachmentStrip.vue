@@ -56,9 +56,11 @@ const emit = defineEmits<{
             class="h-full w-full object-cover"
             draggable="false"
           >
+          <!-- 角标文字在 56px 里折成两行（「当前模型」「不支持」），不截断：单行放不下七个字，
+               截断后只剩「当前模…」。字号随全站下限 12px -->
           <span
             v-if="imageUnsupported && !item.processing"
-            class="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-lg bg-gray-900/70 px-1 text-center text-[10px] leading-4 text-white"
+            class="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-lg bg-gray-900/70 px-0.5 text-center text-xs leading-4 text-white"
           >{{ ATTACHMENT_COPY.unsupportedBadge }}</span>
         </button>
         <div v-else class="h-14 w-14 overflow-hidden rounded-lg border border-gray-200 bg-gray-100">

@@ -93,7 +93,11 @@ describe('ComposerAttachmentStrip', () => {
     expect(wrapper.text()).toContain('当前模型不支持')
     const thumbnail = wrapper.find('[data-attachment-id="a1"] > button')
     expect(thumbnail.classes()).toContain('opacity-60')
-    expect(thumbnail.find('span').classes()).toContain('pointer-events-none')
+    const badge = thumbnail.find('span')
+    expect(badge.classes()).toContain('pointer-events-none')
+    // 七个字在 56px 里折成两行完整显示：不截断，字号不低于全站下限 12px
+    expect(badge.classes()).not.toContain('truncate')
+    expect(badge.classes()).toContain('text-xs')
     expect(wrapper.find('[data-attachment-id="a2"] > div').classes()).not.toContain('opacity-60')
   })
 })
