@@ -1160,6 +1160,15 @@ defineExpose({ prefillDraft })
             @dragleave="handleDragLeave"
             @drop="handleDrop"
           >
+            <!-- 预览条（图片与文件上传计划 §6.2）：编辑器上方，列出这条消息要带的附件。
+                 删除按钮比缩略图高出 6px，卡片上内边距只有 8px，补一点上边距 -->
+            <ComposerAttachmentStrip
+              class="mt-1.5"
+              :items="attachments.items.value"
+              :processing="attachments.isProcessing.value"
+              :image-unsupported="attachments.imageUnsupported.value"
+              @remove="attachments.remove"
+            />
             <!-- 编辑器 + ghost text 覆盖层（斜杠裸发提示或 FIM 补全建议，二者合流）。
                  宿主与占位层叠在同一个网格单元里、谁高谁撑开这一格：占位文字不会被裁掉
                  （窄屏 16px 下带按键说明的占位要占三行，见移动端 UI 适配计划 §3.3） -->
@@ -1189,13 +1198,6 @@ defineExpose({ prefillDraft })
                 @keydown="handleKeydown"
               />
             </div>
-            <!-- 预览条（图片与文件上传计划 §6.2）：编辑器与工具行之间，列出这条消息要带的附件 -->
-            <ComposerAttachmentStrip
-              :items="attachments.items.value"
-              :processing="attachments.isProcessing.value"
-              :image-unsupported="attachments.imageUnsupported.value"
-              @remove="attachments.remove"
-            />
             <!-- 工具行：左侧权限档位，右侧发送（模式感知文案）/ 停止按钮（独立位置，仅运行中显示）。
                  思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出。
                  行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
