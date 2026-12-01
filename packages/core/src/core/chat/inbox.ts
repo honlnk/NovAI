@@ -1,4 +1,4 @@
-import type { InboxState, QueuedMessage } from '../../types/chat'
+import type { AttachmentRef, InboxState, QueuedMessage } from '../../types/chat'
 
 /**
  * 双队列收件箱纯函数集（照抄 dsh 语义，不可变更新）：
@@ -21,11 +21,17 @@ export function inboxOrEmpty(state: InboxState | undefined): InboxState {
   return state ?? createEmptyInbox()
 }
 
-/** 入队：返回新 state 与带 id/at 的消息本体。activeFilePath/displayLabel 随消息快照（undefined 不落字段）。 */
+/** 入队：返回新 state 与带 id/at 的消息本体。activeFilePath/displayLabel/attachments 随消息快照（undefined 不落字段）。 */
 export function enqueueToInbox(
   state: InboxState | undefined,
   target: InboxTarget,
-  input: { text: string; quote?: string; activeFilePath?: string | null; displayLabel?: string },
+  input: {
+    text: string
+    quote?: string
+    activeFilePath?: string | null
+    displayLabel?: string
+    attachments?: AttachmentRef[]
+  },
 ): { state: InboxState; message: QueuedMessage } {
   const current = inboxOrEmpty(state)
   const message: QueuedMessage = {
@@ -34,6 +40,7 @@ export function enqueueToInbox(
     ...(input.quote ? { quote: input.quote } : {}),
     ...(input.activeFilePath !== undefined ? { activeFilePath: input.activeFilePath } : {}),
     ...(input.displayLabel !== undefined ? { displayLabel: input.displayLabel } : {}),
+    ...(input.attachments && input.attachments.length > 0 ? { attachments: input.attachments } : {}),
     at: new Date().toISOString(),
   }
 

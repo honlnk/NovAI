@@ -14,6 +14,7 @@ import { TOUCH_INLINE_ACTION } from '../ui/touch-target'
  * 显示/指令分离（交互优化计划 §3.2）：行显示 displayLabel（用户原草稿）；编辑提交时
  * 按新草稿重新展开斜杠命令与 #技能 点名（与 ChatPanel 发送链路同序：slash 先、skill 后），
  * text 与 displayLabel 一起回传。
+ * 排队消息带附件时（图片与文件上传计划 D10）在文字前显示图标和数量；行内编辑只改文字。
  */
 const props = defineProps<{
   queue: QueuedMessageView[]
@@ -104,6 +105,17 @@ function cancelEdit() {
         :class="message.placement === 'steering' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'"
       >
         {{ message.placement === 'steering' ? '插话' : '排队' }}
+      </span>
+
+      <!-- 附件计数（图片与文件上传计划 D10）：文字前显示图标和数量；悬停列出文件名 -->
+      <span
+        v-if="message.attachments && message.attachments.length > 0"
+        class="inline-flex shrink-0 items-center gap-0.5 text-xs text-blue-600"
+        :title="message.attachments.map((attachment) => attachment.fileName).join('、')"
+        data-testid="queue-attachment-count"
+      >
+        <AppIcon name="paperclip" :size="12" class="h-3 w-3" />
+        {{ message.attachments.length }}
       </span>
 
       <!-- 编辑态：行内 input，Enter 存 Esc 取消（单行输入框的回车提交不在此列，照常生效） -->

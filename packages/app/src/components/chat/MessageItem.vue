@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ChatMessageView } from '@novai/core/services/types'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@novai/core/types/chat'
 
 import MarkdownRenderer from '../ui/MarkdownRenderer.vue'
 import AskUserQuestionCard from './AskUserQuestionCard.vue'
+import MessageAttachments from './MessageAttachments.vue'
 import ReasoningCollapse from './ReasoningCollapse.vue'
 import TurnChangesPanel from './TurnChangesPanel.vue'
 import AppIcon from '../ui/AppIcon.vue'
@@ -15,6 +17,12 @@ const props = defineProps<{
   streaming?: boolean
   /** change-summary：是否最新一轮（最新面板默认展开文件列表） */
   newestChangeSummary?: boolean
+}>()
+
+/** 附件区的点击（D13）：看原图、在内容面板打开文件，都由外层 ChatPanel 承接 */
+const emit = defineEmits<{
+  (e: 'open-image', image: ImageAttachmentRef): void
+  (e: 'open-file', file: FileAttachmentRef): void
 }>()
 
 function formatTime(dateStr: string) {
@@ -64,6 +72,13 @@ async function copyDetail() {
     class="flex justify-end"
   >
     <div class="max-w-[80%] rounded-lg rounded-tr-none bg-blue-600 px-4 py-2.5">
+      <!-- 附件区（图片与文件上传计划 D10）：缩略图与文件标签，在引用块上方 -->
+      <MessageAttachments
+        v-if="message.attachments && message.attachments.length > 0"
+        :attachments="message.attachments"
+        @open-image="emit('open-image', $event)"
+        @open-file="emit('open-file', $event)"
+      />
       <!-- 引用块：选中内容作为独立引用展示在正文上方 -->
       <div
         v-if="message.quote"
@@ -71,7 +86,8 @@ async function copyDetail() {
       >
         <p class="whitespace-pre-wrap wrap-anywhere text-xs text-blue-100">{{ message.quote }}</p>
       </div>
-      <p class="whitespace-pre-wrap wrap-anywhere text-sm text-white max-sm:text-base max-sm:leading-relaxed">{{ message.displayLabel ?? message.text }}</p>
+      <!-- 正文：只有附件没写字时不渲染文字段落（D8，引导句不外露） -->
+      <p v-if="(message.displayLabel ?? message.text) !== ''" class="whitespace-pre-wrap wrap-anywhere text-sm text-white max-sm:text-base max-sm:leading-relaxed">{{ message.displayLabel ?? message.text }}</p>
       <p class="mt-1 text-right text-xs text-blue-200">{{ formatTime(message.createdAt) }}</p>
     </div>
   </div>

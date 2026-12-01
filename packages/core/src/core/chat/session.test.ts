@@ -45,7 +45,17 @@ const stubProject = {
 } as unknown as ProjectSnapshot
 
 const stubConfig = {
-  llm: { baseUrl: 'https://example.com', apiKey: 'key', model: 'model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com' },
+      apiKey: 'key',
+      models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
     conversationTokenLimit: 12000,
@@ -287,11 +297,33 @@ describe('compactChatSession 手动压缩（/压缩上下文）', () => {
   })
 
   // 手动压缩专用配置：小阈值 + 不按轮数保留，让 12 条小消息稳定落出可压区间
+  // 手动窗口（小窗口 → 小阈值），替代旧 conversationTokenLimit 的压缩阈值控制
   const compactConfig = {
-    llm: { baseUrl: 'https://example.com', apiKey: 'key', model: 'model' },
+    models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com' },
+      apiKey: 'key',
+      models: [{
+        modelId: 'model',
+        enabled: true,
+        useRecommendedConfig: false,
+        config: {
+          contextWindow: 2000,
+          maxOutputTokens: { max: 1000, map: '{"max_completion_tokens": maxOutputTokens}' },
+          reasoningLevel: {
+            values: ['disabled', 'enabled'],
+            map: 'reasoningLevel == "disabled" ? { "thinking": { "type": "disabled" } } : { "thinking": { "type": "enabled" }, "reasoning_effort": reasoningLevel }',
+          },
+        },
+      }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
     settings: {
       enableDebugLogging: false,
-      conversationTokenLimit: 1000,
       compressionKeepRecentTurns: 0,
     },
   } as unknown as ProjectConfig

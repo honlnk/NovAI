@@ -93,7 +93,17 @@ afterEach(() => {
 
 const stubConfig = {
   project: { name: 'Confirm Test', createdAt: '', updatedAt: '' },
-  llm: { baseUrl: 'https://main.example.com/v1', apiKey: 'key', model: 'main-model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://main.example.com/v1' },
+      apiKey: 'key',
+      models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'main-model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
     conversationTokenLimit: 120000,

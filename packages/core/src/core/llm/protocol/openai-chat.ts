@@ -1,12 +1,14 @@
-import { createJsonHeaders, extractErrorMessage, isDeepSeekDialect, normalizeBaseUrl, readJsonResponse, resolveApiUrl } from '../../ai/shared'
+import { createJsonHeaders, extractErrorMessage, normalizeBaseUrl, readJsonResponse, resolveApiUrl } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
   AgentToolCall,
 } from '../../agent/messages'
+import type { ModelUsage } from '../../../types/ai'
 
-import { AgentAbortedError } from './types'
+import { AgentAbortedError, resolveRequestOptions } from './types'
 import type { ProtocolAdapter, ProtocolLlmEvent, ProtocolLlmInput } from './types'
 
 type PendingToolCall = {
@@ -58,6 +60,7 @@ async function streamOpenAiChat(
   let content = ''
   let reasoning = ''
   let finishReason: string | undefined
+  let usage: ModelUsage | undefined
   let chunkCount = 0
   let dataLineCount = 0
   let parseErrorCount = 0
@@ -111,6 +114,11 @@ async function streamOpenAiChat(
 
           try {
             const payload = JSON.parse(data)
+
+            if (isRecord(payload.usage)) {
+              usage = readOpenAiUsage(payload.usage)
+            }
+
             const choice = readFirstChoice(payload)
 
             if (!choice) {
@@ -156,6 +164,7 @@ async function streamOpenAiChat(
         content,
         reasoning,
         finishReason,
+        usage,
         pendingToolCalls,
         chunkCount,
         dataLineCount,
@@ -175,6 +184,7 @@ async function streamOpenAiChat(
     content,
     reasoning,
     finishReason,
+    usage,
     pendingToolCalls,
     chunkCount,
     dataLineCount,
@@ -203,50 +213,34 @@ async function requestChatCompletion(
   stream: boolean,
   signal: AbortSignal,
 ) {
-  return fetch(resolveApiUrl(baseUrl, '/chat/completions'), {
-    method: 'POST',
-    headers: createJsonHeaders(input.apiKey, baseUrl),
-    signal,
-    body: JSON.stringify({
+  // 基础请求体只有模型、流式、消息、工具；思考字段与最大输出由目录映射表达式求值并入（§5.2）。
+  // 流式请求带 stream_options.include_usage 请求用量块（D17；端点不识别时按未知字段忽略）。
+  const opts = resolveRequestOptions(input)
+  const body = opts.applyOptionMaps(
+    {
       model: input.model.trim(),
       stream,
       messages: input.messages.map(toOpenAiMessage),
       tools: input.tools,
       tool_choice: 'auto',
-      ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
-      ...resolveThinkingWire(input),
-    }),
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
+    },
+    { reasoningLevel: opts.reasoningLevel, maxOutputTokens: opts.maxOutputTokens },
+  )
+
+  return fetch(resolveApiUrl(baseUrl, '/chat/completions'), {
+    method: 'POST',
+    headers: createJsonHeaders(input.apiKey, baseUrl),
+    signal,
+    body: JSON.stringify(body),
   })
-}
-
-/**
- * 思考档位 → wire 参数（思考强度计划 D2 映射表 openai 列；缺省档按 off 解析——默认关闭）。
- * - DeepSeek 方言：off → thinking:disabled；low/high/max → thinking:enabled + reasoning_effort；
- * - 其他兼容后端：reasoning_effort 两边都认识直接发（max 降级 high）；
- *   off 无法实现（OpenAI 官方无关闭参数）且 thinking 是方言字段不可发 → 不传。
- */
-function resolveThinkingWire(input: ProtocolLlmInput) {
-  const effort = input.reasoningEffort ?? 'off'
-
-  if (isDeepSeekDialect(input.baseUrl)) {
-    if (effort === 'off') {
-      return { thinking: { type: 'disabled' } }
-    }
-
-    return { thinking: { type: 'enabled' }, reasoning_effort: effort }
-  }
-
-  if (effort === 'off') {
-    return {}
-  }
-
-  return { reasoning_effort: effort === 'max' ? 'high' : effort }
 }
 
 function createStreamResult(input: {
   content: string
   reasoning: string
   finishReason?: string
+  usage?: ModelUsage
   pendingToolCalls: Map<number, PendingToolCall>
   chunkCount: number
   dataLineCount: number
@@ -259,6 +253,7 @@ function createStreamResult(input: {
     content: input.content,
     toolCalls: finalized,
     finishReason: input.finishReason,
+    ...(input.usage ? { usage: input.usage } : {}),
     ...(input.reasoning ? { reasoning: input.reasoning } : {}),
     diagnostics: createDiagnostics({
       responseMode: 'stream',
@@ -473,7 +468,49 @@ function toOpenAiMessage(message: AgentMessage) {
     }
   }
 
+  if (message.role === 'user') {
+    // 无图消息原样返回（线格式不变）；有图时正文变多段数组：文字段在前，图片段在后，
+    // 图片用 image_url 承载 base64 数据链接。没带上数据的图换成占位文字接在正文后面（D3）
+    if (!message.images?.length) {
+      return message
+    }
+    const { inline, placeholders } = splitUserImages(message)
+    const text = userTextWithPlaceholders(message.content, placeholders)
+    if (inline.length === 0) {
+      return { role: 'user', content: text }
+    }
+    return {
+      role: 'user',
+      content: [
+        { type: 'text', text },
+        ...inline.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
+      ],
+    }
+  }
+
   return message
+}
+
+/**
+ * OpenAI 兼容用量块 → ModelUsage（§5.2）：prompt_tokens / completion_tokens /
+ * prompt_tokens_details.cached_tokens。
+ */
+function readOpenAiUsage(raw: Record<string, unknown>): ModelUsage | undefined {
+  const inputTokens = typeof raw.prompt_tokens === 'number' ? raw.prompt_tokens : undefined
+  const outputTokens = typeof raw.completion_tokens === 'number' ? raw.completion_tokens : undefined
+  if (inputTokens === undefined || outputTokens === undefined) {
+    return undefined
+  }
+  const cachedTokens = (() => {
+    if (!isRecord(raw.prompt_tokens_details)) return undefined
+    const cached = raw.prompt_tokens_details.cached_tokens
+    return typeof cached === 'number' ? cached : undefined
+  })()
+  return {
+    inputTokens,
+    outputTokens,
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+  }
 }
 
 function extractNonStreamingResponse(
@@ -482,6 +519,7 @@ function extractNonStreamingResponse(
 ): AgentAssistantResponse {
   const choice = readFirstChoice(payload)
   const message = choice && isRecord(choice.message) ? choice.message : undefined
+  const usage = isRecord(payload) && isRecord(payload.usage) ? readOpenAiUsage(payload.usage) : undefined
   const content = typeof message?.content === 'string' ? message.content : ''
   const reasoning = typeof message?.reasoning_content === 'string' ? message.reasoning_content : ''
   const toolCalls = Array.isArray(message?.tool_calls)
@@ -493,6 +531,7 @@ function extractNonStreamingResponse(
     toolCalls,
     finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined,
     ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
     diagnostics: createDiagnostics({
       responseMode,
       pendingToolCalls: new Map(

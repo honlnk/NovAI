@@ -15,7 +15,9 @@ import {
   writeProjectConfig,
 } from '../core/fs/project-fs'
 import { testLlmConnection } from '../core/llm/client'
+import { compileModelOptionMap } from '../core/model-catalog/option-map'
 
+import type { ProjectConfig } from '../types/project'
 import {
   requireRuntimeProject,
   setRuntimeProject,
@@ -27,7 +29,7 @@ import type {
   EmbeddingConfigView,
   ListModelsInputView,
   ListModelsResultView,
-  LlmConfigView,
+  LlmConnectionTestInput,
   ModelListPurposeView,
   ProjectConfigPatch,
   ProjectConfigView,
@@ -46,16 +48,22 @@ export async function updateConfig(
 ): Promise<ProjectConfigView> {
   const project = requireRuntimeProject(projectId)
   const currentConfig = await readProjectConfig(project.fs)
-  const nextConfig: ProjectConfigView = {
+  // models 整组替换语义：带键即整体落盘（结构化克隆防外部引用）；不带键保持现状。
+  // 旧 llm 补丁通道已随 W2「模型」页签上线移除。
+  const models = patch.models !== undefined
+    ? structuredReplaceModels(patch.models)
+    : structuredReplaceModels(currentConfig.models)
+  const elementManager = patch.elementManager !== undefined
+    ? normalizeElementManagerPatch(patch.elementManager)
+    : (currentConfig.elementManager ?? undefined)
+
+  const nextConfig: ProjectConfig = {
     ...currentConfig,
     project: {
       ...currentConfig.project,
       ...patch.project,
     },
-    llm: {
-      ...currentConfig.llm,
-      ...patch.llm,
-    },
+    models,
     embedding: {
       ...currentConfig.embedding,
       ...patch.embedding,
@@ -74,12 +82,7 @@ export async function updateConfig(
     },
     // 要素管理员块整组替换语义：patch 带 elementManager 键即替换（两项覆盖都空 → 删除块回退全继承）；
     // 不带键保持现状。与其他组的浅合并不同，见 ProjectConfigPatch 注释。
-    elementManager:
-      patch.elementManager !== undefined
-        ? patch.elementManager.llm || patch.elementManager.permissionPreset
-          ? patch.elementManager
-          : undefined
-        : currentConfig.elementManager,
+    elementManager,
     // 要素整理提醒块（入口重构 W3）：浅合并（同 settings 组），template 空串经 normalize 落盘时剔除
     elementReminder: {
       ...currentConfig.elementReminder,
@@ -87,7 +90,8 @@ export async function updateConfig(
     },
     settings: {
       ...currentConfig.settings,
-      ...patch.settings,
+      // conversationTokenLimit（v1 阈值）退役：补丁里的残留值直接丢弃，不写回
+      ...stripLegacySettings(patch.settings),
     },
   }
 
@@ -102,7 +106,51 @@ export async function updateConfig(
   return toProjectConfigView(savedConfig)
 }
 
-export async function testLlm(config: LlmConfigView): Promise<ConnectionTestResultView> {
+// ---------- 补丁结构化（仅克隆与空块判断，不翻译字段） ----------
+
+function structuredReplaceModels(models: ProjectConfig['models']): ProjectConfig['models'] {
+  return {
+    providers: models.providers.map((provider) => ({
+      ...provider,
+      api: { ...provider.api },
+      models: provider.models.map((entry) => ({
+        ...entry,
+        config: { ...entry.config },
+      })),
+    })),
+    selection: models.selection ? { ...models.selection } : null,
+  }
+}
+
+/**
+ * 要素管理员补丁按整组替换语义规整：两项覆盖都空 → undefined（写盘删除块、回退全继承）。
+ * 残缺的 model 引用（缺 providerId/modelId）不拦截——写盘时的 normalize 会整组剔除。
+ */
+function normalizeElementManagerPatch(
+  patch: NonNullable<ProjectConfigPatch['elementManager']>,
+): ProjectConfig['elementManager'] | undefined {
+  const model = patch.model
+  if (!model && !patch.permissionPreset) {
+    return undefined
+  }
+  return {
+    ...(model ? { model: { ...model } } : {}),
+    ...(patch.permissionPreset ? { permissionPreset: patch.permissionPreset } : {}),
+  }
+}
+
+function stripLegacySettings(
+  settings: Partial<ProjectConfig['settings']> | undefined,
+): Partial<ProjectConfig['settings']> | undefined {
+  if (!settings) return settings
+  const { conversationTokenLimit: _dropped, ...rest } = settings as Partial<ProjectConfig['settings']> & {
+    conversationTokenLimit?: unknown
+  }
+  void _dropped
+  return rest
+}
+
+export async function testLlm(config: LlmConnectionTestInput): Promise<ConnectionTestResultView> {
   return testLlmConnection({
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
@@ -193,5 +241,21 @@ export async function listModels(
     models,
     filtered: input.purpose ? filterModelsByPurpose(models, input.purpose) : models,
     source: 'api',
+  }
+}
+
+/**
+ * 校验模型配置弹窗的映射表达式（D12 校验文案「推理参数映射无效」）：与请求装配走
+ * 同一个编译器（option-map），可编译且结果必须为对象才算有效；失败带出编译器的人话原因。
+ */
+export function validateModelOptionMap(
+  source: string,
+  optionName: 'reasoningLevel' | 'maxOutputTokens',
+): { ok: true } | { ok: false; message: string } {
+  try {
+    compileModelOptionMap(source, optionName)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : '表达式无效' }
   }
 }

@@ -33,7 +33,6 @@ import type {
   ProjectView,
 } from '@novai/core/services/types'
 import { ProjectPermissionRequiredError } from '@novai/core/types/project'
-import type { ReasoningEffort } from '@novai/core/types/ai'
 import type {
   ForeshadowingStatusMode,
   PermissionPreset,
@@ -42,6 +41,7 @@ import type {
 } from '@novai/core/types/project'
 import { toLoadProgressView } from '../utils/project-load-progress'
 import type { ProjectLoadAction, ProjectLoadProgressView } from '../utils/project-load-progress'
+import { cloneModelsConfig } from '../utils/models-config'
 
 /**
  * 首屏计数刷新的并发开关。
@@ -721,16 +721,51 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * 切换思考强度档位（对话输入区选择器写回链路，思考强度计划 D3，四档）：
-   * 直接写回所选档位；未配置（字段缺省）由请求层按 off 解析，无需 'default' 占位。
+   * 切换主模型（输入框模型菜单写回链路，多模型接入 W3）：写 selection 的供应商与模型；
+   * D9 —— 换模型时清掉已选思考档位（不写 reasoningLevel，请求层落回该模型第一档）。
    */
-  async function changeReasoningEffort(projectId: string, effort: ReasoningEffort) {
+  async function changeModelSelection(
+    projectId: string,
+    selection: { providerId: string; modelId: string },
+  ) {
     errorMessage.value = ''
 
+    const currentConfig = currentProject.value?.config
+    if (!currentConfig) {
+      return null
+    }
+
     try {
-      const savedConfig = await updateConfig(projectId, {
-        llm: { reasoningEffort: effort },
-      })
+      const models = cloneModelsConfig(currentConfig.models)
+      models.selection = { providerId: selection.providerId, modelId: selection.modelId }
+      const savedConfig = await updateConfig(projectId, { models })
+      updateCurrentProjectConfig(savedConfig)
+      statusMessage.value = '已切换主模型，下一轮起生效'
+      return savedConfig
+    } catch (error) {
+      errorMessage.value = toMessage(error, '切换模型失败')
+      return null
+    }
+  }
+
+  /**
+   * 切换思考档位（输入框模型菜单滑杆写回链路，W3）：写 selection.reasoningLevel；
+   * 档位不在该模型档位表内时请求层落回第一档（与 core 解析同口径）。
+   */
+  async function changeReasoningLevel(projectId: string, level: string) {
+    errorMessage.value = ''
+
+    const currentConfig = currentProject.value?.config
+    if (!currentConfig) {
+      return null
+    }
+
+    try {
+      const models = cloneModelsConfig(currentConfig.models)
+      if (models.selection) {
+        models.selection.reasoningLevel = level
+      }
+      const savedConfig = await updateConfig(projectId, { models })
       updateCurrentProjectConfig(savedConfig)
       statusMessage.value = '已切换思考强度档位，下一轮起生效'
       return savedConfig
@@ -813,7 +848,8 @@ export const useProjectStore = defineStore('project', () => {
     statusMessage,
     changeActiveOutlinePath,
     changePermissionPreset,
-    changeReasoningEffort,
+    changeModelSelection,
+    changeReasoningLevel,
     changeForeshadowingStatusMode,
     clearActiveFile,
     closeCurrentProject,

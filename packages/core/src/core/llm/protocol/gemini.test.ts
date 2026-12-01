@@ -1,6 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamAgentCompletion } from '../../agent/llm'
+import { resolveModelSelection } from '../../agent/model-selection'
+import { compileModelOptionMaps } from '../../model-catalog/option-map'
+import type { ProjectConfig } from '../../../types/project'
+
+/** 用真实目录规则链构造可选配置（A4 断言的映射来源）。 */
+function createCatalogConfig(identity: { templateId?: string; modelId: string; protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'; baseUrl: string }): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: identity.protocol, baseUrl: identity.baseUrl },
+        apiKey: 'key',
+        models: [{ modelId: identity.modelId, enabled: true, useRecommendedConfig: true, config: {} }],
+      }],
+      selection: { providerId: 'provider-1', modelId: identity.modelId },
+    },
+  } as unknown as ProjectConfig
+}
 import type { AgentToolSchema } from '../../agent/messages'
 
 const originalFetch = globalThis.fetch
@@ -36,7 +56,11 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
         { role: 'tool', toolCallId: 'call_01', name: 'ListDirectory', content: 'chapter-001.txt' },
       ],
       tools: [listDirectoryToolSchema],
-      maxTokens: 1024,
+      options: {
+        applyOptionMaps: (body, values) => ({ ...body, generationConfig: { maxOutputTokens: values.maxOutputTokens } }),
+        reasoningLevel: 'disabled',
+        maxOutputTokens: 1024,
+      },
     }, () => {})
 
     expect(result.content).toBe('好的。')
@@ -52,7 +76,8 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
 
     const body = JSON.parse(init.body)
     expect(body.systemInstruction).toEqual({ parts: [{ text: '你是小说创作 Agent。' }] })
-    expect(body.generationConfig).toEqual({ maxOutputTokens: 1024, thinkingConfig: { thinkingBudget: 0 } })
+    // W1 起 generationConfig 全部来自映射表达式（options 里打桩：只有最大输出）
+    expect(body.generationConfig).toEqual({ maxOutputTokens: 1024 })
     expect(body.contents).toEqual([
       { role: 'user', parts: [{ text: '列出目录' }] },
       {
@@ -98,8 +123,8 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse')
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body).not.toHaveProperty('tools')
-    // 缺省档按 off 解析 → generationConfig 恒出现（仅含关闭思考的预算 0）
-    expect(body.generationConfig).toEqual({ thinkingConfig: { thinkingBudget: 0 } })
+    // W1 起 generationConfig 只来自映射表达式；未传 options 的裸调用不写任何字段
+    expect(body).not.toHaveProperty('generationConfig')
     expect(body).not.toHaveProperty('systemInstruction')
   })
 
@@ -232,13 +257,25 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
       ])))
     globalThis.fetch = fetchMock
 
+    // 补充规则的 Gemini 映射取自真实目录（D2：预算 0/2048/8192/32768，A4）
+    const selection = resolveModelSelection(createCatalogConfig({
+      modelId: 'gemini-2.5-pro',
+      protocol: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+    }))
+    if (!selection) throw new Error('目录解析失败')
+    const maps = compileModelOptionMaps({
+      reasoningLevel: { map: selection.effective.optionSpecs!.reasoningLevel!.map! },
+      maxOutputTokens: { map: selection.effective.optionSpecs!.maxOutputTokens!.map! },
+    })
+
     const cases = [
-      { effort: 'off' as const, budget: 0 },
-      { effort: 'low' as const, budget: 2048 },
-      { effort: 'high' as const, budget: 8192 },
-      { effort: 'max' as const, budget: 32768 },
+      { level: 'disabled', budget: 0 },
+      { level: 'low', budget: 2048 },
+      { level: 'high', budget: 8192 },
+      { level: 'max', budget: 32768 },
     ]
-    for (const { effort } of cases) {
+    for (const { level } of cases) {
       await streamAgentCompletion({
         protocol: 'gemini',
         baseUrl: 'https://generativelanguage.googleapis.com',
@@ -246,9 +283,14 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
         model: 'gemini-2.5-pro',
         messages: [{ role: 'user', content: '你好' }],
         tools: [],
-        reasoningEffort: effort,
+        options: {
+          applyOptionMaps: (body, values) => maps.apply(body as never, values) as never,
+          reasoningLevel: level,
+          maxOutputTokens: 8192,
+        },
       }, () => {})
     }
+    // options 缺省（裸调用）→ 不写任何补丁，无 generationConfig
     await streamAgentCompletion({
       protocol: 'gemini',
       baseUrl: 'https://generativelanguage.googleapis.com',
@@ -261,9 +303,11 @@ describe('gemini adapter (via streamAgentCompletion)', () => {
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body))
     for (const [index, { budget }] of cases.entries()) {
       expect(bodies[index].generationConfig.thinkingConfig).toEqual({ thinkingBudget: budget })
+      // 最大输出经映射写入 generationConfig.maxOutputTokens（沿用原适配器字段，D2）
+      expect(bodies[index].generationConfig.maxOutputTokens).toBe(8192)
     }
-    // 缺省（未配置）→ 按 off 解析：预算 0 显式关闭；无 maxTokens 时 generationConfig 只含思考配置
-    expect(bodies[4].generationConfig).toEqual({ thinkingConfig: { thinkingBudget: 0 } })
+    // 缺省（未传 options）→ 无 generationConfig（不写思考与最大输出）
+    expect(bodies[4]).not.toHaveProperty('generationConfig')
   })
 })
 

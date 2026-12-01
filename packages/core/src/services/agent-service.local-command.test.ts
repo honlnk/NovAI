@@ -44,7 +44,17 @@ const mockedCompact = vi.mocked(compactChatSession)
 
 const stubConfig = {
   project: { name: 'Test', createdAt: '', updatedAt: '' },
-  llm: { baseUrl: 'https://example.com', apiKey: 'key', model: 'model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com' },
+      apiKey: 'key',
+      models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
     conversationTokenLimit: 120000,

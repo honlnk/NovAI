@@ -1,6 +1,12 @@
 import { streamAgentCompletion, AgentAbortedError } from './llm'
 import { runAgentTools } from './tool-orchestration'
-import { attachOutlineReminder } from './prompt'
+import {
+  assembleRequestMessages,
+  buildAttachedFilesList,
+  fileRefsOf,
+  textForModel,
+  toAgentImages,
+} from './attachments'
 import type { ConfirmHandler, ToolExecutionEvent } from './tool-execution'
 import {
   computeRetainTokens,
@@ -9,7 +15,9 @@ import {
   shouldCompact,
   type CompactionResult,
 } from './compaction'
-import { appendAssistantMessage, appendToolResults, appendUserMessage, toRequestMessages, type ModelView } from './model-view'
+import { buildModelRequestOptions, isSelectionExecutable, MODEL_SELECTION_MISSING_MESSAGE, resolveModelSelection } from './model-selection'
+import { computeCompactionThreshold, computeMainMaxOutput } from './compaction-policy'
+import { appendAssistantMessage, appendToolResults, appendUserMessage, estimateTokens, type ModelView } from './model-view'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
 import type { FileChangeRecord, QueuedMessage } from '../../types/chat'
 import type {
@@ -36,7 +44,7 @@ export type AgentQueryEvent =
   | { type: 'model-start'; step: number; debug?: ModelStartDebugInfo }
   | { type: 'assistant-delta'; text: string }
   | { type: 'assistant-reasoning-delta'; text: string }
-  | { type: 'model-finish'; step: number; toolCallCount: number; finishReason?: string; diagnostics?: AgentLlmDiagnostics }
+  | { type: 'model-finish'; step: number; toolCallCount: number; finishReason?: string; usage?: import('../../types/ai').ModelUsage; diagnostics?: AgentLlmDiagnostics }
   | { type: 'model-tool-call-parse-warning'; step: number; finishReason?: string; diagnostics?: AgentLlmDiagnostics }
   | { type: 'tool-batch-start'; step: number; toolCallCount: number }
   | { type: 'tool-batch-finish'; step: number; toolResultCount: number }
@@ -75,18 +83,28 @@ export async function query(input: {
   const maxTurns = input.maxTurns ?? input.config.settings.agentMaxTurns ?? DEFAULT_MAX_TURNS
   const readFileStates = new Map<string, ReadFileState>()
   const enableDebugLogging = Boolean(input.config.settings.enableDebugLogging)
-  const thresholdTokens = input.config.settings.conversationTokenLimit
   const keepRecentTurns = input.config.settings.compressionKeepRecentTurns
+
+  // 选择解析（§5.2 第 1 步）：selection → 供应商 → 模型 → 生效配置；缺失统一报设置引导文案。
+  // 未配置模型不是运行时错误路径——像旧实现缺 baseUrl 一样在首步抛错，由上层按 run-error 呈现。
+  const selection = resolveModelSelection(input.config)
+  if (!selection) {
+    throw new Error(MODEL_SELECTION_MISSING_MESSAGE)
+  }
+  if (!isSelectionExecutable(selection)) {
+    throw new Error(MODEL_SELECTION_MISSING_MESSAGE)
+  }
+  const thresholdTokens = computeCompactionThreshold(selection.effective)
 
   const availableTools = Object.values(input.tools)
 
-  /** 请求前压力触发：达到阈值先压缩。返回是否实际压缩。 */
-  async function compactIfOverThreshold(): Promise<boolean> {
+  // 箭头函数（非声明式）：定义于 selection 收窄之后，闭包内保留非空类型
+  const compactIfOverThreshold = async (): Promise<boolean> => {
     if (!shouldCompact(view, thresholdTokens)) {
       return false
     }
     const retainTokens = computeRetainTokens(view.messages, thresholdTokens, keepRecentTurns)
-    const result = await runCompaction({ config: input.config, view, retainTokens, signal: input.signal })
+    const result = await runCompaction({ selection, view, retainTokens, signal: input.signal })
     if (result) {
       input.onEvent?.({ type: 'context-compacted', ...result })
       return true
@@ -110,7 +128,7 @@ export async function query(input: {
     if (input.steering) {
       const claimed = input.steering.drain()
       for (const message of claimed) {
-        appendUserMessage(view, buildSteeringContent(message))
+        appendUserMessage(view, buildSteeringContent(message), toAgentImages(message.attachments))
         input.onEvent?.({ type: 'steering-message', message })
       }
     }
@@ -127,8 +145,14 @@ export async function query(input: {
       throw error
     }
 
-    // 大纲 reminder 是请求级动态拼接：视图不动，每步请求重新附着到当前最新 user 消息
-    let messages = attachOutlineReminder(toRequestMessages(view), input.outlineReminder)
+    // 大纲 reminder 是请求级动态拼接：视图不动，每步请求重新附着到当前最新 user 消息。
+    // 读图（预算 + 缓存）与它合在同一个请求装配出口里（attachments.ts）
+    let messages = await assembleRequestMessages({
+      view,
+      fs: input.project.fs,
+      config: input.config,
+      outlineReminder: input.outlineReminder,
+    })
 
     input.onEvent?.({ type: 'query-step-start', step })
     input.onEvent?.({
@@ -136,9 +160,10 @@ export async function query(input: {
       step,
       debug: enableDebugLogging
         ? createModelStartDebugInfo({
-          config: input.config,
+          selection,
           messages,
           toolCount: availableTools.length,
+          updatedAt: input.config.project.updatedAt,
         })
         : undefined,
     })
@@ -149,16 +174,17 @@ export async function query(input: {
       try {
         assistantResponse = await streamAgentCompletion(
           {
-            baseUrl: input.config.llm.baseUrl,
-            apiKey: input.config.llm.apiKey,
-            model: input.config.llm.model,
-            protocol: input.config.llm.protocol,
+            baseUrl: selection.provider.api.baseUrl,
+            apiKey: selection.provider.apiKey,
+            model: selection.modelId,
+            protocol: selection.provider.api.type,
             messages,
             tools: availableTools.map((tool) => tool.schema),
-            // 思考档位：已配置的档位直接下发；未配置不传字段（适配器按 off 解析——默认关闭）
-            ...(input.config.llm.reasoningEffort
-              ? { reasoningEffort: input.config.llm.reasoningEffort }
-              : {}),
+            // 主调用：当前档位 + 预检上限 min(模型上限, 窗口 − 当前估算用量 − 1000)（D17）
+            options: buildModelRequestOptions(selection, {
+              reasoningLevel: selection.reasoningLevel,
+              maxOutputTokens: computeMainMaxOutput(selection.effective, estimateTokens(view)),
+            }),
             signal: input.signal,
           },
           (event) => {
@@ -195,7 +221,7 @@ export async function query(input: {
           const retainTokens = computeRetainTokens(view.messages, thresholdTokens, keepRecentTurns)
           let compactionResult: CompactionResult | null
           try {
-            compactionResult = await runCompaction({ config: input.config, view, retainTokens, signal: input.signal })
+            compactionResult = await runCompaction({ selection, view, retainTokens, signal: input.signal })
           } catch (compactionError) {
             // 压缩期用户停止：归类 aborted；压缩摘要的半截内容不是用户内容，不落盘
             if (compactionError instanceof AgentAbortedError) {
@@ -207,7 +233,12 @@ export async function query(input: {
           }
           if (compactionResult) {
             input.onEvent?.({ type: 'context-compacted', ...compactionResult })
-            messages = attachOutlineReminder(toRequestMessages(view), input.outlineReminder)
+            messages = await assembleRequestMessages({
+              view,
+              fs: input.project.fs,
+              config: input.config,
+              outlineReminder: input.outlineReminder,
+            })
             continue
           }
         }
@@ -221,6 +252,7 @@ export async function query(input: {
       step,
       toolCallCount: assistantResponse.toolCalls.length,
       finishReason: assistantResponse.finishReason,
+      usage: assistantResponse.usage,
       diagnostics: enableDebugLogging ? assistantResponse.diagnostics : undefined,
     })
 
@@ -289,19 +321,25 @@ export async function query(input: {
   }
 }
 
-/** 插话消息进模型视图的包装：标注「执行中插话」，模型据此优先响应最新意图。session 层 turn 首批与 query 抽干点共用。 */
+/** 插话消息进模型视图的包装：标注「执行中插话」，模型据此优先响应最新意图。session 层 turn 首批与 query 抽干点共用。只有附件没写字时换成引导句（D8）；带参考文件时同样附上清单（D9）。 */
 export function buildSteeringContent(message: QueuedMessage): string {
-  const lines = [`用户插话（任务执行中发送，优先响应最新意图）：${message.text}`]
+  const lines = [`用户插话（任务执行中发送，优先响应最新意图）：${textForModel(message.text, message.attachments)}`]
   if (message.quote?.trim()) {
     lines.push('', '用户引用的内容：', message.quote.trim())
+  }
+  const attachedFilesList = buildAttachedFilesList(fileRefsOf(message.attachments))
+  if (attachedFilesList) {
+    lines.push('', attachedFilesList)
   }
   return lines.join('\n')
 }
 
 type ModelStartDebugInfo = {
   llm: {
+    providerId: string
     baseUrlHost: string
     model: string
+    reasoningLevel: string
     authConfigured: boolean
   }
   request: {
@@ -319,18 +357,21 @@ type ModelStartDebugInfo = {
 }
 
 function createModelStartDebugInfo(input: {
-  config: ProjectConfig
+  selection: NonNullable<ReturnType<typeof resolveModelSelection>>
   messages: AgentMessage[]
   toolCount: number
+  updatedAt: string
 }): ModelStartDebugInfo {
   const lastUserMessage = [...input.messages].reverse().find((message) => message.role === 'user')
   const systemMessage = input.messages.find((message) => message.role === 'system')
 
   return {
     llm: {
-      baseUrlHost: readUrlHost(input.config.llm.baseUrl),
-      model: input.config.llm.model,
-      authConfigured: Boolean(input.config.llm.apiKey.trim()),
+      providerId: input.selection.provider.providerId,
+      baseUrlHost: readUrlHost(input.selection.provider.api.baseUrl),
+      model: input.selection.modelId,
+      reasoningLevel: input.selection.reasoningLevel,
+      authConfigured: Boolean(input.selection.provider.apiKey.trim()),
     },
     request: {
       messageCount: input.messages.length,
@@ -342,7 +383,7 @@ function createModelStartDebugInfo(input: {
       systemPromptLength: systemMessage?.content.length ?? 0,
     },
     projectConfig: {
-      updatedAt: input.config.project.updatedAt,
+      updatedAt: input.updatedAt,
     },
   }
 }

@@ -8,16 +8,22 @@ import { syncSkillCatalogReminder } from '../agent/skill-catalog-reminder'
 import { scanElementCatalog } from '../elements/catalog'
 import { discoverSkills } from '../skills/discovery'
 import { buildSteeringContent, query } from '../agent/query'
+import { buildAttachedFilesList, fileRefsOf, textForModel, toAgentImages } from '../agent/attachments'
 import {
   computeRetainTokens,
   runCompaction,
   selectCompactionRange,
 } from '../agent/compaction'
+import { resolveModelSelection, isSelectionExecutable } from '../agent/model-selection'
+import { computeCompactionThreshold } from '../agent/compaction-policy'
+import type { ModelUsage } from '../../types/ai'
 import { getAgentRole, syncConstraintDocReminder, type AgentRoleId } from '../agent/roles'
 import type { TaggedToolExecutionEvent } from '../agent/tool-execution'
 import {
   appendUserMessage,
   createModelView,
+  estimateTokens,
+  estimateUsageBreakdown,
   setSystemMessage,
   toRequestMessages,
 } from '../agent/model-view'
@@ -35,6 +41,7 @@ import type { InboxTarget } from './inbox'
 import { deriveChatTargetFromPath } from './target'
 
 import type {
+  AttachmentRef,
   ChatMessage,
   ChatSessionState,
   ChatTargetContext,
@@ -54,6 +61,19 @@ export type SessionEvent =
   | { type: 'message-reasoning-delta'; messageId: string; text: string }
   /** 收件箱在 driver 运行中被抽干/变化（首批 claim、steer 抽干点）；service 层据此广播 queue-updated。 */
   | { type: 'inbox-updated'; session: ChatSessionState }
+  /**
+   * 服务商用量上报（多模型接入计划 §5.4）：随会话保存为 contextUsage，输入框用量环读取。
+   * usage = null 表示「上报值已失效」（压缩后重置），estimatedTokens 携带新视图估算。
+   */
+  | {
+    type: 'model-usage'
+    usage: ModelUsage | null
+    step: number
+    toolCallCount: number
+    finishReason?: string
+    estimatedTokens?: number
+    breakdown?: import('../agent/model-view').ModelUsageBreakdown
+  }
 
 /** driver 生命周期事件：service 层据此广播 run-start / run-finish / run-error。 */
 type ChatDriverLifecycleEvent =
@@ -119,11 +139,18 @@ export function isChatDriverActive(sessionId: string): boolean {
  * 入队（入队永远先于唤醒）：把消息追加到会话收件箱并返回消息本体。
  * 直接改传入会话对象——service 层持有权威会话，driver 工作时与其共享同一对象。
  * 调用方负责随后 saveSession 落盘与 queue-updated 广播。
+ * attachments 是已经落盘后的引用（图片在本会话目录、参考文件在 references/），落盘在 service 层完成。
  */
 export function enqueueChatMessage(
   session: ChatSessionState,
   target: InboxTarget,
-  input: { text: string; quote?: string; activeFilePath?: string | null; displayLabel?: string },
+  input: {
+    text: string
+    quote?: string
+    activeFilePath?: string | null
+    displayLabel?: string
+    attachments?: AttachmentRef[]
+  },
 ): QueuedMessage {
   const enqueued = enqueueToInbox(session.inbox, target, input)
   session.inbox = enqueued.state
@@ -239,7 +266,12 @@ export async function compactChatSession(options: {
 }): Promise<ManualCompactionOutcome> {
   const { session, config } = options
   const view = createModelView(session.modelView?.messages ?? [])
-  const thresholdTokens = config.settings.conversationTokenLimit
+  // 阈值与摘要调用按主模型选择的生效配置计算（D18/§5.3）
+  const selection = resolveModelSelection(config)
+  if (!selection || !isSelectionExecutable(selection)) {
+    return { kind: 'noop', reason: 'nothing-to-compact' }
+  }
+  const thresholdTokens = computeCompactionThreshold(selection.effective)
   const keepRecentTurns = config.settings.compressionKeepRecentTurns
   const retainTokens = computeRetainTokens(view.messages, thresholdTokens, keepRecentTurns)
 
@@ -248,7 +280,7 @@ export async function compactChatSession(options: {
     return { kind: 'noop', reason: 'nothing-to-compact' }
   }
 
-  const result = await runCompaction({ config, view, retainTokens, signal: options.signal })
+  const result = await runCompaction({ selection, view, retainTokens, signal: options.signal })
   if (!result) {
     return { kind: 'noop', reason: 'summary-rejected' }
   }
@@ -315,7 +347,11 @@ async function runDriverTurn(options: {
     pushMessage(session, createSteeringMessage(message), onEvent)
   }
   if (batch.followup) {
-    pushMessage(session, createUserMessage(batch.followup.text, batch.followup.quote, batch.followup.displayLabel), onEvent)
+    pushMessage(
+      session,
+      createUserMessage(batch.followup.text, batch.followup.quote, batch.followup.displayLabel, batch.followup.attachments),
+      onEvent,
+    )
   }
   // 每 turn 的两条 context-summary 保持每 turn push；steer 续 turn 在 query 内发生，不产生新条目
   pushMessage(session, createContextSummary(target), onEvent)
@@ -342,8 +378,10 @@ async function runDriverTurn(options: {
 
   // 同会话内 system.md 变化或模型切换时，刷新视图里的 system message（恒在 index 0）。
   // 身份行含模型名：换 LLM → 身份变化 → hash 变化 → system 重建一次（前缀缓存本就随换模型作废）。
+  // 身份行读 selection（§6 W1）：换模型 → 身份变化 → hash 变化 → system 重建一次
+  const selection = resolveModelSelection(input.config)
   const newSystemContent = role.buildSystemPrompt({
-    model: input.config.llm.model,
+    model: selection?.modelId ?? input.config.models.selection?.modelId ?? '',
     systemPrompt: input.systemPrompt,
   })
   const newSystemHash = hashContent(newSystemContent)
@@ -390,17 +428,33 @@ async function runDriverTurn(options: {
     session.lastOutlinePath = outlinePath
   }
 
-  // 模型视图追加（同批次顺序）：steer 包装为「执行中插话」，followup 走完整用户上下文
+  // 模型视图追加（同批次顺序）：steer 包装为「执行中插话」，followup 走完整用户上下文。
+  // 附件只给主角色（D5）：要素管理员等非主角色可能用不支持图片的模型，整理要素也用不到附件——
+  // 图片引用与参考文件清单都不进它的模型视图（查询循环中途的插话在 steering.drain 里同样处理）
+  const receivesAttachments = role.id === 'main'
   for (const message of batch.steering) {
-    appendUserMessage(modelView, buildSteeringContent(message))
+    const forModel = receivesAttachments ? message : withoutAttachments(message)
+    // 插话图片同样要进模型视图：没有运行中的任务时按插话发出（或排队的插话被新一轮首先取到），
+    // 走的就是这里，与查询循环中途的抽干点一致
+    appendUserMessage(modelView, buildSteeringContent(forModel), toAgentImages(forModel.attachments))
   }
   if (batch.followup) {
-    appendUserMessage(modelView, role.wrapUserContent({
-      instruction: batch.followup.text,
-      quote: batch.followup.quote,
-      project: input.project,
-      target,
-    }))
+    const followup = receivesAttachments ? batch.followup : withoutAttachments(batch.followup)
+    // 参考文件清单附在正文之后（D9）；只有附件没写字时正文换成引导句（D8），显示层仍存空串
+    const attachedFilesList = buildAttachedFilesList(fileRefsOf(followup.attachments))
+    appendUserMessage(
+      modelView,
+      [
+        role.wrapUserContent({
+          instruction: textForModel(followup.text, followup.attachments),
+          quote: followup.quote,
+          project: input.project,
+          target,
+        }),
+        ...(attachedFilesList ? ['', attachedFilesList] : []),
+      ].join('\n'),
+      toAgentImages(followup.attachments),
+    )
   }
   const requestMessages = toRequestMessages(modelView)
   /**
@@ -529,7 +583,8 @@ async function runDriverTurn(options: {
           if (claimed.messages.length > 0) {
             onEvent?.({ type: 'inbox-updated', session })
           }
-          return claimed.messages
+          // 非主角色不带附件（D5）：query 不认识角色，交给它之前先把附件引用摘掉
+          return receivesAttachments ? claimed.messages : claimed.messages.map(withoutAttachments)
         },
         hasPending() {
           return (session.inbox?.nextStep.length ?? 0) > 0
@@ -588,6 +643,55 @@ async function runDriverTurn(options: {
             },
             onEvent,
           )
+          // 压缩后旧用量不再代表当前视图：重置为估算（§5.4），等下一次调用上报覆盖；
+          // 同步广播 usage=null 的 model-usage，让已打开的输入框立即回退估算显示
+          session.contextUsage = {
+            inputTokens: 0,
+            outputTokens: 0,
+            reportedTokens: 0,
+            estimatedTokens: event.summaryTokens,
+            modelId: selection?.modelId ?? session.contextUsage?.modelId ?? '',
+            timestamp: Date.now(),
+            breakdown: estimateUsageBreakdown(
+              modelView,
+              Object.values(tools).map((tool) => tool?.schema ?? {}),
+            ),
+          }
+          onEvent?.({
+            type: 'model-usage',
+            usage: null,
+            step: 0,
+            toolCallCount: 0,
+            estimatedTokens: event.summaryTokens,
+            breakdown: session.contextUsage.breakdown,
+          })
+          return
+        }
+
+        if (event.type === 'model-finish' && event.usage) {
+          // 用量随会话保存（§5.4）；显示值口径 = 上报值，视图估算与来源分解随上报一并记录
+          session.contextUsage = {
+            inputTokens: event.usage.inputTokens,
+            outputTokens: event.usage.outputTokens,
+            ...(event.usage.cachedTokens !== undefined ? { cachedTokens: event.usage.cachedTokens } : {}),
+            reportedTokens: event.usage.inputTokens + event.usage.outputTokens,
+            estimatedTokens: modelView ? estimateTokens(modelView) : 0,
+            modelId: selection?.modelId ?? '',
+            timestamp: Date.now(),
+            breakdown: estimateUsageBreakdown(
+              modelView,
+              Object.values(tools).map((tool) => tool?.schema ?? {}),
+            ),
+          }
+          onEvent?.({
+            type: 'model-usage',
+            usage: event.usage,
+            step: event.step,
+            toolCallCount: event.toolCallCount,
+            ...(event.finishReason ? { finishReason: event.finishReason } : {}),
+            estimatedTokens: session.contextUsage.estimatedTokens,
+            breakdown: session.contextUsage.breakdown,
+          })
           return
         }
 
@@ -932,7 +1036,12 @@ function pushErrorMessage(
   )
 }
 
-function createUserMessage(text: string, quote?: string, displayLabel?: string): ChatMessage {
+function createUserMessage(
+  text: string,
+  quote?: string,
+  displayLabel?: string,
+  attachments?: AttachmentRef[],
+): ChatMessage {
   return {
     id: createId('message'),
     role: 'user',
@@ -940,6 +1049,7 @@ function createUserMessage(text: string, quote?: string, displayLabel?: string):
     text,
     quote,
     ...(displayLabel !== undefined ? { displayLabel } : {}),
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
     createdAt: new Date().toISOString(),
   }
 }
@@ -952,10 +1062,20 @@ function createSteeringMessage(message: QueuedMessage): ChatMessage {
     kind: 'text',
     text: message.text,
     ...(message.displayLabel !== undefined ? { displayLabel: message.displayLabel } : {}),
+    ...(message.attachments && message.attachments.length > 0 ? { attachments: message.attachments } : {}),
     quote: message.quote,
     steered: true,
     createdAt: message.at,
   }
+}
+
+/** 摘掉消息上的附件引用（非主角色不带附件，D5）：返回新对象，不改收件箱里的原消息。 */
+function withoutAttachments(message: QueuedMessage): QueuedMessage {
+  if (!message.attachments) {
+    return message
+  }
+  const { attachments: _dropped, ...rest } = message
+  return rest
 }
 
 function createAssistantText(text: string, id?: string, reasoning?: string, thinkingSignature?: string): ChatMessage {

@@ -2,13 +2,14 @@ import { normalizeBaseUrl } from '../ai/shared'
 import { resolveProtocolAdapter } from '../llm/protocol/resolve'
 import { AgentAbortedError } from '../llm/protocol/types'
 import type { ProtocolLlmEvent } from '../llm/protocol/types'
-import type { ModelProtocol, ReasoningEffort } from '../../types/ai'
+import type { ModelProtocol } from '../../types/ai'
 
 import type {
   AgentAssistantResponse,
   AgentMessage,
   AgentToolSchema,
 } from './messages'
+import type { ModelRequestOptions } from './model-selection'
 
 export type AgentLlmInput = {
   baseUrl: string
@@ -18,13 +19,12 @@ export type AgentLlmInput = {
   protocol?: ModelProtocol
   messages: AgentMessage[]
   tools: AgentToolSchema[]
-  /** 输出 token 上限（映射 OpenAI max_tokens）。缺省不传，由 provider 默认。压缩摘要调用必须传。 */
-  maxTokens?: number
   /**
-   * 思考强度档位（四档；字段缺省按 'off' 解析——默认关闭）。各适配器映射到协议 wire 参数；
-   * 压缩摘要 / 要素提取等辅助请求固定传 'off'（省 token，对齐 dsh 对辅助调用的处理）。
+   * 目录驱动的请求选项（多模型接入计划 §5.2）：档位与最大输出已由调用方按角色算好
+   * （主调用 = 当前档 + 预检上限；辅助调用 = 第一档 + min(需求, 上限)）。
+   * 缺省不写任何补丁（仅测试与无目录身份的裸调用用）。
    */
-  reasoningEffort?: ReasoningEffort
+  options?: ModelRequestOptions
   /** 外部停止信号（用户点击停止）。一旦 abort，立即中断流式，且不触发非流式 fallback。 */
   signal?: AbortSignal
 }

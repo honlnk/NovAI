@@ -1,6 +1,8 @@
 import { normalizeBaseUrl } from '../ai/shared'
 import { testConnectionViaModelList } from '../ai/models-client'
 import { streamAgentCompletion } from '../agent/llm'
+import { buildModelRequestOptions, firstReasoningLevel, type ModelRequestOptions, type ResolvedModelSelection } from '../agent/model-selection'
+import { computeAuxMaxOutput } from '../agent/compaction-policy'
 import type { AgentMessage } from '../agent/messages'
 
 import type {
@@ -66,8 +68,8 @@ export async function streamChatCompletion(
       protocol: input.protocol,
       messages,
       tools: [],
-      // 辅助请求固定关思考：一次性结构化输出（要素提取等）不需要思考流
-      reasoningEffort: 'off',
+      // 辅助请求：档位固定第一档（D8）；一次性结构化输出不需要思考流。
+      options: buildAuxRequestOptions(input.selection, input.maxTokens),
     },
     (event) => {
       // 思考流增量对本场景无消费方；start/delta/error 保持原时序透传
@@ -83,4 +85,24 @@ export async function streamChatCompletion(
 
   onEvent({ type: 'finish', text: response.content })
   return response.content
+}
+
+/**
+ * 无目录身份的辅助调用（一次性结构化输出）请求选项：没有模型选择时映射退化为恒空补丁
+ * （不写任何请求字段，连接行为由调用方给定的裸连接信息决定）；有选择时按辅助调用规则
+ * 取第一档并钳制最大输出。
+ */
+function buildAuxRequestOptions(
+  selection: ResolvedModelSelection | undefined,
+  requestedMaxTokens: number | undefined,
+): ModelRequestOptions {
+  const maxOutput = requestedMaxTokens ?? 1024
+  if (!selection) {
+    const applyOptionMaps = (body: Record<string, unknown>) => body
+    return { applyOptionMaps, reasoningLevel: 'disabled', maxOutputTokens: maxOutput }
+  }
+  return buildModelRequestOptions(selection, {
+    reasoningLevel: firstReasoningLevel(selection),
+    maxOutputTokens: computeAuxMaxOutput(selection.effective, maxOutput),
+  })
 }

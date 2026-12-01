@@ -146,13 +146,23 @@ describe('要素管理员角色声明', () => {
 
   it('mergeConfig 声明指向要素管理员配置合成（覆盖生效、无覆盖块原样返回）', () => {
     const base = {
-      llm: { baseUrl: 'https://a', apiKey: 'k', model: 'main-model' },
+      models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://a' },
+      apiKey: 'k',
+      models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'main-model', reasoningLevel: 'disabled' },
+  },
       settings: { permissionPreset: 'default' },
     } as unknown as ProjectConfig
     const withOverride = {
       ...base,
       elementManager: {
-        llm: { model: 'em-model' },
+        model: { providerId: 'provider-1', modelId: 'main-model' },
         permissionPreset: 'readonly',
       },
     } as unknown as ProjectConfig
@@ -160,7 +170,9 @@ describe('要素管理员角色声明', () => {
     expect(AGENT_ROLES['element-manager'].mergeConfig).toBe(mergeElementManagerOverrides)
     expect(AGENT_ROLES['element-manager'].mergeConfig!(base)).toBe(base)
     const merged = AGENT_ROLES['element-manager'].mergeConfig!(withOverride)
-    expect(merged.llm.model).toBe('em-model')
+    // D14：model 覆盖替换 selection（引用已配置模型）；档位跟随主 Agent 当前档位
+    expect(merged.models.selection?.providerId).toBe('provider-1')
+    expect(merged.models.selection?.modelId).toBe('main-model')
     expect(merged.settings.permissionPreset).toBe('readonly')
   })
 })

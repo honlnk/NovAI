@@ -1,5 +1,5 @@
 import type { Directory } from '../core/fs/storage'
-import type { ModelProtocol, ReasoningEffort } from './ai'
+import type { ModelProtocol } from './ai'
 
 /**
  * 恢复/打开最近项目时目录读写权限未授予：与「没有记录」（service 返回 null）区分开，
@@ -74,6 +74,61 @@ export type SearchConfig = {
   apiKey: string
 }
 
+/**
+ * 项目模型配置（多模型接入计划 §5.1，version 2）。
+ *
+ * 一个项目管理多个供应商、多个模型；`selection` 指向主模型。目录解析只发生在
+ * core（model-catalog），盘上只存用户亲手改过的稀疏覆盖或手动完整值。
+ */
+
+/** 项目级 API 连接信息；type 是 NovAI 协议名（openai / openai-responses / anthropic / gemini）。 */
+export type ModelApiConfig = {
+  type: ModelProtocol
+  baseUrl: string
+}
+
+/**
+ * 模型级手动配置（智能配置开启 = 稀疏覆盖，只写改过的字段；关闭 = 完整手动值）。
+ * 可写字段与计划 §5.1 一致：窗口、最大输出上限、档位表与映射、输入类型（视觉徽标）、启用。
+ * maxOutputTokens.map 是 W3 补充的可写字段：手动模式物化时随生效值一并固化最大输出映射
+ * （否则手动模式缺该映射、模型不可执行——「生效值整体转为手动管理」语义的必要部分）。
+ */
+export type ProviderModelManualConfig = {
+  contextWindow?: number
+  maxOutputTokens?: { max?: number; map?: string }
+  reasoningLevel?: { values?: string[]; map?: string }
+  inputFormat?: { supportsImage?: boolean; supportsVideo?: boolean; supportsPdf?: boolean }
+  enabled?: boolean
+}
+
+export type ProviderModelEntry = {
+  modelId: string
+  enabled: boolean
+  /** 智能配置开关：true = 跟随目录推荐 + config 稀疏覆盖；false = config 为完整手动值。 */
+  useRecommendedConfig: boolean
+  config: ProviderModelManualConfig
+}
+
+export type ProviderConfig = {
+  /** 稳定唯一标识：模板创建取模板 ID（重名追加序号），自定义供应商自动生成。 */
+  providerId: string
+  /** 来自哪个目录模板；自定义供应商没有。 */
+  templateId?: string
+  name: string
+  enabled: boolean
+  api: ModelApiConfig
+  apiKey: string
+  /** 有序模型列表（拖拽排序）。 */
+  models: ProviderModelEntry[]
+}
+
+/** 主模型选择；reasoningLevel 缺省取该模型档位列表的第一档。 */
+export type ModelSelection = {
+  providerId: string
+  modelId: string
+  reasoningLevel?: string
+}
+
 export type ProjectConfig = {
   version: number
   project: {
@@ -81,22 +136,14 @@ export type ProjectConfig = {
     createdAt: string
     updatedAt: string
   }
-  llm: {
-    baseUrl: string
-    apiKey: string
-    model: string
-    /**
-     * LLM 服务的 API 协议。四种协议的生成链路均已接入
-     * （core/llm/protocol/ 适配器），openai / anthropic 已经真机验证，
-     * gemini / openai-responses 真机待 key。
-     */
-    protocol: ModelProtocol
-    /**
-     * 思考强度档位（输入框选择器写回，四档）。未配置 = 请求层按 'off' 解析（默认关闭，
-     * 2026-09-24 拍板移除 'default' 档）；零迁移：旧项目无此字段自动落到关闭。
-     * 压缩摘要/要素提取等辅助请求不读它（固定关思考）。
-     */
-    reasoningEffort?: ReasoningEffort
+  /**
+   * 多供应商多模型配置（version 2 新增）。旧 `llm` 段与 `settings.conversationTokenLimit`
+   * 在读入时迁移（§7）：内存完成、下次保存落盘为 v2、旧字段不再写回。
+   */
+  models: {
+    providers: ProviderConfig[]
+    /** 当前主模型选择；未配置（空数组/指向缺失）为 null。 */
+    selection: ModelSelection | null
   }
   embedding: {
     baseUrl: string
@@ -128,22 +175,18 @@ export type ProjectConfig = {
   /** 联网搜索（WebSearch/WebFetch 工具的后端配置）；默认托管档零配置可用。 */
   search: SearchConfig
   /**
-   * 要素管理员子代理覆盖配置（《要素园丁 Phase 2 施工计划》D2-D5）。
-   * 整块可选：无此块 = 全继承主 Agent 当前配置——每次委派时动态取主配置当时值
-   * （按次取值、运行中定格）；normalize 不主动写入，仅用户在设置页开启覆盖时落盘。
+   * 要素管理员子代理覆盖配置（《要素园丁 Phase 2 施工计划》D2-D5，多模型接入 D14 改引用）。
+   * 整块可选：无此块 = 模型与权限全继承主 Agent。
    */
   elementManager?: {
     /**
-     * 未定义 = 继承主 Agent llm。整组覆盖（协议+地址+key+模型+思考档），不拆字段混搭；
-     * 残缺块由 normalize 整体剔除回退继承，防半覆盖拼出无效组合。
+     * 引用已配置的模型（D14）：未定义 = 跟随主 Agent 当前选择；
+     * reasoningLevel 未定义 = 跟随主 Agent 当前档位（整理是高认知负荷任务，常配更强模型/更高档，D4）。
      */
-    llm?: {
-      baseUrl: string
-      apiKey: string
-      model: string
-      protocol: ModelProtocol
-      /** 未定义 = 继承主 Agent 当前思考档（整理是高认知负荷任务，常配更强模型/更高档，D4）。 */
-      reasoningEffort?: ReasoningEffort
+    model?: {
+      providerId: string
+      modelId: string
+      reasoningLevel?: string
     }
     /** 未定义 = 继承 settings.permissionPreset；只接受三档（D3）。 */
     permissionPreset?: ElementManagerPermissionPreset
@@ -161,7 +204,6 @@ export type ProjectConfig = {
   settings: {
     ragCandidateLimit: number
     ragContextMaxItems: number
-    conversationTokenLimit: number
     compressionKeepRecentTurns: number
     /** Agent 轮次安全阀（模型调用×工具执行的回合数）：0 = 不限；>0 时超限优雅收尾可续接。 */
     agentMaxTurns: number

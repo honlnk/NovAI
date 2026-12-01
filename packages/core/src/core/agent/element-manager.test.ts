@@ -24,7 +24,17 @@ import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
  */
 
 const stubConfig = {
-  llm: { baseUrl: 'https://example.com', apiKey: 'key', model: 'model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com' },
+      apiKey: 'key',
+      models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
     conversationTokenLimit: 120000,
@@ -341,12 +351,34 @@ describe('buildElementManagerTaskText', () => {
 
 describe('mergeElementManagerOverrides', () => {
   const baseConfig = {
-    llm: {
-      baseUrl: 'https://main.example.com',
-      apiKey: 'main-key',
-      model: 'main-model',
-      protocol: 'openai',
-      reasoningEffort: 'low',
+    models: {
+      providers: [
+        {
+          providerId: 'main-provider',
+          name: '主供应商',
+          enabled: true,
+          api: { type: 'openai', baseUrl: 'https://main.example.com' },
+          apiKey: 'main-key',
+          models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: false, config: {
+            contextWindow: 1000000,
+            maxOutputTokens: { max: 128000, map: '{"max_completion_tokens": maxOutputTokens}' },
+            reasoningLevel: { values: ['disabled', 'low', 'high'], map: '{}' },
+          } }],
+        },
+        {
+          providerId: 'strong-provider',
+          name: '强供应商',
+          enabled: true,
+          api: { type: 'anthropic', baseUrl: 'https://strong.example.com' },
+          apiKey: 'k',
+          models: [{ modelId: 'claude-x', enabled: true, useRecommendedConfig: false, config: {
+            contextWindow: 200000,
+            maxOutputTokens: { max: 64000, map: '{"max_tokens": maxOutputTokens}' },
+            reasoningLevel: { values: ['disabled', 'high'], map: '{}' },
+          } }],
+        },
+      ],
+      selection: { providerId: 'main-provider', modelId: 'main-model', reasoningLevel: 'low' },
     },
     settings: {
       permissionPreset: 'review',
@@ -357,34 +389,31 @@ describe('mergeElementManagerOverrides', () => {
     expect(mergeElementManagerOverrides(baseConfig)).toBe(baseConfig)
   })
 
-  it('llm 覆盖整组生效；reasoningEffort 不带键时继承主值（不被 undefined 键遮蔽）', () => {
+  it('model 覆盖整组生效（D14 引用已配置模型）；档位不带键时继承主选择档位', () => {
     const config = {
       ...baseConfig,
       elementManager: {
-        llm: { baseUrl: 'https://strong.example.com', apiKey: 'k', model: 'claude-x', protocol: 'anthropic' },
+        model: { providerId: 'strong-provider', modelId: 'claude-x' },
       },
     } as ProjectConfig
     const merged = mergeElementManagerOverrides(config)
-    expect(merged.llm.baseUrl).toBe('https://strong.example.com')
-    expect(merged.llm.model).toBe('claude-x')
-    expect(merged.llm.protocol).toBe('anthropic')
-    // 覆盖块未带思考档 → 继承主 Agent 当前档（D4：动态继承，非关闭）
-    expect(merged.llm.reasoningEffort).toBe('low')
+    // selection 被替换为引用的供应商/模型
+    expect(merged.models.selection?.providerId).toBe('strong-provider')
+    expect(merged.models.selection?.modelId).toBe('claude-x')
+    // 覆盖块未带档位 → 继承主 Agent 当前档（D4：动态继承，非关闭）
+    expect(merged.models.selection?.reasoningLevel).toBe('low')
     // 原配置对象不被就地修改
-    expect(baseConfig.llm.model).toBe('main-model')
+    expect(baseConfig.models.selection?.modelId).toBe('main-model')
   })
 
-  it('llm 覆盖带思考档时覆盖生效', () => {
+  it('model 覆盖带档位时覆盖生效', () => {
     const config = {
       ...baseConfig,
       elementManager: {
-        llm: {
-          baseUrl: 'https://strong.example.com', apiKey: 'k', model: 'm', protocol: 'openai',
-          reasoningEffort: 'max',
-        },
+        model: { providerId: 'strong-provider', modelId: 'claude-x', reasoningLevel: 'high' },
       },
     } as ProjectConfig
-    expect(mergeElementManagerOverrides(config).llm.reasoningEffort).toBe('max')
+    expect(mergeElementManagerOverrides(config).models.selection?.reasoningLevel).toBe('high')
   })
 
   it('permissionPreset 覆盖写进 settings（判定链无感知）；未覆盖时取主档当前值', () => {
@@ -396,7 +425,7 @@ describe('mergeElementManagerOverrides', () => {
 
     const inherited = mergeElementManagerOverrides({
       ...baseConfig,
-      elementManager: { llm: { baseUrl: 'https://x.com', apiKey: 'k', model: 'm', protocol: 'openai' } },
+      elementManager: { model: { providerId: 'strong-provider', modelId: 'claude-x' } },
     } as ProjectConfig)
     // 只覆盖模型不覆盖档位 → 档位动态继承主值（review）
     expect(inherited.settings.permissionPreset).toBe('review')

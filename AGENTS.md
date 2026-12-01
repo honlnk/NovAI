@@ -55,17 +55,24 @@ pnpm monorepo（`packageManager` 固定为 pnpm@10.21.0，workspace glob 为 `pa
 
 ## 参考仓库
 
-为实现参照和对比研究，在 NovAI 仓库旁边保留这个外部仓库：
+为实现参照和对比研究，在 NovAI 仓库旁边保留两个外部仓库：
 
 - `/Users/honlnk/project/deepseek-harness`
+- `/Users/honlnk/project/ZCode`
 
-该仓库刻意克隆在 NovAI git 仓库之外，以便：
+两个仓库都刻意克隆在 NovAI git 仓库之外，以便：
 
 - 不影响 NovAI 的 git status；
 - 不会被误提交；
 - 开发时仍可直接阅读和对比。
 
-它是 Agent Loop 内部机制的现行参照（决策 `0005`）：compaction、spill、scope permissions、turn/step loop、StreamChunk。
+`deepseek-harness` 是 Agent Loop 内部机制的现行参照（决策 `0005`）：compaction、spill、scope permissions、turn/step loop、StreamChunk。
+
+`ZCode` 是 ZCode 的开源仓库（Apache-2.0），是模型目录与多模型接入、输入框附件、设置页模型区的参照实现（见 `docs/plans/` 的《多模型接入与输入框模型切换施工计划》《图片与文件上传施工计划》）。参考它时注意：
+
+- **只读这里的源码**，不要去逆向 `/Applications/ZCode.app` 里的压缩产物。
+- 常用入口：模型目录 `config/provider/zcode-builtin.json`；引擎的附件与媒体处理 `apps/zcode-cli/packages/core/src/runtime/helpers/`；媒体能力的契约 `apps/zcode-cli/packages/contracts/src/model/media-policy.ts`；输入框附件 `packages/ui/src/v4/composer/useComposerAttachments.ts`。
+- 照搬它的代码或数据（模型目录、规则合成、选项映射求值器）时，按多模型计划的许可合规条款在仓库根 `THIRD_PARTY_NOTICES.md` 登记来源与修订号；只借鉴做法的不用。
 
 ## 文档地图
 

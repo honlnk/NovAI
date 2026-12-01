@@ -2,7 +2,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamAgentCompletion } from '../../agent/llm'
 import { resolveProtocolAdapter } from './resolve'
+import { resolveModelSelection } from '../../agent/model-selection'
+import { compileModelOptionMaps } from '../../model-catalog/option-map'
 import type { AgentToolSchema } from '../../agent/messages'
+import type { ProjectConfig } from '../../../types/project'
+
+/** 用真实目录规则链构造可选配置（A4 断言的映射来源）。 */
+function createCatalogConfig(identity: { templateId?: string; modelId: string; protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'; baseUrl: string }): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: identity.protocol, baseUrl: identity.baseUrl },
+        apiKey: 'key',
+        models: [{ modelId: identity.modelId, enabled: true, useRecommendedConfig: true, config: {} }],
+      }],
+      selection: { providerId: 'provider-1', modelId: identity.modelId },
+    },
+  } as unknown as ProjectConfig
+}
 
 const originalFetch = globalThis.fetch
 
@@ -35,7 +55,11 @@ describe('openai-responses adapter (via streamAgentCompletion)', () => {
         { role: 'tool', toolCallId: 'call_01', name: 'ListDirectory', content: 'chapter-001.txt' },
       ],
       tools: [listDirectoryToolSchema],
-      maxTokens: 2048,
+      options: {
+        applyOptionMaps: (body, values) => ({ ...body, max_output_tokens: values.maxOutputTokens }),
+        reasoningLevel: 'disabled',
+        maxOutputTokens: 2048,
+      },
     }, () => {})
 
     expect(result.finishReason).toBe('stop')
@@ -194,7 +218,7 @@ describe('openai-responses adapter (via streamAgentCompletion)', () => {
     expect(resolveProtocolAdapter('openai-responses').protocol).toBe('openai-responses')
   })
 
-  it('maps reasoning effort to reasoning.effort (D2 table): low/high direct, max degrades to high, off/default omit', async () => {
+  it('目录映射装配 reasoning.effort（A4）：Responses 通用映射 disabled→none、low/high 直传；OpenAI 官方站点规则不发 thinking 字段', async () => {
     const fetchMock = vi.fn().mockImplementation(() =>
       Promise.resolve(createResponsesStream([
         { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: '好的。' }] } },
@@ -202,7 +226,20 @@ describe('openai-responses adapter (via streamAgentCompletion)', () => {
       ])))
     globalThis.fetch = fetchMock
 
-    for (const effort of ['low', 'high', 'max', 'off'] as const) {
+    // gpt-5.2 × OpenAI 模板（Responses 接口）：通用 Responses 映射（disabled→none）
+    const selection = resolveModelSelection(createCatalogConfig({
+      templateId: 'openai',
+      modelId: 'gpt-5.2',
+      protocol: 'openai-responses',
+      baseUrl: 'https://api.openai.com/v1',
+    }))
+    if (!selection) throw new Error('目录解析失败')
+    const maps = compileModelOptionMaps({
+      reasoningLevel: { map: selection.effective.optionSpecs!.reasoningLevel!.map! },
+      maxOutputTokens: { map: selection.effective.optionSpecs!.maxOutputTokens!.map! },
+    })
+
+    for (const level of ['disabled', 'low', 'high'] as const) {
       await streamAgentCompletion({
         protocol: 'openai-responses',
         baseUrl: 'https://api.openai.com/v1',
@@ -210,9 +247,14 @@ describe('openai-responses adapter (via streamAgentCompletion)', () => {
         model: 'gpt-5.2',
         messages: [{ role: 'user', content: '你好' }],
         tools: [],
-        reasoningEffort: effort,
+        options: {
+          applyOptionMaps: (body, values) => maps.apply(body as never, values) as never,
+          reasoningLevel: level,
+          maxOutputTokens: 4096,
+        },
       }, () => {})
     }
+    // options 缺省（裸调用）→ 不写任何补丁
     await streamAgentCompletion({
       protocol: 'openai-responses',
       baseUrl: 'https://api.openai.com/v1',
@@ -223,13 +265,13 @@ describe('openai-responses adapter (via streamAgentCompletion)', () => {
     }, () => {})
 
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body))
-    expect(bodies[0].reasoning).toEqual({ effort: 'low' })
-    expect(bodies[1].reasoning).toEqual({ effort: 'high' })
-    // Responses 档位集合无 max：降级 high
+    // disabled → reasoning.effort none（目录取值）
+    expect(bodies[0].reasoning).toEqual({ effort: 'none' })
+    expect(bodies[0].max_output_tokens).toBe(4096)
+    expect(bodies[1].reasoning).toEqual({ effort: 'low' })
     expect(bodies[2].reasoning).toEqual({ effort: 'high' })
-    // Responses 无关闭思考参数（off 与缺省档——按 off 解析——均不传）
+    // 缺省（未传 options）→ 无思考字段
     expect(bodies[3]).not.toHaveProperty('reasoning')
-    expect(bodies[4]).not.toHaveProperty('reasoning')
   })
 })
 

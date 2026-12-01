@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
+import type { ProjectConfig } from '@novai/core/types/project'
 import type { ProjectConfigPatch, ProjectConfigView } from '@novai/core/services/types'
 import BaseModal from '../ui/BaseModal.vue'
 import CompletionSettingsPanel from './CompletionSettingsPanel.vue'
 import EmbeddingSettingsPanel from './EmbeddingSettingsPanel.vue'
 import ElementManagerSettingsPanel from './ElementManagerSettingsPanel.vue'
-import LlmSettingsPanel from './LlmSettingsPanel.vue'
+import ModelsSettingsPanel from './ModelsSettingsPanel.vue'
 import ProjectSettingsPanel from './ProjectSettingsPanel.vue'
 import RerankSettingsPanel from './RerankSettingsPanel.vue'
 import SearchSettingsPanel from './SearchSettingsPanel.vue'
 import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
 import type { SearchSettingsForm } from '../../utils/search-settings'
+import { buildElementManagerPatch, elementManagerFormFromConfig, type ElementManagerFormState } from '../../utils/element-manager-form'
+import { cloneModelsConfig } from '../../utils/models-config'
 import AppIcon from '../ui/AppIcon.vue'
 import Tooltip from '../ui/Tooltip.vue'
 import { TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
@@ -35,7 +38,8 @@ const projectStore = useProjectStore()
 type SettingsTab = 'llm' | 'embedding' | 'rerank' | 'completion' | 'search' | 'element-manager' | 'project'
 
 const TABS: Array<{ key: SettingsTab; label: string }> = [
-  { key: 'llm', label: 'LLM 配置' },
+  // 页签内部标识保持 'llm'（D11）：tab 记忆与 initialTab 契约不受更名影响
+  { key: 'llm', label: '模型' },
   { key: 'embedding', label: 'Embedding 配置' },
   { key: 'rerank', label: 'Rerank 配置' },
   { key: 'completion', label: '输入补全' },
@@ -53,12 +57,13 @@ const activeTab = ref<SettingsTab>(props.initialTab ?? restoreTab())
 const tabBar = ref<HTMLElement | null>(null)
 
 // 表单状态（reactive 引用直接传给面板，字段修改经 watch 触发自动保存）
-const llmForm = reactive({
-  baseUrl: '',
-  apiKey: '',
-  model: '',
-  protocol: 'openai' as 'openai' | 'openai-responses' | 'anthropic' | 'gemini',
-})
+
+/**
+ * models 工作副本（多模型接入 W2）：raw 形状（不带视图派生的生效配置/问题列表），
+ * ModelsSettingsPanel 直接在其上增删改；深度 watch 走 600ms 自动保存（models 整组替换语义），
+ * 结构性变更由面板 emit('save-immediately') 触发立即落盘。
+ */
+const modelsForm = reactive<ProjectConfig['models']>({ providers: [], selection: null })
 
 const embeddingForm = reactive({
   baseUrl: '',
@@ -91,15 +96,13 @@ const searchForm = reactive<SearchSettingsForm>({
 })
 
 /** 要素管理员覆盖表单：开关只控制 UI 展开与覆盖是否写入；'' 思考档 = 跟随主 Agent。 */
-const elementManagerForm = reactive({
+const elementManagerForm = reactive<ElementManagerFormState>({
   modelOverride: false,
-  baseUrl: '',
-  apiKey: '',
-  model: '',
-  protocol: 'openai' as 'openai' | 'openai-responses' | 'anthropic' | 'gemini',
-  reasoningEffort: '' as '' | 'off' | 'low' | 'high' | 'max',
+  providerId: '',
+  modelId: '',
+  reasoningLevel: '',
   permissionOverride: false,
-  permissionPreset: 'material' as 'review' | 'material' | 'full',
+  permissionPreset: 'material',
   /** 整理提醒模板（入口重构 W3；'' = 默认模板），落 elementReminder 配置块 */
   reminderTemplate: '',
 })
@@ -107,7 +110,6 @@ const elementManagerForm = reactive({
 const projectForm = reactive({
   ragCandidateLimit: 20,
   ragContextMaxItems: 8,
-  conversationTokenLimit: 12000,
   compressionKeepRecentTurns: 5,
   agentMaxTurns: 0,
   permissionPreset: 'chapter-material' as 'review' | 'chapter' | 'material' | 'chapter-material' | 'full',
@@ -137,12 +139,8 @@ onMounted(async () => {
 
   const config = settingsStore.config
   if (config) {
-    Object.assign(llmForm, {
-      baseUrl: config.llm?.baseUrl ?? '',
-      apiKey: config.llm?.apiKey ?? '',
-      model: config.llm?.model ?? '',
-      protocol: config.llm?.protocol ?? 'openai',
-    })
+    // models 工作副本整体替换（raw 克隆，视图派生字段不进表单）
+    Object.assign(modelsForm, cloneModelsConfig(config.models))
     Object.assign(embeddingForm, {
       baseUrl: config.embedding?.baseUrl ?? '',
       apiKey: config.embedding?.apiKey ?? '',
@@ -169,24 +167,12 @@ onMounted(async () => {
       baseUrl: config.search?.baseUrl ?? '',
       apiKey: config.search?.apiKey ?? '',
     })
-    const elementManager = config.elementManager
-    Object.assign(elementManagerForm, {
-      modelOverride: Boolean(elementManager?.llm),
-      baseUrl: elementManager?.llm?.baseUrl ?? '',
-      apiKey: elementManager?.llm?.apiKey ?? '',
-      model: elementManager?.llm?.model ?? '',
-      protocol: elementManager?.llm?.protocol ?? 'openai',
-      reasoningEffort: elementManager?.llm?.reasoningEffort ?? '',
-      permissionOverride: Boolean(elementManager?.permissionPreset),
-      permissionPreset: elementManager?.permissionPreset ?? 'material',
-      reminderTemplate: config.elementReminder?.template ?? '',
-    })
+    Object.assign(elementManagerForm, elementManagerFormFromConfig(config))
     const settings = config.settings
     if (settings) {
       Object.assign(projectForm, {
         ragCandidateLimit: settings.ragCandidateLimit ?? 20,
         ragContextMaxItems: settings.ragContextMaxItems ?? 8,
-        conversationTokenLimit: settings.conversationTokenLimit ?? 12000,
         compressionKeepRecentTurns: settings.compressionKeepRecentTurns ?? 5,
         agentMaxTurns: settings.agentMaxTurns ?? 0,
         permissionPreset: settings.permissionPreset ?? 'chapter-material',
@@ -201,7 +187,8 @@ onMounted(async () => {
   isInitializing = false
 })
 
-watch(llmForm, () => scheduleSave({ llm: { ...llmForm } }))
+// models 深度 watch：字段编辑走 600ms 自动保存（整组替换语义，补丁发 raw 克隆）
+watch(modelsForm, () => scheduleSave({ models: cloneModelsConfig(modelsForm) }), { deep: true })
 watch(embeddingForm, () => scheduleSave({ embedding: { ...embeddingForm } }))
 watch(rerankForm, () => scheduleSave({ rerank: { ...rerankForm } }))
 watch(completionForm, () => scheduleSave({ completion: { ...completionForm } }))
@@ -209,7 +196,7 @@ watch(searchForm, () => scheduleSave({ search: { ...searchForm } }))
 watch(projectForm, () => scheduleSave({ settings: { ...projectForm } }))
 watch(elementManagerForm, () =>
   scheduleSave({
-    elementManager: buildElementManagerPatch(),
+    elementManager: buildElementManagerPatch(elementManagerForm),
     // 整理提醒模板在独立配置块（浅合并组）；'' 经 core normalize 落盘时剔除 = 回退默认模板
     elementReminder: { template: elementManagerForm.reminderTemplate },
   }),
@@ -225,31 +212,6 @@ watch(activeTab, (tab) => {
 
 // DOM 更新后再量（flush: 'post'）：当前页签的标记已经落到新页签上
 watch(activeTab, () => revealActiveTab(tabBar.value), { flush: 'post' })
-
-/**
- * 要素管理员表单 → 配置覆盖块。开关关闭或模型覆盖残缺（地址/模型未填全）→ 该项不写入
- * （core normalize 对残缺 llm 块也会整组剔除，此处不写等于直接删覆盖）；两项皆空 →
- * 写空对象（patch 带 elementManager 键 = 整组替换语义，空对象落盘时删除块、回退全继承）。
- */
-function buildElementManagerPatch(): ProjectConfigPatch['elementManager'] {
-  const llmComplete = elementManagerForm.modelOverride && elementManagerForm.baseUrl.trim() && elementManagerForm.model.trim()
-  const llm = llmComplete
-    ? {
-      baseUrl: elementManagerForm.baseUrl.trim(),
-      apiKey: elementManagerForm.apiKey,
-      model: elementManagerForm.model.trim(),
-      protocol: elementManagerForm.protocol,
-      ...(elementManagerForm.reasoningEffort ? { reasoningEffort: elementManagerForm.reasoningEffort } : {}),
-    }
-    : undefined
-  const permissionPreset = elementManagerForm.permissionOverride
-    ? elementManagerForm.permissionPreset
-    : undefined
-  return {
-    ...(llm ? { llm } : {}),
-    ...(permissionPreset ? { permissionPreset } : {}),
-  }
-}
 
 /**
  * 表单变化进入自动保存队列：防抖 600ms 后整组落盘。
@@ -469,7 +431,11 @@ function restoreTab(): SettingsTab {
       </nav>
 
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
-        <LlmSettingsPanel v-if="activeTab === 'llm'" :form="llmForm" />
+        <ModelsSettingsPanel
+          v-if="activeTab === 'llm'"
+          :form="modelsForm"
+          @save-immediately="handleSaveImmediately"
+        />
         <EmbeddingSettingsPanel v-else-if="activeTab === 'embedding'" :form="embeddingForm" />
         <RerankSettingsPanel
           v-else-if="activeTab === 'rerank'"
@@ -485,7 +451,7 @@ function restoreTab(): SettingsTab {
         <ElementManagerSettingsPanel
           v-else-if="activeTab === 'element-manager'"
           :form="elementManagerForm"
-          :project-id="projectId"
+          :providers="modelsForm.providers"
           @save-immediately="handleSaveImmediately"
         />
         <ProjectSettingsPanel v-else :form="projectForm" />

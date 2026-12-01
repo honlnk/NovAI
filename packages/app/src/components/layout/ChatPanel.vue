@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ProjectFileNodeView, SkillView } from '@novai/core/services/types'
+import { imageInputToDataUrl } from '@novai/core/services/attachment-service'
 import { checkElementReminder, markElementReminderShown } from '@novai/core/services/element-reminder-service'
 import { useChatStore } from '../../stores/chat'
 import {
@@ -12,12 +13,16 @@ import {
 import { useInlineCompletion } from '../../composables/useInlineCompletion'
 import { useChatFollow } from '../../composables/useChatFollow'
 import { useComposerBridge } from '../../composables/useComposerBridge'
+import { attachmentInputs, useComposerAttachments, type ComposerAttachment } from '../../composables/useComposerAttachments'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
 import AppIcon from '../ui/AppIcon.vue'
 import { TOUCH_PRIMARY_BUTTON, TOUCH_ICON_BUTTON_20, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 import Tooltip from '../ui/Tooltip.vue'
 import MessageItem from '../chat/MessageItem.vue'
+import ComposerAttachmentStrip from '../chat/ComposerAttachmentStrip.vue'
+import ImageLightbox from '../chat/ImageLightbox.vue'
+import type { LightboxImage } from '../chat/lightbox-image'
 import PermissionPresetPicker from '../chat/PermissionPresetPicker.vue'
 import QueueDock from '../chat/QueueDock.vue'
 import SelectionChip from '../chat/SelectionChip.vue'
@@ -50,11 +55,13 @@ import type { ChatRenderItem } from '../../stores/chat-render'
 import { AGENT_ROLE_META } from '../../constants/agent-roles'
 import { composerPlaceholder } from '../../constants/composer-copy'
 import { REPO_URL } from '../../constants/repo'
+import { ATTACHMENT_ACCEPT, ATTACHMENT_COPY, rejectionSummary } from '../../utils/composer-attachments'
 import type { PermissionPreset } from '@novai/core/types/project'
-import type { ReasoningEffort } from '@novai/core/types/ai'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@novai/core/types/chat'
 
-import ReasoningEffortPicker from '../chat/ReasoningEffortPicker.vue'
-import { reasoningEffortLabel, reasoningEffortOptions } from '../../constants/reasoning-efforts'
+import ContextUsageRing from '../chat/ContextUsageRing.vue'
+import ModelMenu from '../chat/ModelMenu.vue'
+import { findSelectedModelRef } from '../../utils/model-availability'
 
 /** 选中引用的数据结构，与 ContentPanel emit 的 selectQuote payload 一致 */
 type SelectionQuote = {
@@ -79,11 +86,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggleSidebar: []
   toggleContentPanel: []
+  /** 展开右侧内容面板（只开不收；点气泡里的附件文件标签时用） */
+  openContentPanel: []
   clearQuote: []
   /** 切换激活大纲，path 为 null 表示关闭 **/
   changeOutline: [path: string | null]
   /** 打开右侧内容面板的写入确认审阅（§8：聊天区只留标记与返回入口） */
   openConfirmReview: []
+  /** 打开设置并定位到「模型」页签（输入框模型菜单的「管理模型」入口，W3） */
+  openModelSettings: []
 }>()
 
 const chatStore = useChatStore()
@@ -121,8 +132,110 @@ const composer = useComposerBridge({
     detectCommands()
     scheduleInlineCompletion()
   },
+  // 粘贴带文件（D15）：文件进预览条，同时有的文字照常插入编辑器
+  onPasteFiles: (files) => {
+    void handleFilesAdded(files)
+  },
 })
 const { draft } = composer
+
+// ===== 附件（图片与文件上传计划 §6.2）=====
+/** 附件入口只给主智能体会话（D5），且要等附件策略取到（限额数值来自策略） */
+const attachmentsEnabled = computed(() => roleMeta.value === null && chatStore.attachmentPolicy !== null)
+const supportsImages = computed(() => chatStore.attachmentPolicy?.supportsImageInput ?? false)
+const attachments = useComposerAttachments({
+  limits: () => chatStore.attachmentPolicy?.limits,
+  supportsImages: () => supportsImages.value,
+})
+/** 文件拖到输入卡片上（放下即添加） */
+const isDraggingOver = ref(false)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+/** 原图浮层正在看的图（气泡里的或预览条里的；null 关闭） */
+const lightboxImage = ref<LightboxImage | null>(null)
+/**
+ * 发送条件：草稿非空，或预览条里有附件（D8 只有附件也能发）。
+ * 有图片还在处理、或当前模型不支持图片而预览条里有图时不能发。
+ */
+const canSend = computed(() => draft.value.trim() !== '' || !attachments.isEmpty.value)
+const sendBlocked = computed(() => !canSend.value || attachments.isProcessing.value || attachments.imageUnsupported.value)
+const sendButtonTitle = computed(() => {
+  if (attachments.imageUnsupported.value) return ATTACHMENT_COPY.removeImageHint
+  if (attachments.isProcessing.value) return ATTACHMENT_COPY.processing
+  if (chatStore.isRunning) return '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'
+  return '发送'
+})
+
+function openFilePicker() {
+  fileInputRef.value?.click()
+}
+
+/** 三个入口（按钮、粘贴、拖放）收到的文件都走这里：添加，没添加成功的汇总成一条提示 */
+async function handleFilesAdded(files: File[]) {
+  if (!attachmentsEnabled.value || files.length === 0) return
+  const summary = rejectionSummary(await attachments.addFiles(files))
+  if (summary) {
+    showLocalCommandNotice(summary)
+  }
+}
+
+async function handleFileInputChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  // 清掉选择：同一个文件再选一次仍会触发 change
+  input.value = ''
+  await handleFilesAdded(files)
+}
+
+function isFileDrag(event: DragEvent): boolean {
+  return event.dataTransfer?.types.includes('Files') ?? false
+}
+
+function handleDragEnter(event: DragEvent) {
+  if (!isFileDrag(event)) return
+  event.preventDefault()
+  if (attachmentsEnabled.value) isDraggingOver.value = true
+}
+
+function handleDragOver(event: DragEvent) {
+  if (!isFileDrag(event)) return
+  // 不阻止默认行为，浏览器会打开放下的文件（离开应用）；能收附件的会话才高亮
+  event.preventDefault()
+  if (attachmentsEnabled.value) isDraggingOver.value = true
+}
+
+/** 在卡片内部子元素之间移动时也会触发 dragleave：只有真正离开卡片才取消高亮 */
+function handleDragLeave(event: DragEvent) {
+  const card = event.currentTarget as HTMLElement | null
+  if (card && event.relatedTarget instanceof Node && card.contains(event.relatedTarget)) return
+  isDraggingOver.value = false
+}
+
+async function handleDrop(event: DragEvent) {
+  isDraggingOver.value = false
+  if (!isFileDrag(event)) return
+  event.preventDefault()
+  await handleFilesAdded(Array.from(event.dataTransfer?.files ?? []))
+}
+
+/**
+ * 点气泡里的文件标签：在右侧内容面板里以只读方式打开（D13）。
+ * 面板收起时先展开——打开文件只换内容，不管面板可见性；只读由面板判定（参考文件不在可编辑范围）。
+ */
+function handleOpenAttachmentFile(file: FileAttachmentRef) {
+  emit('openContentPanel')
+  void projectStore.openFile(file.path)
+}
+
+/** 点气泡里的缩略图（D13）：图已经落盘，浮层按会话读原图 */
+function openSentImage(image: ImageAttachmentRef) {
+  lightboxImage.value = { kind: 'sent', image }
+}
+
+/** 点预览条里的缩略图：图还没落盘（D12），浮层直接显示内存里的内容，不用先发送 */
+function previewComposerImage(item: ComposerAttachment) {
+  if (item.type !== 'image' || !item.input || item.input.type !== 'image') return
+  lightboxImage.value = { kind: 'composer', fileName: item.fileName, dataUrl: imageInputToDataUrl(item.input) }
+}
 
 // token 高亮词表（W3）：斜杠命令取 labels（含 '/' 前缀），大纲取 '@' + 展示名（与弹层查询口径一致），
 // 技能取 '#' + 文件夹名（#点名，技能包 §3.3）
@@ -147,20 +260,13 @@ function handlePermissionPresetSelect(preset: PermissionPreset) {
   void projectStore.changePermissionPreset(props.projectId, preset)
 }
 
-/** 当前思考强度档位与可选档位（按协议 × 方言过滤，思考强度计划 D3；未配置按 off 显示） */
-const currentReasoningEffort = computed(
-  () => projectStore.currentProject?.config.llm.reasoningEffort ?? 'off',
-)
-const reasoningEffortOptionList = computed(() => {
-  const llm = projectStore.currentProject?.config.llm
-  return reasoningEffortOptions(llm?.protocol ?? 'openai', llm?.baseUrl ?? '')
-})
-const currentReasoningEffortLabel = computed(() => reasoningEffortLabel(currentReasoningEffort.value))
+// ---------- 输入框三件套（多模型接入 W3） ----------
 
-/** 切换思考档位：updateConfig 写回，下一轮请求起生效 */
-function handleReasoningEffortSelect(effort: ReasoningEffort) {
-  void projectStore.changeReasoningEffort(props.projectId, effort)
-}
+/** 上下文用量环：激活会话的用量快照 + 当前所选模型的窗口（分母） */
+const activeContextUsage = computed(() => chatStore.activeContextUsage)
+const selectedModelContextWindow = computed(
+  () => findSelectedModelRef(projectStore.currentProject?.config ?? null)?.contextWindow,
+)
 
 // 最新一条 change-summary 的 id（该面板默认展开文件列表，历史轮折叠成标题行）
 const lastChangeSummaryId = computed(() => {
@@ -361,12 +467,13 @@ watch(
 async function handleSend(mode: 'queue' | 'steer' = 'queue') {
   // 组字期（含 Safari 尾窗）不抢键：此刻清空编辑器会与未提交的组字 DOM 文本竞态，
   // 产生残行/丢字；组字提交后用户再次发送即可（键盘路径已在 handleKeydown 拦截）
-  if (composer.isCompositionActive()) return
+  if (composer.isCompositionActive() || attachments.isProcessing.value || attachments.imageUnsupported.value) return
 
   // 失败回填用未 trim 的原文（§3.1：失败保留用户原文）；发送内容仍取 trim 后文本
   const rawDraft = draft.value
   const draftText = rawDraft.trim()
-  if (!draftText) return
+  // 草稿非空，或预览条里有附件才能发（只有附件没写字时正文是空的，D8）
+  if (!draftText && attachments.isEmpty.value) return
 
   clearSuggestion()
   // 本地斜杠命令拦截（最优先，先于提问改道）：/压缩上下文 等客户端动作是显式操作，
@@ -408,10 +515,12 @@ async function handleSend(mode: 'queue' | 'steer' = 'queue') {
   const quoteText = props.quote?.text
   // 清空走桥（onTextChange 会顺带重置高度与指令状态）
   composer.setDraft('')
+  // 附件整条拿走（预览条清空）；发送失败时原样放回（D12）
+  const sending = attachments.takeAll()
 
   // 自己发消息恒吸底：发送即「要看最新输出」的显式意图
   followAndScrollToBottom()
-  const ok = await chatStore.sendMessage(message, quoteText, mode, displayLabel)
+  const ok = await chatStore.sendMessage(message, quoteText, mode, displayLabel, attachmentInputs(sending))
   if (ok) {
     // 发送成功后清除引用 chip
     emit('clearQuote')
@@ -419,6 +528,7 @@ async function handleSend(mode: 'queue' | 'steer' = 'queue') {
     // 发送失败草稿恢复：填回未 trim 的用户原草稿（dsh restoreFailedDrafts 简化版；
     // 填回的是用户输入的草稿而非替换后的 prompt 全文）
     composer.setDraft(rawDraft)
+    attachments.restore(sending)
   }
 }
 
@@ -530,7 +640,7 @@ function handleKeydown(event: KeyboardEvent) {
   const submitMode = resolveSubmitMode(event, submitOptions)
   if (submitMode) {
     event.preventDefault()
-    if (submitMode === 'steer' && !draft.value.trim()) {
+    if (submitMode === 'steer' && !canSend.value) {
       void steerAllQueued()
       return
     }
@@ -922,6 +1032,8 @@ defineExpose({ prefillDraft })
                     :message="child.message"
                     :streaming="child.message.id === chatStore.streamingMessageId"
                     :newest-change-summary="child.message.id === lastChangeSummaryId"
+                    @open-image="openSentImage"
+                    @open-file="handleOpenAttachmentFile"
                   />
                 </template>
               </TurnProcessGroup>
@@ -935,6 +1047,8 @@ defineExpose({ prefillDraft })
                 :message="item.message"
                 :streaming="item.message.id === chatStore.streamingMessageId"
                 :newest-change-summary="item.message.id === lastChangeSummaryId"
+                @open-image="openSentImage"
+                @open-file="handleOpenAttachmentFile"
               />
             </template>
           </div>
@@ -1045,7 +1159,26 @@ defineExpose({ prefillDraft })
             @reject="chatStore.rejectWriteTool()"
           />
           <!-- 卡片式输入框：Lexical 编辑器 + ghost text 覆盖层 + 工具行（发送按钮） -->
-          <div v-show="!chatStore.pendingQuestion && !structureConfirmation" class="chat-input-card">
+          <div
+            v-show="!chatStore.pendingQuestion && !structureConfirmation"
+            class="chat-input-card"
+            :style="isDraggingOver ? { borderColor: '#3b82f6', boxShadow: '0 0 0 2px rgb(191 219 254)' } : undefined"
+            @dragenter="handleDragEnter"
+            @dragover="handleDragOver"
+            @dragleave="handleDragLeave"
+            @drop="handleDrop"
+          >
+            <!-- 预览条（图片与文件上传计划 §6.2）：编辑器上方，列出这条消息要带的附件；
+                 点图片缩略图在浮层里看大图（图还没落盘，直接显示内存里的内容）。
+                 删除按钮比缩略图高出 6px，卡片上内边距只有 8px，补一点上边距 -->
+            <ComposerAttachmentStrip
+              class="mt-1.5"
+              :items="attachments.items.value"
+              :processing="attachments.isProcessing.value"
+              :image-unsupported="attachments.imageUnsupported.value"
+              @remove="attachments.remove"
+              @preview="previewComposerImage"
+            />
             <!-- 编辑器 + ghost text 覆盖层（斜杠裸发提示或 FIM 补全建议，二者合流）。
                  宿主与占位层叠在同一个网格单元里、谁高谁撑开这一格：占位文字不会被裁掉
                  （窄屏 16px 下带按键说明的占位要占三行，见移动端 UI 适配计划 §3.3） -->
@@ -1075,17 +1208,55 @@ defineExpose({ prefillDraft })
                 @keydown="handleKeydown"
               />
             </div>
-            <!-- 工具行：左侧权限档位，右侧发送（模式感知文案）/ 停止按钮（独立位置，仅运行中显示）。
-                 思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出。
-                 行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
-                 下一行右对齐——按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片（工具行超出视口时
-                 手机浏览器会把整页缩小以塞进屏幕）。思考强度与发送绑成一组不拆开，保持「紧贴发送按钮左侧」 -->
-            <div class="mt-1 flex flex-wrap items-center justify-end gap-2">
-              <div class="mr-auto flex items-center gap-2">
-                <PermissionPresetPicker
-                  :preset="currentPermissionPreset"
-                  @select="handlePermissionPresetSelect"
+            <!-- 工具行（多模型接入 W3 布局）：左侧 = 附件按钮、上下文用量环、模型菜单、权限档位、整理提醒；
+                 右侧 = 停止 / 插话 / 发送不变。
+                 行可换行（移动适配）：左侧项直接铺在行里、不嵌套成组——嵌套组放不下时只会整组伸出卡片
+                 （390 宽下用量环 + 模型触发器 + 权限档位超过行宽，整组被挤到左侧导航栏底下）。
+                 右侧动作组 ml-auto：宽裕时与左侧项同一行、靠右；宽度不够时放不下的项换到下一行——
+                 左侧项靠左、动作组靠右。按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片
+                 （工具行超出视口时手机浏览器会把整页缩小以塞进屏幕）。
+                 用量环 + 模型触发器是唯一允许收缩的一组：行紧时触发器里的模型 ID 按省略号截断，
+                 两者不拆行（否则 360 宽下环会独占一行） -->
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+              <!-- 附件按钮（图片与文件上传计划 D10）：工具行左组的最前面；只给主智能体会话（D5）。
+                   文件选择框放行图片与参考文件；当前模型不支持图片时按钮仍在（参考文件不受影响）。
+                   不参与收缩：行紧时收缩的是用量环 + 模型触发器那一组 -->
+              <Tooltip
+                v-if="attachmentsEnabled"
+                :text="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
+                trigger-class="shrink-0"
+              >
+                <button
+                  type="button"
+                  class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
+                  :class="TOUCH_ICON_BUTTON_20"
+                  :aria-label="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
+                  data-testid="composer-attach-button"
+                  @click="openFilePicker"
+                >
+                  <AppIcon name="paperclip" :size="20" class="h-5 w-5" />
+                </button>
+              </Tooltip>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                :accept="ATTACHMENT_ACCEPT"
+                class="hidden"
+                data-testid="composer-file-input"
+                @change="handleFileInputChange"
+              >
+              <div class="flex min-w-0 items-center gap-2">
+                <ContextUsageRing
+                  :usage="activeContextUsage"
+                  :context-window="selectedModelContextWindow"
                 />
+                <ModelMenu @open-model-settings="emit('openModelSettings')" />
+              </div>
+              <PermissionPresetPicker
+                :preset="currentPermissionPreset"
+                @select="handlePermissionPresetSelect"
+              />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
                      × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
                      提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3）。
@@ -1120,56 +1291,48 @@ defineExpose({ prefillDraft })
                     ><AppIcon name="x" :size="12" /></span>
                   </div>
                 </Transition>
-              </div>
-              <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
-              <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+              <!-- 右侧动作组（ml-auto 靠右；组内放不下时换行、仍靠右） -->
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
+                <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="正在停止…"
+                    disabled
+                  >
+                    <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                  </button>
+                </Tooltip>
+                <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="停止运行"
+                    @click="handleStop"
+                  >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
+                    </svg>
+                  </button>
+                </Tooltip>
+                <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
+                     等待提问期间输入区整体被提问接管，本就不可见 -->
                 <button
-                  class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                  v-if="chatStore.isRunning && !chatStore.pendingQuestion"
+                  class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="正在停止…"
-                  disabled
+                  :disabled="sendBlocked"
+                  title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
+                  @click="handleSend('steer')"
                 >
-                  <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                  插话
                 </button>
-              </Tooltip>
-              <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
-                <button
-                  class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                  :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="停止运行"
-                  @click="handleStop"
-                >
-                  <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-              </Tooltip>
-              <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
-                   等待提问期间输入区整体被提问接管，本就不可见 -->
-              <button
-                v-if="chatStore.isRunning && !chatStore.pendingQuestion"
-                class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
-                :class="TOUCH_PRIMARY_BUTTON"
-                :disabled="!draft.trim()"
-                title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
-                @click="handleSend('steer')"
-              >
-                插话
-              </button>
-              <div class="flex items-center gap-2">
-                <ReasoningEffortPicker
-                  :effort="currentReasoningEffort"
-                  :options="reasoningEffortOptionList"
-                  :label="currentReasoningEffortLabel"
-                  @select="handleReasoningEffortSelect"
-                />
                 <button
                   class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"
-                  :disabled="!draft.trim()"
-                  :title="chatStore.isRunning
-                    ? '排队发送：当前任务跑完后作为新一轮执行（Ctrl/Cmd+Enter 插话）'
-                    : '发送'"
+                  :disabled="sendBlocked"
+                  :title="sendButtonTitle"
                   @click="handleSend('queue')"
                 >
                   {{ chatStore.isRunning ? '排队发送' : '发送' }}
@@ -1180,5 +1343,13 @@ defineExpose({ prefillDraft })
         </div>
       </div>
     </div>
+
+    <!-- 原图浮层（D13）：点气泡里或预览条里的缩略图打开 -->
+    <ImageLightbox
+      :project-id="projectId"
+      :session-id="chatStore.activeSessionId ?? ''"
+      :image="lightboxImage"
+      @close="lightboxImage = null"
+    />
   </section>
 </template>

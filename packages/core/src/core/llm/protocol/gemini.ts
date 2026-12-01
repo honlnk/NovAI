@@ -6,6 +6,7 @@ import {
   resolveApiUrl,
 } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
@@ -13,8 +14,9 @@ import type {
 } from '../../agent/messages'
 
 import { consumeSseData, createRequestTimeout, isUserAbort, STREAM_IDLE_TIMEOUT_MS } from './sse'
-import { AgentAbortedError } from './types'
+import { AgentAbortedError, resolveRequestOptions } from './types'
 import type { ProtocolAdapter, ProtocolLlmEvent, ProtocolLlmInput } from './types'
+import type { ModelUsage } from '../../../types/ai'
 
 /**
  * Gemini generateContent 适配器（POST {base}/v1beta/models/{model}:streamGenerateContent?alt=sse）。
@@ -56,6 +58,7 @@ async function streamGemini(
   let reasoning = ''
   let finishReason: string | undefined
   let safetyStopReason: string | undefined
+  let usage: ModelUsage | undefined
 
   try {
     const response = await fetch(
@@ -99,6 +102,12 @@ async function streamGemini(
 
         if (!isRecord(payload)) {
           return
+        }
+
+        // 用量取最后一块的 usageMetadata（§5.2）：promptTokenCount / candidatesTokenCount /
+        // cachedContentTokenCount
+        if (isRecord(payload.usageMetadata)) {
+          usage = readGeminiUsage(payload.usageMetadata) ?? usage
         }
 
         const candidate = Array.isArray(payload.candidates) && isRecord(payload.candidates[0])
@@ -178,6 +187,7 @@ async function streamGemini(
     // 有函数调用 → tool_calls；否则按线上的 finishReason 归一
     finishReason: toolCalls.length > 0 ? 'tool_calls' : (finishReason ?? 'stop'),
     ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
   }
 
   onEvent({ type: 'finish', response: result })
@@ -200,41 +210,45 @@ function buildGeminiRequestBody(input: ProtocolLlmInput) {
     ],
   }))
 
-  const generationConfig: Record<string, unknown> = {}
-
-  if (input.maxTokens !== undefined) {
-    generationConfig.maxOutputTokens = input.maxTokens
-  }
-
-  // 思考档位缺省按 off 解析，预算 0 也是合法值 → thinkingConfig 恒定下发
-  generationConfig.thinkingConfig = { thinkingBudget: resolveThinkingBudget(input) }
-
-  return {
-    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-    contents: toGeminiContents(input.messages),
-    ...(tools.length ? { tools } : {}),
-    ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
-  }
+  // 基础请求体只有模型、消息、工具；generationConfig（思考预算与最大输出）由目录
+  // 补充规则的映射表达式求值并入（§5.2 / D2）：预算值 0/2048/8192/32768、
+  // generationConfig.maxOutputTokens 与原适配器一致。
+  const opts = resolveRequestOptions(input)
+  return opts.applyOptionMaps(
+    {
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents: toGeminiContents(input.messages),
+      ...(tools.length ? { tools } : {}),
+    },
+    { reasoningLevel: opts.reasoningLevel, maxOutputTokens: opts.maxOutputTokens },
+  ) as Record<string, unknown>
 }
 
 /**
- * 思考档位 → thinkingConfig.thinkingBudget（思考强度计划 D2 映射表 gemini 列，拍定值；缺省档按 off 解析）。
- * gemini 以预算数值表达强度：0 = 显式关闭；1-32768 思考预算上限。
+ * gemini 用量块 → ModelUsage：promptTokenCount / candidatesTokenCount /
+ * cachedContentTokenCount。
  */
-function resolveThinkingBudget(input: ProtocolLlmInput): number {
-  const effort = input.reasoningEffort ?? 'off'
-
-  if (effort === 'off') {
-    return 0
+function readGeminiUsage(raw: Record<string, unknown>): ModelUsage | undefined {
+  const inputTokens = typeof raw.promptTokenCount === 'number' ? raw.promptTokenCount : undefined
+  const outputTokens = typeof raw.candidatesTokenCount === 'number' ? raw.candidatesTokenCount : undefined
+  if (inputTokens === undefined || outputTokens === undefined) {
+    return undefined
   }
-
-  return effort === 'low' ? 2048 : effort === 'high' ? 8192 : 32768
+  const cachedTokens = typeof raw.cachedContentTokenCount === 'number' && raw.cachedContentTokenCount > 0
+    ? raw.cachedContentTokenCount
+    : undefined
+  return {
+    inputTokens,
+    outputTokens,
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+  }
 }
 
 type GeminiPart =
   | { text: string; thought?: true }
   | { functionCall: { name: string; args: Record<string, unknown> }; thoughtSignature?: string }
   | { functionResponse: { name: string; response: { result: string } } }
+  | { inlineData: { mimeType: string; data: string } }
 
 type GeminiContent = {
   role: 'user' | 'model'
@@ -255,7 +269,16 @@ function toGeminiContents(messages: AgentMessage[]): GeminiContent[] {
     }
 
     if (message.role === 'user') {
-      result.push({ role: 'user', parts: [{ text: message.content }] })
+      // 有图时在文字部分之后追加 inlineData（媒体类型 + 纯 base64）；没带上数据的图换成
+      // 占位文字接在正文后面（D3）。无图消息的线格式与此前逐字节相同
+      const { inline, placeholders } = splitUserImages(message)
+      result.push({
+        role: 'user',
+        parts: [
+          { text: userTextWithPlaceholders(message.content, placeholders) },
+          ...inline.map((image) => ({ inlineData: { mimeType: image.mediaType, data: image.base64 } })),
+        ],
+      })
       continue
     }
 
