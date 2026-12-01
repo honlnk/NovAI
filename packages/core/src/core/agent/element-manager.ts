@@ -1,6 +1,7 @@
 import { createAgentTools, type AgentRunnableTool, type AgentRunnableToolMap } from './tools'
 import { PROJECT_STRUCTURE_SECTION } from './prompt'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
+import { resolveSelection } from './model-selection'
 
 /**
  * 要素管理员子智能体（《要素园丁子代理设计》v3 起源，角色机制 W3 起会话化）。
@@ -254,9 +255,10 @@ function guardElementsScope(tool: AgentRunnableTool): AgentRunnableTool {
 }
 
 /**
- * 要素管理员运行配置合成（Phase 2 计划 D1/D2/D5）：
+ * 要素管理员运行配置合成（Phase 2 计划 D1/D2/D5；多模型接入 D14 改引用模型）：
  * - 无覆盖块 → 原样返回（动态继承：每次委派/唤醒时取主配置当时值）；
- * - llm 覆盖整组展开（normalize 已保证残缺块不落盘，此处覆盖字段必齐全）；
+ * - model 覆盖 = 替换 models.selection 为引用的供应商/模型；档位取覆盖指定的，
+ *   没指定则跟随主 Agent 当前档位；引用失效（供应商/模型缺失或停用）回退主选择；
  * - permissionPreset 覆盖写进 settings——判定链（permission.ts 读
  *   project.config.settings.permissionPreset）无感知地双向生效：放宽与收紧都正确。
  * - 合成结果仅在要素管理员运行内存中存在，不落盘；运行中主配置变更不影响本次（按次定格，D5）。
@@ -266,11 +268,29 @@ export function mergeElementManagerOverrides(config: ProjectConfig): ProjectConf
   if (!elementManager) {
     return config
   }
-  const llm = elementManager.llm ? { ...config.llm, ...elementManager.llm } : config.llm
+  let selection = config.models.selection
+  if (elementManager.model) {
+    const override: ProjectConfig['models']['selection'] = {
+      providerId: elementManager.model.providerId,
+      modelId: elementManager.model.modelId,
+      // 档位：覆盖指定的优先；未指定则跟随主 Agent 当前档位（undefined 由解析层落到第一档——
+      // 但主选择有显式档位时继承它，保持「跟随主 Agent」语义）
+      ...(elementManager.model.reasoningLevel
+        ? { reasoningLevel: elementManager.model.reasoningLevel }
+        : config.models.selection?.reasoningLevel
+          ? { reasoningLevel: config.models.selection.reasoningLevel }
+          : {}),
+    }
+    // 引用可解析（供应商/模型存在且启用）才替换；失效回退主选择
+    const referenced = resolveSelection(config, override)
+    if (referenced && referenced.provider.models.some((entry) => entry.modelId === override.modelId)) {
+      selection = override
+    }
+  }
   const permissionPreset = elementManager.permissionPreset ?? config.settings.permissionPreset
   return {
     ...config,
-    llm,
+    models: { ...config.models, selection },
     settings: { ...config.settings, permissionPreset },
   }
 }

@@ -23,7 +23,7 @@ vi.mock('../../stores/settings', () => ({
   }),
 }))
 
-const TAB_LABELS = ['LLM 配置', 'Embedding 配置', 'Rerank 配置', '输入补全', '联网搜索', '要素管理', '项目设置']
+const TAB_LABELS = ['模型', 'Embedding 配置', 'Rerank 配置', '输入补全', '联网搜索', '要素管理', '项目设置']
 /** 窄屏几何：页签条可见宽 328px；页签宽 100px，在条的内容坐标里从 8px 起每 110px 一个 */
 const BAR_WIDTH = 328
 const tabLeft = (index: number) => 8 + index * 110

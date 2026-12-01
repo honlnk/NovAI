@@ -1,3 +1,4 @@
+import type { ModelUsage } from '../../types/ai'
 import type { FileChange } from '../tools/types'
 
 export type AgentToolName =
@@ -149,6 +150,8 @@ export type AgentAssistantResponse = {
   thinkingSignature?: string
   toolCalls: AgentToolCall[]
   finishReason?: string
+  /** 服务商上报的本次调用用量（多模型接入计划 §5.4）；解析不到时缺省，上层回退字符估算。 */
+  usage?: ModelUsage
   diagnostics?: AgentLlmDiagnostics
 }
 

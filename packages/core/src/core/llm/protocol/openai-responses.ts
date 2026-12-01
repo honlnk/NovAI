@@ -14,8 +14,9 @@ import type {
 } from '../../agent/messages'
 
 import { consumeSseData, createRequestTimeout, isUserAbort, STREAM_IDLE_TIMEOUT_MS } from './sse'
-import { AgentAbortedError } from './types'
+import { AgentAbortedError, resolveRequestOptions } from './types'
 import type { ProtocolAdapter, ProtocolLlmEvent, ProtocolLlmInput } from './types'
+import type { ModelUsage } from '../../../types/ai'
 
 type PendingFunctionCall = {
   callId?: string
@@ -60,6 +61,7 @@ async function streamOpenAiResponses(
   let content = ''
   let reasoning = ''
   let finishReason: string | undefined
+  let usage: ModelUsage | undefined
   let failureMessage: string | undefined
 
   try {
@@ -129,11 +131,15 @@ async function streamOpenAiResponses(
             break
           }
           case 'response.completed': {
-            const output = isRecord(payload.response) && Array.isArray(payload.response.output)
-              ? payload.response.output
+            const response = isRecord(payload.response) ? payload.response : undefined
+            const output = response && Array.isArray(response.output)
+              ? response.output
               : []
             const hasFunctionCall = output.some((item) => isRecord(item) && item.type === 'function_call')
             finishReason = hasFunctionCall || functionCalls.size > 0 ? 'tool_calls' : 'stop'
+            if (response && isRecord(response.usage)) {
+              usage = readResponsesUsage(response.usage)
+            }
             break
           }
           case 'response.incomplete': {
@@ -183,6 +189,7 @@ async function streamOpenAiResponses(
     toolCalls,
     finishReason: finishReason ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'),
     ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
   }
 
   onEvent({ type: 'finish', response: result })
@@ -202,30 +209,40 @@ function buildResponsesRequestBody(input: ProtocolLlmInput) {
     parameters: tool.function.parameters,
   }))
 
-  return {
-    model: input.model.trim(),
-    stream: true,
-    ...(instructions ? { instructions } : {}),
-    input: toResponsesInput(input.messages),
-    ...(tools.length ? { tools } : {}),
-    ...(input.maxTokens !== undefined ? { max_output_tokens: input.maxTokens } : {}),
-    ...resolveThinkingWire(input),
-  }
+  // 基础请求体只有模型、流式、消息、工具；思考字段与最大输出由目录映射表达式求值并入（§5.2）。
+  const opts = resolveRequestOptions(input)
+  return opts.applyOptionMaps(
+    {
+      model: input.model.trim(),
+      stream: true,
+      ...(instructions ? { instructions } : {}),
+      input: toResponsesInput(input.messages),
+      ...(tools.length ? { tools } : {}),
+    },
+    { reasoningLevel: opts.reasoningLevel, maxOutputTokens: opts.maxOutputTokens },
+  ) as Record<string, unknown>
 }
 
 /**
- * 思考档位 → reasoning.effort（思考强度计划 D2 映射表 responses 列；缺省档按 off 解析——默认关闭）。
- * Responses API 无关闭思考参数（gpt-5 系列默认思考、关不掉），off 不传（UI 侧也不显示该档）；
- * effort 档位集合无 max，降级 high。
+ * Responses 用量块 → ModelUsage（§5.2）：response.usage 的 input_tokens / output_tokens /
+ * input_tokens_details.cached_tokens。
  */
-function resolveThinkingWire(input: ProtocolLlmInput) {
-  const effort = input.reasoningEffort ?? 'off'
-
-  if (effort === 'off') {
-    return {}
+function readResponsesUsage(raw: Record<string, unknown>): ModelUsage | undefined {
+  const inputTokens = typeof raw.input_tokens === 'number' ? raw.input_tokens : undefined
+  const outputTokens = typeof raw.output_tokens === 'number' ? raw.output_tokens : undefined
+  if (inputTokens === undefined || outputTokens === undefined) {
+    return undefined
   }
-
-  return { reasoning: { effort: effort === 'max' ? 'high' : effort } }
+  const cachedTokens = (() => {
+    if (!isRecord(raw.input_tokens_details)) return undefined
+    const cached = raw.input_tokens_details.cached_tokens
+    return typeof cached === 'number' ? cached : undefined
+  })()
+  return {
+    inputTokens,
+    outputTokens,
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+  }
 }
 
 type ResponsesInputItem =

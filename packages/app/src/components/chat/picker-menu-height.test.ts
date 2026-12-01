@@ -1,17 +1,51 @@
 // @vitest-environment happy-dom
 /**
- * 档位菜单限高（权限档位 / 思考强度选择器共用）：菜单向上弹出，限高按定位祖先上沿到可视区顶的余量算——
+ * 菜单限高（权限档位 / 模型菜单共用）：菜单向上弹出，限高按定位祖先上沿到可视区顶的余量算——
  * 矮视口 / 软键盘弹出时不出视口顶边，超出部分内滚。菜单打开期间视口或可视区变了要重量
  * （移动端 UI 适配计划阶段 5 真机验收：键盘弹着时点按钮，键盘被点收起，菜单却还按矮视口限高）。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
-import { REASONING_EFFORT_OPTIONS } from '../../constants/reasoning-efforts'
+import type { ProjectConfigView } from '@novai/core/services/types'
+import type { ProviderConfig } from '@novai/core/types/project'
+import { resolveProviderModelEntryView } from '@novai/core/services/mappers'
 import PermissionPresetPicker from './PermissionPresetPicker.vue'
-import ReasoningEffortPicker from './ReasoningEffortPicker.vue'
+import ModelMenu from './ModelMenu.vue'
 import { PICKER_MENU_MAX_HEIGHT, pickerMenuMaxHeight } from './picker-menu-height'
+
+/** 模型菜单的项目配置夹具：一个可用供应商 + 一个可用模型，selection 指向它（视图形状，带生效配置） */
+const menuConfigFixture = (() => {
+  const provider: ProviderConfig = {
+    providerId: 'deepseek',
+    templateId: 'deepseek',
+    name: 'DeepSeek',
+    enabled: true,
+    api: { type: 'anthropic', baseUrl: 'https://api.deepseek.com/anthropic' },
+    apiKey: 'sk-test',
+    models: [{ modelId: 'deepseek-flash', enabled: true, useRecommendedConfig: true, config: {} }],
+  }
+  const viewProvider = {
+    ...provider,
+    models: provider.models.map((entry) => resolveProviderModelEntryView(provider, entry)),
+  }
+  return {
+    version: 2,
+    project: { name: '测试书', createdAt: '', updatedAt: '' },
+    models: {
+      providers: [viewProvider],
+      selection: { providerId: 'deepseek', modelId: 'deepseek-flash' },
+    },
+  } as unknown as ProjectConfigView
+})()
+
+vi.mock('../../stores/project', () => ({
+  useProjectStore: () => ({
+    currentProject: { id: 'p1', config: menuConfigFixture },
+  }),
+}))
 
 const originalOffsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
 const originalVisualViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport')
@@ -50,6 +84,10 @@ function mockVisualViewport(offsetTop: number) {
 function menuAnchoredAtTop(top: number) {
   return { offsetParent: { getBoundingClientRect: () => ({ top }) as DOMRect } } as unknown as HTMLElement
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
 
 describe('pickerMenuMaxHeight 菜单限高', () => {
   afterEach(() => {
@@ -95,13 +133,11 @@ describe('选择器接线：打开菜单时按定位祖先位置写限高', () =
     expect(menu.classes()).toContain('overflow-y-auto')
   })
 
-  it('思考强度：余量充足时限高 360px', async () => {
+  it('模型菜单：余量充足时限高 360px', async () => {
     mockMenuAnchorTop(720)
-    const wrapper = mount(ReasoningEffortPicker, {
-      props: { effort: 'high', options: REASONING_EFFORT_OPTIONS, label: '高' },
-    })
+    const wrapper = mount(ModelMenu, { props: {} })
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('[data-testid="model-menu-trigger"]').trigger('click')
     await flushPromises()
 
     const menu = wrapper.find('[role="menu"]')
@@ -132,12 +168,10 @@ describe('选择器接线：菜单打开期间视口或可视区变化时重量'
     expect(maxHeightOf(wrapper)).toContain('max-height: 360px')
   })
 
-  it('思考强度：视口变矮（转屏、键盘弹出）时限高跟着收紧', async () => {
+  it('模型菜单：视口变矮（转屏、键盘弹出）时限高跟着收紧', async () => {
     mockMenuAnchorTop(503)
-    const wrapper = mount(ReasoningEffortPicker, {
-      props: { effort: 'high', options: REASONING_EFFORT_OPTIONS, label: '高' },
-    })
-    await wrapper.find('button').trigger('click')
+    const wrapper = mount(ModelMenu, { props: {} })
+    await wrapper.find('[data-testid="model-menu-trigger"]').trigger('click')
     await flushPromises()
     expect(maxHeightOf(wrapper)).toContain('max-height: 360px')
 

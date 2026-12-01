@@ -1,5 +1,5 @@
 import type { ForeshadowingStatusMode, PermissionPreset, ProjectConfig, SearchConfig } from '../types/project'
-import type { ReasoningEffort } from '../types/ai'
+import type { ModelUsage } from '../types/ai'
 import type { AgentRoleId } from '../core/agent/roles'
 import type { PlanScanIssue } from '../types/plans'
 import type {
@@ -19,9 +19,7 @@ import type {
 import type { AttachmentInput, AttachmentRef, FileChangeCoords } from '../types/chat'
 import type { ATTACHMENT_LIMITS } from '../core/agent/attachments'
 
-// app 层的合法导入面（services/*、types/*）；思考档位可见性按协议 × 方言过滤时使用
-export { isDeepSeekDialect } from '../core/ai/shared'
-/** 会话角色 id（缺省即主角色）：会话列表分组 / 角色横幅 / 直聊入口用 */
+// app 层的合法导入面（services/*、types/*）
 export type { AgentRoleId } from '../core/agent/roles'
 
 export type ProjectFileNodeView = {
@@ -38,14 +36,10 @@ export type ProjectConfigView = {
     createdAt: string
     updatedAt: string
   }
-  llm: {
-    baseUrl: string
-    apiKey: string
-    model: string
-    /** LLM 服务的 API 协议；四协议生成链路均已接入（适配层 core/llm/protocol/）。 */
-    protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
-    /** 思考强度档位（输入框选择器写回，四档）；未配置 = 请求层按 off 解析（默认关闭）。 */
-    reasoningEffort?: ReasoningEffort
+  /** 多供应商多模型配置（多模型接入计划 §5.1/§6 W1）；每个模型带算好的生效配置。 */
+  models: {
+    providers: ProviderView[]
+    selection: ProjectConfig['models']['selection']
   }
   embedding: {
     baseUrl: string
@@ -70,8 +64,8 @@ export type ProjectConfigView = {
   }
   search: SearchConfig
   /**
-   * 要素管理员子代理覆盖配置（Phase 2 计划 D2-D5）：可选块，无值 = 全继承主 Agent
-   * 当前配置（每次委派时动态取值）。类型与语义见 types/project.ts。
+   * 要素管理员子代理覆盖配置（Phase 2 计划 D2-D5；多模型接入 D14 改引用模型）：
+   * 可选块，无值 = 全继承主 Agent 当前配置（每次委派时动态取值）。类型与语义见 types/project.ts。
    */
   elementManager?: ProjectConfig['elementManager']
   /** 要素整理提醒（入口重构 W3）：模板可配 + 上次提醒时间戳；类型与语义见 types/project.ts。 */
@@ -79,7 +73,6 @@ export type ProjectConfigView = {
   settings: {
     ragCandidateLimit: number
     ragContextMaxItems: number
-    conversationTokenLimit: number
     compressionKeepRecentTurns: number
     agentMaxTurns: number
     /** 写工具权限档位（五档，判定规则见 core/agent/permission.ts） */
@@ -96,7 +89,18 @@ export type ProjectConfigView = {
 
 export type ProjectInfoView = ProjectConfigView['project']
 
-export type LlmConfigView = ProjectConfigView['llm']
+
+/** 供应商视图：模型条目带目录解析出的生效配置与完整性问题（计划 §5.1）。 */
+export type ProviderView = Omit<ProjectConfig['models']['providers'][number], 'models'> & {
+  models: Array<ProjectConfig['models']['providers'][number]['models'][number] & {
+    /** 生效配置 = 目录解析叠加手动配置（含推荐值）；界面直接读，不重复实现规则。 */
+    effectiveConfig: import('../core/model-catalog/types').ModelConfigData
+    /** 完整性问题；空数组 = 配置完整可用。 */
+    issues: import('../core/model-catalog/types').CatalogIssue[]
+  }>
+}
+
+export type ModelsConfigView = ProjectConfigView['models']
 
 export type EmbeddingConfigView = ProjectConfigView['embedding']
 
@@ -110,7 +114,11 @@ export type ProjectSettingsView = ProjectConfigView['settings']
 
 export type ProjectConfigPatch = Partial<{
   project: Partial<ProjectInfoView>
-  llm: Partial<LlmConfigView>
+  /**
+   * models 整组替换语义：带此键即替换整个 models 块（供应商列表 + 选择）。
+   * 归一化（剔非法条目、清空失效选择）发生在写盘时的 normalize。
+   */
+  models: ProjectConfig['models']
   embedding: Partial<EmbeddingConfigView>
   rerank: Partial<RerankConfigView>
   completion: Partial<CompletionConfigView>
@@ -128,6 +136,17 @@ export type ProjectConfigPatch = Partial<{
 export type ConnectionTestResultView = {
   ok: boolean
   message: string
+}
+
+/**
+ * LLM 连接测试输入（多模型接入 W2 起与旧 llm 视图解耦）：设置页「模型」页签的
+ * 模型行「测试连接」按供应商连接信息 + 模型 ID 组装，不经过 selection。
+ */
+export type LlmConnectionTestInput = {
+  baseUrl: string
+  apiKey: string
+  model: string
+  protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
 }
 
 /** 拉取模型列表的输入；protocol 仅 LLM 配置使用，其余配置固定 OpenAI 兼容协议。 */
@@ -756,10 +775,24 @@ export type ChatSessionView = {
   changedFileCount?: number
   /** 收件箱队列快照（QueueDock 切换会话时重建用） */
   queuedMessages?: QueuedMessageView[]
+  /** 当前会话最近一次模型调用的用量快照（§5.4 随会话落盘；输入框用量环重载恢复用）。 */
+  contextUsage?: ChatSessionViewContextUsage
   /** 会话标题，可选以兼容旧 view */
   title?: string
   createdAt?: string
   updatedAt?: string
+}
+
+/** 会话视图的用量快照形状（core 会话状态 contextUsage 的透传，多模型计划 §5.4/D15）。 */
+export type ChatSessionViewContextUsage = {
+  inputTokens: number
+  outputTokens: number
+  cachedTokens?: number
+  reportedTokens: number
+  estimatedTokens: number
+  modelId: string
+  timestamp: number
+  breakdown?: import('../core/agent/model-view').ModelUsageBreakdown
 }
 
 /**
@@ -906,7 +939,20 @@ export type AgentUiEvent =
   /** 思考流增量（瞬态渲染态）；与正文 delta 共享 messageId，思考先于正文，正文开始即收起思考块。 */
   | { type: 'message-reasoning-delta'; sessionId: string; messageId: string; text: string }
   | { type: 'model-start'; sessionId: string; step: number }
-  | { type: 'model-finish'; sessionId: string; step: number; toolCallCount: number; finishReason?: string }
+  /**
+   * 模型调用收敛（§5.4）：带服务商上报用量时 store 按会话保存为显示值；
+   * usage 缺省 = 上报值已失效（压缩重置），界面按 estimatedTokens 回退估算显示。
+   */
+  | {
+    type: 'model-finish'
+    sessionId: string
+    step: number
+    toolCallCount: number
+    finishReason?: string
+    usage?: ModelUsage
+    estimatedTokens?: number
+    breakdown?: import('../core/agent/model-view').ModelUsageBreakdown
+  }
   | { type: 'tool-call'; sessionId: string; toolCall: ToolCallView }
   | { type: 'tool-result'; sessionId: string; toolResult: ToolResultView }
   /** 写工具落盘后广播（载荷为完整账本记录）；文件树刷新用。 */

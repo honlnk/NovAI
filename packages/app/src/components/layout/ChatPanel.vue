@@ -57,11 +57,11 @@ import { composerPlaceholder } from '../../constants/composer-copy'
 import { REPO_URL } from '../../constants/repo'
 import { ATTACHMENT_ACCEPT, ATTACHMENT_COPY, rejectionSummary } from '../../utils/composer-attachments'
 import type { PermissionPreset } from '@novai/core/types/project'
-import type { ReasoningEffort } from '@novai/core/types/ai'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@novai/core/types/chat'
 
-import ReasoningEffortPicker from '../chat/ReasoningEffortPicker.vue'
-import { reasoningEffortLabel, reasoningEffortOptions } from '../../constants/reasoning-efforts'
+import ContextUsageRing from '../chat/ContextUsageRing.vue'
+import ModelMenu from '../chat/ModelMenu.vue'
+import { findSelectedModelRef } from '../../utils/model-availability'
 
 /** 选中引用的数据结构，与 ContentPanel emit 的 selectQuote payload 一致 */
 type SelectionQuote = {
@@ -93,6 +93,8 @@ const emit = defineEmits<{
   changeOutline: [path: string | null]
   /** 打开右侧内容面板的写入确认审阅（§8：聊天区只留标记与返回入口） */
   openConfirmReview: []
+  /** 打开设置并定位到「模型」页签（输入框模型菜单的「管理模型」入口，W3） */
+  openModelSettings: []
 }>()
 
 const chatStore = useChatStore()
@@ -258,20 +260,13 @@ function handlePermissionPresetSelect(preset: PermissionPreset) {
   void projectStore.changePermissionPreset(props.projectId, preset)
 }
 
-/** 当前思考强度档位与可选档位（按协议 × 方言过滤，思考强度计划 D3；未配置按 off 显示） */
-const currentReasoningEffort = computed(
-  () => projectStore.currentProject?.config.llm.reasoningEffort ?? 'off',
-)
-const reasoningEffortOptionList = computed(() => {
-  const llm = projectStore.currentProject?.config.llm
-  return reasoningEffortOptions(llm?.protocol ?? 'openai', llm?.baseUrl ?? '')
-})
-const currentReasoningEffortLabel = computed(() => reasoningEffortLabel(currentReasoningEffort.value))
+// ---------- 输入框三件套（多模型接入 W3） ----------
 
-/** 切换思考档位：updateConfig 写回，下一轮请求起生效 */
-function handleReasoningEffortSelect(effort: ReasoningEffort) {
-  void projectStore.changeReasoningEffort(props.projectId, effort)
-}
+/** 上下文用量环：激活会话的用量快照 + 当前所选模型的窗口（分母） */
+const activeContextUsage = computed(() => chatStore.activeContextUsage)
+const selectedModelContextWindow = computed(
+  () => findSelectedModelRef(projectStore.currentProject?.config ?? null)?.contextWindow,
+)
 
 // 最新一条 change-summary 的 id（该面板默认展开文件列表，历史轮折叠成标题行）
 const lastChangeSummaryId = computed(() => {
@@ -1213,43 +1208,55 @@ defineExpose({ prefillDraft })
                 @keydown="handleKeydown"
               />
             </div>
-            <!-- 工具行：左侧权限档位，右侧发送（模式感知文案）/ 停止按钮（独立位置，仅运行中显示）。
-                 思考强度入口紧贴发送按钮左侧（各家 agent 产品的习惯位），弹层右锚向上弹出。
-                 行可换行（移动适配）：左组 mr-auto 吃掉本行余量，其余动作靠右；宽度不够时放不下的动作换到
-                 下一行右对齐——按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片（工具行超出视口时
-                 手机浏览器会把整页缩小以塞进屏幕）。思考强度与发送绑成一组不拆开，保持「紧贴发送按钮左侧」 -->
-            <div class="mt-1 flex flex-wrap items-center justify-end gap-2">
-              <div class="mr-auto flex items-center gap-2">
-                <!-- 附件按钮（图片与文件上传计划 D10）：工具行左组最前面；只给主智能体会话（D5）。
-                     文件选择框放行图片与参考文件；当前模型不支持图片时按钮仍在（参考文件不受影响） -->
-                <Tooltip
-                  v-if="attachmentsEnabled"
-                  :text="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
+            <!-- 工具行（多模型接入 W3 布局）：左侧 = 附件按钮、上下文用量环、模型菜单、权限档位、整理提醒；
+                 右侧 = 停止 / 插话 / 发送不变。
+                 行可换行（移动适配）：左侧项直接铺在行里、不嵌套成组——嵌套组放不下时只会整组伸出卡片
+                 （390 宽下用量环 + 模型触发器 + 权限档位超过行宽，整组被挤到左侧导航栏底下）。
+                 右侧动作组 ml-auto：宽裕时与左侧项同一行、靠右；宽度不够时放不下的项换到下一行——
+                 左侧项靠左、动作组靠右。按钮不压窄（标签是 CJK，压窄会一字一行），也不伸出卡片
+                 （工具行超出视口时手机浏览器会把整页缩小以塞进屏幕）。
+                 用量环 + 模型触发器是唯一允许收缩的一组：行紧时触发器里的模型 ID 按省略号截断，
+                 两者不拆行（否则 360 宽下环会独占一行） -->
+            <div class="mt-1 flex flex-wrap items-center gap-2">
+              <!-- 附件按钮（图片与文件上传计划 D10）：工具行左组的最前面；只给主智能体会话（D5）。
+                   文件选择框放行图片与参考文件；当前模型不支持图片时按钮仍在（参考文件不受影响）。
+                   不参与收缩：行紧时收缩的是用量环 + 模型触发器那一组 -->
+              <Tooltip
+                v-if="attachmentsEnabled"
+                :text="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
+                trigger-class="shrink-0"
+              >
+                <button
+                  type="button"
+                  class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
+                  :class="TOUCH_ICON_BUTTON_20"
+                  :aria-label="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
+                  data-testid="composer-attach-button"
+                  @click="openFilePicker"
                 >
-                  <button
-                    type="button"
-                    class="rounded-lg p-1.5 text-gray-600 transition-colors hover:bg-gray-100"
-                    :class="TOUCH_ICON_BUTTON_20"
-                    :aria-label="supportsImages ? ATTACHMENT_COPY.addButton : ATTACHMENT_COPY.addButtonNoImage"
-                    data-testid="composer-attach-button"
-                    @click="openFilePicker"
-                  >
-                    <AppIcon name="paperclip" :size="20" class="h-5 w-5" />
-                  </button>
-                </Tooltip>
-                <input
-                  ref="fileInputRef"
-                  type="file"
-                  multiple
-                  :accept="ATTACHMENT_ACCEPT"
-                  class="hidden"
-                  data-testid="composer-file-input"
-                  @change="handleFileInputChange"
-                >
-                <PermissionPresetPicker
-                  :preset="currentPermissionPreset"
-                  @select="handlePermissionPresetSelect"
+                  <AppIcon name="paperclip" :size="20" class="h-5 w-5" />
+                </button>
+              </Tooltip>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                :accept="ATTACHMENT_ACCEPT"
+                class="hidden"
+                data-testid="composer-file-input"
+                @change="handleFileInputChange"
+              >
+              <div class="flex min-w-0 items-center gap-2">
+                <ContextUsageRing
+                  :usage="activeContextUsage"
+                  :context-window="selectedModelContextWindow"
                 />
+                <ModelMenu @open-model-settings="emit('openModelSettings')" />
+              </div>
+              <PermissionPresetPicker
+                :preset="currentPermissionPreset"
+                @select="handlePermissionPresetSelect"
+              />
                 <!-- 整理提醒（入口重构 W3）：阈值触发从左滑入，非常驻；点击落模板退回，
                      × 忽略（同一批新增不再弹，之后有新章节会再提醒）。
                      提醒与 × 是并排的两个目标（外壳出边框与底色）：触屏下各自占 44 档（移动端 UI 适配计划 §4.3）。
@@ -1284,49 +1291,43 @@ defineExpose({ prefillDraft })
                     ><AppIcon name="x" :size="12" /></span>
                   </div>
                 </Transition>
-              </div>
-              <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
-              <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+              <!-- 右侧动作组（ml-auto 靠右；组内放不下时换行、仍靠右） -->
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <!-- 停止：纯图标按钮，原生悬停提示改挂通用提示（触屏长按看，移动端 UI 适配计划 §4.2） -->
+                <Tooltip v-if="isStopping" text="正在停止…" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="正在停止…"
+                    disabled
+                  >
+                    <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                  </button>
+                </Tooltip>
+                <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
+                  <button
+                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                    :class="TOUCH_PRIMARY_BUTTON"
+                    aria-label="停止运行"
+                    @click="handleStop"
+                  >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
+                    </svg>
+                  </button>
+                </Tooltip>
+                <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
+                     等待提问期间输入区整体被提问接管，本就不可见 -->
                 <button
-                  class="rounded-lg border border-gray-200 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-400"
+                  v-if="chatStore.isRunning && !chatStore.pendingQuestion"
+                  class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="正在停止…"
-                  disabled
+                  :disabled="sendBlocked"
+                  title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
+                  @click="handleSend('steer')"
                 >
-                  <AppIcon name="loader-circle" :size="20" class="h-5 w-5 animate-spin" />
+                  插话
                 </button>
-              </Tooltip>
-              <Tooltip v-else-if="chatStore.isRunning" text="停止运行" trigger-class="shrink-0">
-                <button
-                  class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                  :class="TOUCH_PRIMARY_BUTTON"
-                  aria-label="停止运行"
-                  @click="handleStop"
-                >
-                  <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-              </Tooltip>
-              <!-- 插话鼠标入口（与 Ctrl/Cmd+Enter 同一条 handleSend('steer') 链路）：运行中才显示；
-                   等待提问期间输入区整体被提问接管，本就不可见 -->
-              <button
-                v-if="chatStore.isRunning && !chatStore.pendingQuestion"
-                class="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-30"
-                :class="TOUCH_PRIMARY_BUTTON"
-                :disabled="sendBlocked"
-                title="插话：下一个工具边界生效，不打断当前任务（等同 Ctrl/Cmd+Enter）"
-                @click="handleSend('steer')"
-              >
-                插话
-              </button>
-              <div class="flex items-center gap-2">
-                <ReasoningEffortPicker
-                  :effort="currentReasoningEffort"
-                  :options="reasoningEffortOptionList"
-                  :label="currentReasoningEffortLabel"
-                  @select="handleReasoningEffortSelect"
-                />
                 <button
                   class="shrink-0 cursor-pointer rounded-lg bg-black px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-30"
                   :class="TOUCH_PRIMARY_BUTTON"

@@ -8,7 +8,8 @@ import {
   replaceRangeWithSummary,
   type ModelView,
 } from './model-view'
-import type { ProjectConfig } from '../../types/project'
+import { buildModelRequestOptions, firstReasoningLevel, type ResolvedModelSelection } from './model-selection'
+import { computeAuxMaxOutput } from './compaction-policy'
 
 /**
  * 上下文压缩（compaction）：照抄 dsh 的算法语义，存储用 ModelView 的区间替换。
@@ -178,7 +179,8 @@ export type CompactionResult = {
  * 用户主动停止（AgentAbortedError）向上传播，由 query 循环的 abort 处理接管。
  */
 export async function runCompaction(input: {
-  config: ProjectConfig
+  /** 压缩摘要走主模型选择：档位固定第一档（D8），最大输出 min(8192, 模型上限)（§5.2 辅助调用）。 */
+  selection: ResolvedModelSelection
   view: ModelView
   retainTokens: number
   signal?: AbortSignal
@@ -198,15 +200,17 @@ export async function runCompaction(input: {
   try {
     response = await streamAgentCompletion(
       {
-        baseUrl: input.config.llm.baseUrl,
-        apiKey: input.config.llm.apiKey,
-        model: input.config.llm.model,
-        protocol: input.config.llm.protocol,
+        baseUrl: input.selection.provider.api.baseUrl,
+        apiKey: input.selection.provider.apiKey,
+        model: input.selection.modelId,
+        protocol: input.selection.provider.api.type,
         messages: buildCompactionRequest(input.view, range),
         tools: [],
-        maxTokens: SUMMARY_MAX_TOKENS,
-        // 辅助请求固定关思考：结构化摘要不需要思考流（DeepSeek 缺省思考开，显式关闭省 token）
-        reasoningEffort: 'off',
+        // 辅助调用：档位取第一档；最大输出 min(需求, 模型上限)（D8/D17）
+        options: buildModelRequestOptions(input.selection, {
+          reasoningLevel: firstReasoningLevel(input.selection),
+          maxOutputTokens: computeAuxMaxOutput(input.selection.effective, SUMMARY_MAX_TOKENS),
+        }),
         signal: input.signal,
       },
       () => {},

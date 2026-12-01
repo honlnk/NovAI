@@ -839,6 +839,21 @@ function createSessionEventForwarder(session: ChatSessionState, ledgerBaseline: 
       })
       return
     }
+    // 服务商用量的界面事件（多模型接入计划 §5.4）：输入框用量环与悬停卡片读取；
+    // usage 缺省 = 上报值已失效（压缩重置），界面回退 estimatedTokens 估算显示
+    if (event.type === 'model-usage') {
+      broadcastAgentEvent({
+        type: 'model-finish',
+        sessionId: session.sessionId,
+        step: event.step,
+        toolCallCount: event.toolCallCount,
+        ...(event.finishReason ? { finishReason: event.finishReason } : {}),
+        ...(event.usage ? { usage: event.usage } : {}),
+        ...(event.estimatedTokens !== undefined ? { estimatedTokens: event.estimatedTokens } : {}),
+        ...(event.breakdown ? { breakdown: event.breakdown } : {}),
+      })
+      return
+    }
     // 收件箱被抽干（首批 claim / steer 抽干点）→ 全量快照广播
     if (event.type === 'inbox-updated') {
       broadcastQueueUpdated(event.session)
@@ -1432,6 +1447,8 @@ function toChatSessionView(session: ChatSessionState, options?: { tailMessages?:
     changedFiles: collectSessionChangedFiles(session),
     changedFileCount: countSessionChangedFiles(session),
     queuedMessages: toQueueView(session),
+    // 最近一次模型调用用量快照（§5.4）：输入框用量环在会话切换/重载时恢复显示
+    ...(session.contextUsage ? { contextUsage: { ...session.contextUsage } } : {}),
     title: session.title,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,

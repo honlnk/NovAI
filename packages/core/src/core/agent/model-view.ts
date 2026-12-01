@@ -151,6 +151,40 @@ export function estimateMessagesTokens(messages: AgentMessage[]): number {
   return total
 }
 
+/** 上下文用量的来源分解（多模型接入计划 D15）：系统提示词 / 工具定义 / 消息历史（含工具结果）。 */
+export type ModelUsageBreakdown = {
+  systemTokens: number
+  toolsTokens: number
+  messagesTokens: number
+}
+
+/**
+ * 按来源分解估算一次请求的 token 构成（§5.4 的估算口径、D15 的三分类图例数据）：
+ * - 系统提示词 = 首条 system 消息 + 其后连续的 `<system-reminder>` 注入块（视图注入语境）；
+ * - 工具定义 = 请求工具 schema 的 JSON 估算；
+ * - 消息历史 = 其余消息（含工具结果与 toolCalls 结构开销）。
+ * 只用于用量环的占比展示，与 estimateTokens 同精度级别。
+ */
+export function estimateUsageBreakdown(view: ModelView, toolSchemas: readonly unknown[]): ModelUsageBreakdown {
+  let index = 0
+  let systemTokens = 0
+  if (view.messages[0]?.role === 'system') {
+    systemTokens += MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(view.messages[0].content)
+    index = 1
+  }
+  while (
+    index < view.messages.length
+    && view.messages[index]!.role === 'user'
+    && view.messages[index]!.content.trimStart().startsWith('<system-reminder>')
+  ) {
+    systemTokens += MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(view.messages[index]!.content)
+    index += 1
+  }
+  const toolsTokens = toolSchemas.length > 0 ? estimateTextTokens(JSON.stringify(toolSchemas)) : 0
+  const messagesTokens = estimateMessagesTokens(view.messages.slice(index))
+  return { systemTokens, toolsTokens, messagesTokens }
+}
+
 /**
  * 文本 token 启发式：CJK 字符按 1 token 计，其余按 ceil(len / 4)。
  *

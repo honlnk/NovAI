@@ -2,44 +2,73 @@
 import { computed } from 'vue'
 
 import { DEFAULT_ELEMENT_REMINDER_TEMPLATE } from '@novai/core/services/element-reminder-service'
+import type { ProviderConfig } from '@novai/core/types/project'
+import { resolveProviderModelEntryView } from '@novai/core/services/mappers'
 import { ELEMENT_MANAGER_PRESET_OPTIONS } from '../../constants/permission-presets'
-import { reasoningEffortOptions } from '../../constants/reasoning-efforts'
-import ModelEndpointFields from './ModelEndpointFields.vue'
+import { reasoningLevelLabel } from '../../constants/reasoning-levels'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import { TOUCH_SWITCH } from '../ui/touch-target'
 
 /**
- * 要素管理员（要素管理子代理）配置面板（Phase 2 计划 W1）。
+ * 要素管理员（要素管理子代理）配置面板（Phase 2 计划 W1；多模型接入 D14 改引用模型）。
  *
  * 两项独立覆盖，缺省全部动态继承主 Agent 当前配置（每次委派时取值）：
- * - 模型覆盖：整理是高认知负荷任务（语义合并/去重/归位），常需要配比主对话更强的模型；
+ * - 模型覆盖：从已配置的供应商/模型里选（不再单独填地址与 Key）；整理是高认知负荷任务
+ *   （语义合并/去重/归位），常需要配比主对话更强的模型；
  * - 确认档位：裁剪三档（仅审阅/素材静默/完全静默，要素管理员只能写 elements/）。
- * 开关关闭 = 删除对应覆盖回退继承；模型覆盖四项填全才生效（残缺块由 core normalize 剔除）。
+ * 开关关闭 = 删除对应覆盖回退继承；模型引用残缺（供应商/模型没选全）不写入补丁
+ * （core normalize 对残缺引用整组剔除，等于删覆盖）。
  */
 const props = defineProps<{
-  projectId: string
   form: {
     modelOverride: boolean
-    baseUrl: string
-    apiKey: string
-    model: string
-    protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
-    /** '' = 跟随主 Agent（缺省）；否则固定四档之一 */
-    reasoningEffort: '' | 'off' | 'low' | 'high' | 'max'
+    providerId: string
+    modelId: string
+    /** '' = 跟随主 Agent（缺省）；否则固定所选模型档位列表中的一档。 */
+    reasoningLevel: string
     permissionOverride: boolean
     permissionPreset: 'review' | 'material' | 'full'
     /** 整理提醒模板（入口重构 W3）；'' = 默认模板 */
     reminderTemplate: string
   }
+  /** 已配置的供应商列表（models 工作副本，raw 形状）；模型档位表从生效配置实时解析。 */
+  providers: ProviderConfig[]
 }>()
 
 const emit = defineEmits<{ 'save-immediately': [] }>()
 
-/** 思考档选项 = 跟随主 Agent + 四档（按协议过滤 off，与输入区选择器同一份口径）。 */
-const effortOptions = computed(() => [
-  { value: '' as const, label: '跟随主 Agent', hint: '沿用主对话模型委派当时的思考档位' },
-  ...reasoningEffortOptions(props.form.protocol, props.form.baseUrl),
-])
+const selectedProvider = computed(
+  () => props.providers.find((provider) => provider.providerId === props.form.providerId) ?? null,
+)
+
+const selectedModel = computed(
+  () => selectedProvider.value?.models.find((model) => model.modelId === props.form.modelId) ?? null,
+)
+
+/** 所选模型的思考档位（从低到高，取生效配置；档位表缺失时为空列表）。 */
+const levelOptions = computed(() => {
+  if (!selectedProvider.value || !selectedModel.value) return []
+  return resolveProviderModelEntryView(selectedProvider.value, selectedModel.value)
+    .effectiveConfig.optionSpecs?.reasoningLevel?.values ?? []
+})
+
+/** 换供应商时清掉不属于它的模型选择；换模型时清掉不属于它的档位（回「跟随主 Agent」）。 */
+function onProviderChange() {
+  if (!props.providers.some((provider) => provider.providerId === props.form.providerId)) {
+    props.form.providerId = ''
+  }
+  if (!selectedModel.value) {
+    props.form.modelId = ''
+  }
+  props.form.reasoningLevel = ''
+}
+
+function onModelChange() {
+  if (!selectedModel.value) {
+    props.form.modelId = ''
+  }
+  props.form.reasoningLevel = ''
+}
 </script>
 
 <template>
@@ -54,7 +83,7 @@ const effortOptions = computed(() => [
     </p>
 
     <div class="mt-4 space-y-4">
-      <!-- 模型覆盖 -->
+      <!-- 模型覆盖（D14：引用已配置模型） -->
       <div class="border-t border-gray-100 pt-4">
         <div class="flex items-start justify-between gap-4">
           <div>
@@ -72,25 +101,60 @@ const effortOptions = computed(() => [
         </div>
 
         <div v-if="form.modelOverride" class="mt-4 space-y-4">
-          <ModelEndpointFields :form="form" purpose="llm" show-protocol />
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label for="element-manager-provider" class="mb-1 block text-sm font-medium text-gray-700">供应商</label>
+              <select
+                id="element-manager-provider"
+                v-model="form.providerId"
+                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
+                data-testid="element-manager-provider"
+                @change="onProviderChange"
+              >
+                <option value="">未选择</option>
+                <option v-for="provider in providers" :key="provider.providerId" :value="provider.providerId">
+                  {{ provider.name }}{{ provider.enabled ? '' : '（已停用）' }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label for="element-manager-model" class="mb-1 block text-sm font-medium text-gray-700">模型</label>
+              <select
+                id="element-manager-model"
+                v-model="form.modelId"
+                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11 disabled:bg-gray-50 disabled:text-gray-400"
+                :disabled="!selectedProvider"
+                data-testid="element-manager-model"
+                @change="onModelChange"
+              >
+                <option value="">未选择</option>
+                <option v-for="model in selectedProvider?.models ?? []" :key="model.modelId" :value="model.modelId">
+                  {{ model.modelId }}{{ model.enabled ? '' : '（已停用）' }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <p v-if="form.modelOverride && !form.providerId" class="text-xs text-amber-600">
+            请在「模型」页签添加供应商后回来选择；未选全时覆盖不生效。
+          </p>
 
           <!-- 思考档（独立于主 Agent 思考档；缺省跟随） -->
           <div>
-            <label class="mb-1 block text-sm font-medium text-gray-700">思考强度</label>
+            <label for="element-manager-level" class="mb-1 block text-sm font-medium text-gray-700">思考强度</label>
             <select
-              v-model="form.reasoningEffort"
-              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11"
+              id="element-manager-level"
+              v-model="form.reasoningLevel"
+              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-gray-500 pointer-coarse:min-h-11 disabled:bg-gray-50 disabled:text-gray-400"
+              :disabled="!selectedModel"
+              data-testid="element-manager-level"
             >
-              <option
-                v-for="option in effortOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
+              <option value="">跟随主 Agent</option>
+              <option v-for="level in levelOptions" :key="level" :value="level">
+                {{ reasoningLevelLabel(level) }}（{{ level }}）
               </option>
             </select>
             <p class="mt-1.5 text-xs text-gray-500">
-              {{ effortOptions.find((option) => option.value === form.reasoningEffort)?.hint }}
+              {{ form.reasoningLevel ? `委派时固定为「${reasoningLevelLabel(form.reasoningLevel)}」档` : '沿用主对话模型委派当时的思考档位' }}
             </p>
           </div>
         </div>
