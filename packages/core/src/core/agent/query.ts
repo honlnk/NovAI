@@ -1,6 +1,12 @@
 import { streamAgentCompletion, AgentAbortedError } from './llm'
 import { runAgentTools } from './tool-orchestration'
-import { attachOutlineReminder } from './prompt'
+import {
+  assembleRequestMessages,
+  buildAttachedFilesList,
+  fileRefsOf,
+  textForModel,
+  toAgentImages,
+} from './attachments'
 import type { ConfirmHandler, ToolExecutionEvent } from './tool-execution'
 import {
   computeRetainTokens,
@@ -11,7 +17,7 @@ import {
 } from './compaction'
 import { buildModelRequestOptions, isSelectionExecutable, MODEL_SELECTION_MISSING_MESSAGE, resolveModelSelection } from './model-selection'
 import { computeCompactionThreshold, computeMainMaxOutput } from './compaction-policy'
-import { appendAssistantMessage, appendToolResults, appendUserMessage, estimateTokens, toRequestMessages, type ModelView } from './model-view'
+import { appendAssistantMessage, appendToolResults, appendUserMessage, estimateTokens, type ModelView } from './model-view'
 import type { ProjectConfig, ProjectSnapshot } from '../../types/project'
 import type { FileChangeRecord, QueuedMessage } from '../../types/chat'
 import type {
@@ -122,7 +128,7 @@ export async function query(input: {
     if (input.steering) {
       const claimed = input.steering.drain()
       for (const message of claimed) {
-        appendUserMessage(view, buildSteeringContent(message))
+        appendUserMessage(view, buildSteeringContent(message), toAgentImages(message.attachments))
         input.onEvent?.({ type: 'steering-message', message })
       }
     }
@@ -139,8 +145,14 @@ export async function query(input: {
       throw error
     }
 
-    // 大纲 reminder 是请求级动态拼接：视图不动，每步请求重新附着到当前最新 user 消息
-    let messages = attachOutlineReminder(toRequestMessages(view), input.outlineReminder)
+    // 大纲 reminder 是请求级动态拼接：视图不动，每步请求重新附着到当前最新 user 消息。
+    // 读图（预算 + 缓存）与它合在同一个请求装配出口里（attachments.ts）
+    let messages = await assembleRequestMessages({
+      view,
+      fs: input.project.fs,
+      config: input.config,
+      outlineReminder: input.outlineReminder,
+    })
 
     input.onEvent?.({ type: 'query-step-start', step })
     input.onEvent?.({
@@ -221,7 +233,12 @@ export async function query(input: {
           }
           if (compactionResult) {
             input.onEvent?.({ type: 'context-compacted', ...compactionResult })
-            messages = attachOutlineReminder(toRequestMessages(view), input.outlineReminder)
+            messages = await assembleRequestMessages({
+              view,
+              fs: input.project.fs,
+              config: input.config,
+              outlineReminder: input.outlineReminder,
+            })
             continue
           }
         }
@@ -304,11 +321,15 @@ export async function query(input: {
   }
 }
 
-/** 插话消息进模型视图的包装：标注「执行中插话」，模型据此优先响应最新意图。session 层 turn 首批与 query 抽干点共用。 */
+/** 插话消息进模型视图的包装：标注「执行中插话」，模型据此优先响应最新意图。session 层 turn 首批与 query 抽干点共用。只有附件没写字时换成引导句（D8）；带参考文件时同样附上清单（D9）。 */
 export function buildSteeringContent(message: QueuedMessage): string {
-  const lines = [`用户插话（任务执行中发送，优先响应最新意图）：${message.text}`]
+  const lines = [`用户插话（任务执行中发送，优先响应最新意图）：${textForModel(message.text, message.attachments)}`]
   if (message.quote?.trim()) {
     lines.push('', '用户引用的内容：', message.quote.trim())
+  }
+  const attachedFilesList = buildAttachedFilesList(fileRefsOf(message.attachments))
+  if (attachedFilesList) {
+    lines.push('', attachedFilesList)
   }
   return lines.join('\n')
 }

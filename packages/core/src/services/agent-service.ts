@@ -24,6 +24,8 @@ import {
   deleteSessionFile,
   listSessionMetas,
 } from '../core/chat/session-store'
+import { persistAttachments } from '../core/chat/attachments-store'
+import { ATTACHMENT_ONLY_TITLE } from '../core/agent/attachments'
 import { getAgentRole } from '../core/agent/roles'
 import type { AgentRoleId } from '../core/agent/roles'
 import { deriveChatTargetFromPath } from '../core/chat/target'
@@ -44,6 +46,7 @@ import {
 } from '../core/agent/element-manager'
 import type { FileChange, WriteConfirmation } from '../core/tools/types'
 import type {
+  AttachmentInput,
   ChatMessage,
   ChatSessionState,
   ChatTargetContext,
@@ -548,6 +551,8 @@ const lastActiveFilePathByProject = new Map<string, string | null>()
  * - mode 'queue'：next-turn 排队，每条独占一个未来 turn（空闲时效果等同直接发送）；
  * - mode 'steer'：next-step 插话，下一个 step 边界整批生效。
  * driver 活着时不重复唤醒（core 闩锁：它在抽干点自己取；停止竞态由 pendingWake 兜底）。
+ * 带附件时先落盘再入队（《图片与文件上传施工计划》§6.6）：校验不过或写文件失败在这里抛错，
+ * 消息不入队，界面把草稿和附件放回输入框。
  */
 export async function enqueueMessage(input: {
   projectId: string
@@ -564,6 +569,8 @@ export async function enqueueMessage(input: {
   activeFilePath?: string | null
   /** 匿名联网配额身份（托管 linkseek 绿灯），由 app 层生成后随消息注入 */
   webClientId?: string
+  /** 附件内容：图片是重编码后的字节，参考文件是原始字节；落盘后入队的消息只带引用 */
+  attachments?: AttachmentInput[]
 }): Promise<{ sessionId: string }> {
   const project = requireRuntimeProject(input.projectId)
 
@@ -573,6 +580,15 @@ export async function enqueueMessage(input: {
   if (!session) {
     throw new Error(`会话不存在或已删除：${input.sessionId}`)
   }
+
+  // 附件只有主智能体收（D5）：要素管理员直聊没有附件入口，这里再兜一道
+  if (input.attachments && input.attachments.length > 0 && session.agent && session.agent !== 'main') {
+    throw new Error('当前会话的角色不支持附件')
+  }
+  // 先落盘、再入队：这里抛错则消息不入队
+  const attachments = input.attachments && input.attachments.length > 0
+    ? await persistAttachments(project.fs, session.sessionId, input.attachments)
+    : undefined
 
   cacheSession(session)
   activeSessionByProject.set(input.projectId, session.sessionId)
@@ -596,6 +612,7 @@ export async function enqueueMessage(input: {
     ...(input.activeFilePath !== undefined ? { activeFilePath: input.activeFilePath } : {}),
     // 显示/指令分离：气泡、队列与自动标题用用户原草稿，内部 prompt 不外露
     ...(input.displayLabel !== undefined ? { displayLabel: input.displayLabel } : {}),
+    ...(attachments ? { attachments } : {}),
   })
   // 耐久入队先于唤醒（刷新后队列还在，不自动消费）
   await enqueueSessionSave({ project, session })
@@ -610,8 +627,9 @@ export async function enqueueMessage(input: {
     titleContext: {
       hadNoUserMessage,
       titleBeforeRun,
-      // 自动标题取用户原草稿（斜杠命令显示命令名+参数，不暴露内部 prompt 全文）
-      firstUserText: input.displayLabel ?? input.text,
+      // 自动标题取用户原草稿（斜杠命令显示命令名+参数，不暴露内部 prompt 全文）；
+      // 只有附件没写字时没有原句可取，标题用「附件消息」（D8）
+      firstUserText: deriveTitleSourceText(input.displayLabel ?? input.text, Boolean(attachments)),
     },
   }).catch((error) => {
     // 唤醒在 driver-start 之前失败（装配 turn 输入读文件出错）：消息已耐久入队，
@@ -620,6 +638,14 @@ export async function enqueueMessage(input: {
     console.error('唤醒 driver 失败，消息保留在队列中', error)
   })
   return { sessionId: session.sessionId }
+}
+
+/** 自动标题的来源文本：斜杠命令取显示草稿；只有附件没写字时用「附件消息」兜底（D8）。 */
+function deriveTitleSourceText(draft: string, hasAttachments: boolean): string {
+  if (!draft.trim() && hasAttachments) {
+    return ATTACHMENT_ONLY_TITLE
+  }
+  return draft
 }
 
 /** 排队消息操作：编辑 / 删除（撤回）/ 立即插话（仅运行中可用，否则报错由 UI toast）。 */
@@ -1548,6 +1574,8 @@ function toChatMessageView(message: ChatMessage, ledger?: FileChangeRecord[]): C
       // 仅 user text 消息有 quote/steered；assistant text 无此字段，undefined 自动忽略
       quote: 'quote' in message ? message.quote : undefined,
       steered: 'steered' in message ? message.steered : undefined,
+      // 仅 user text 消息有附件引用（《图片与文件上传施工计划》D2）；旧消息无此字段
+      ...('attachments' in message && message.attachments ? { attachments: message.attachments } : {}),
       // 思考流仅 assistant text 消息携带（随会话落盘展示，并按协议要求随历史回传）
       ...('reasoning' in message && message.reasoning ? { reasoning: message.reasoning } : {}),
       ...('thinkingSignature' in message && message.thinkingSignature

@@ -33,6 +33,7 @@ import {
   Globe,
   House,
   History,
+  Image,
   Info,
   Library,
   List,
@@ -41,6 +42,7 @@ import {
   MapPin,
   Menu,
   MessageCircleMore,
+  Paperclip,
   Plus,
   RefreshCw,
   Sparkles,
@@ -126,6 +128,9 @@ export const APP_ICONS = {
   timeline: History,
   // 技能包（星火——可复用的写作方法素材，AI 按需加载）
   sparkles: Sparkles,
+  // 附件（图片与文件上传计划 U5：输入框附件按钮、排队行的附件计数、附件区）
+  paperclip: Paperclip,
+  image: Image,
 } as const satisfies Record<string, Component>
 
 export type AppIconName = keyof typeof APP_ICONS

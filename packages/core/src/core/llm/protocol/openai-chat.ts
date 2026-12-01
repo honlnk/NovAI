@@ -1,5 +1,6 @@
 import { createJsonHeaders, extractErrorMessage, normalizeBaseUrl, readJsonResponse, resolveApiUrl } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
@@ -464,6 +465,26 @@ function toOpenAiMessage(message: AgentMessage) {
       // （不产思考的模型没有 reasoning，字段天然缺省，其他兼容后端最多忽略）。
       ...(message.reasoning ? { reasoning_content: message.reasoning } : {}),
       ...(toolCalls?.length ? { tool_calls: toolCalls } : {}),
+    }
+  }
+
+  if (message.role === 'user') {
+    // 无图消息原样返回（线格式不变）；有图时正文变多段数组：文字段在前，图片段在后，
+    // 图片用 image_url 承载 base64 数据链接。没带上数据的图换成占位文字接在正文后面（D3）
+    if (!message.images?.length) {
+      return message
+    }
+    const { inline, placeholders } = splitUserImages(message)
+    const text = userTextWithPlaceholders(message.content, placeholders)
+    if (inline.length === 0) {
+      return { role: 'user', content: text }
+    }
+    return {
+      role: 'user',
+      content: [
+        { type: 'text', text },
+        ...inline.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
+      ],
     }
   }
 

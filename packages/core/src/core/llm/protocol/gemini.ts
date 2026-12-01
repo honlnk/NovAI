@@ -6,6 +6,7 @@ import {
   resolveApiUrl,
 } from '../../ai/shared'
 import { createAgentId } from '../../agent/messages'
+import { splitUserImages, userTextWithPlaceholders } from './user-images'
 import type {
   AgentAssistantResponse,
   AgentMessage,
@@ -247,6 +248,7 @@ type GeminiPart =
   | { text: string; thought?: true }
   | { functionCall: { name: string; args: Record<string, unknown> }; thoughtSignature?: string }
   | { functionResponse: { name: string; response: { result: string } } }
+  | { inlineData: { mimeType: string; data: string } }
 
 type GeminiContent = {
   role: 'user' | 'model'
@@ -267,7 +269,16 @@ function toGeminiContents(messages: AgentMessage[]): GeminiContent[] {
     }
 
     if (message.role === 'user') {
-      result.push({ role: 'user', parts: [{ text: message.content }] })
+      // 有图时在文字部分之后追加 inlineData（媒体类型 + 纯 base64）；没带上数据的图换成
+      // 占位文字接在正文后面（D3）。无图消息的线格式与此前逐字节相同
+      const { inline, placeholders } = splitUserImages(message)
+      result.push({
+        role: 'user',
+        parts: [
+          { text: userTextWithPlaceholders(message.content, placeholders) },
+          ...inline.map((image) => ({ inlineData: { mimeType: image.mediaType, data: image.base64 } })),
+        ],
+      })
       continue
     }
 

@@ -3,6 +3,15 @@ import { SKILLS_DIRECTORY } from '../skills/types'
 
 const TEXT_FILE_EXTENSIONS = ['.md', '.json', '.txt'] as const
 
+/**
+ * 参考文件扩展名（《图片与文件上传施工计划》D9）：用户随消息上传的文本文件落在 references/ 目录，
+ * 智能体要能按路径读回，所以这几种进「可读」集合；写、改、删仍只认上面的三种。
+ * 附件模块（agent/attachments.ts）的限额常量从这里取同一份，界面与服务层不另写。
+ */
+export const REFERENCE_FILE_EXTENSIONS = ['.md', '.txt', '.json', '.csv', '.log', '.xml', '.yaml', '.yml'] as const
+
+const READABLE_TEXT_FILE_EXTENSIONS = [...TEXT_FILE_EXTENSIONS, ...REFERENCE_FILE_EXTENSIONS] as const
+
 export function normalizeProjectPath(path: string): string {
   const normalized = path.trim().replace(/\\/g, '/')
 
@@ -172,6 +181,13 @@ export function protectedLedgerPathError(label: string, path: string): Error {
 export function assertTextFilePath(path: string): void {
   if (!TEXT_FILE_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension))) {
     throw new Error('当前工具只支持 .md、.json、.txt 文本文件')
+  }
+}
+
+/** 读路径的扩展名闸（ReadFile 专用）：可读集合 = 可写集合 + 参考文件白名单（D9）。 */
+export function assertReadableTextFilePath(path: string): void {
+  if (!READABLE_TEXT_FILE_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension))) {
+    throw new Error('当前工具只支持 .md、.json、.txt、.csv、.log、.xml、.yaml、.yml 文本文件')
   }
 }
 

@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 
 import type {
   AgentUiEvent,
   AskUserQuestionRequestView,
+  AttachmentPolicyView,
   ChatSessionView,
   FileChangeConfirmationView,
+  ProjectConfigView,
   RunAgentTurnResult,
 } from '@novai/core/services/types'
+import type { FileAttachmentInput, ImageAttachmentInput } from '@novai/core/types/chat'
 
 import {
   archiveAgentSession,
@@ -22,6 +26,7 @@ import {
   stopAgentRun,
   subscribeAgentEvents,
 } from '@novai/core/services/agent-service'
+import { getAttachmentPolicy } from '@novai/core/services/attachment-service'
 import { HISTORY_PAGE_SIZE, useChatStore } from './chat'
 import { useProjectStore } from './project'
 
@@ -43,6 +48,10 @@ vi.mock('@novai/core/services/agent-service', () => ({
   skipQuestion: vi.fn(),
 }))
 
+vi.mock('@novai/core/services/attachment-service', () => ({
+  getAttachmentPolicy: vi.fn(),
+}))
+
 const mockedCreateSession = vi.mocked(createSession)
 const mockedGetSession = vi.mocked(getSession)
 const mockedListSessions = vi.mocked(listSessions)
@@ -54,6 +63,7 @@ const mockedIsAgentRunActive = vi.mocked(isAgentRunActive)
 const mockedSubscribeAgentEvents = vi.mocked(subscribeAgentEvents)
 const mockedRespondQuestion = vi.mocked(respondQuestion)
 const mockedSkipQuestion = vi.mocked(skipQuestion)
+const mockedGetAttachmentPolicy = vi.mocked(getAttachmentPolicy)
 
 function createSessionView(sessionId: string): ChatSessionView {
   return {
@@ -1114,5 +1124,125 @@ describe('会话归档（交互优化计划 §3）', () => {
       error: new Error('旧 driver 的迟到报错'),
     } as unknown as AgentUiEvent)
     expect(store.runningSessionIds.has('session-x')).toBe(true)
+  })
+})
+
+describe('chat store 附件（图片与文件上传施工计划 §6.5）', () => {
+  const imageInput: ImageAttachmentInput = {
+    type: 'image',
+    fileName: '截图.webp',
+    mediaType: 'image/webp',
+    data: new Uint8Array([1, 2, 3]),
+    width: 2000,
+    height: 1500,
+    thumbnail: 'data:image/png;base64,dGh1bWJuYWls',
+  }
+  const fileInput: FileAttachmentInput = { type: 'file', fileName: '设定集.md', data: new TextEncoder().encode('# 设定') }
+  /** 限额数值照引擎的限额常量抄一份 */
+  const POLICY: AttachmentPolicyView = {
+    supportsImageInput: true,
+    limits: {
+      maxImagesPerMessage: 5,
+      maxFilesPerMessage: 5,
+      requestImageBudgetBytes: 20 * 1024 * 1024,
+      imageMaxEdge: 2000,
+      imagePrimaryQuality: 0.9,
+      imageMaxBase64Bytes: 5 * 1024 * 1024,
+      imageFallbackEdge: 1600,
+      imageFallbackQuality: 0.75,
+      referenceFileMaxBytes: 1024 * 1024,
+      referenceFileExtensions: ['.md', '.txt', '.json', '.csv', '.log', '.xml', '.yaml', '.yml'],
+    },
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useProjectStore().currentProject = { id: 'project-1', name: '项目一', files: [] } as never
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    mockedListSessions.mockResolvedValue([])
+    mockedIsAgentRunActive.mockReturnValue(false)
+    mockedSubscribeAgentEvents.mockReturnValue(() => {})
+    mockedEnqueueMessage.mockResolvedValue({ sessionId: 'session-current' })
+    mockedGetAttachmentPolicy.mockReturnValue(POLICY)
+  })
+
+  it('sendMessage 把附件透传给发送入口；空数组按不带附件处理；引擎拒收时返回 false', async () => {
+    const store = useChatStore()
+    mockedCreateSession.mockResolvedValue(createSessionView('session-current'))
+    await store.createNewSession('project-1', { skipReload: true })
+
+    expect(await store.sendMessage('请看这两份材料', undefined, 'queue', undefined, [imageInput, fileInput])).toBe(true)
+    expect(mockedEnqueueMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: '请看这两份材料',
+      attachments: [imageInput, fileInput],
+    }))
+
+    mockedEnqueueMessage.mockClear()
+    expect(await store.sendMessage('再发一条', undefined, 'queue', undefined, [])).toBe(true)
+    const call = mockedEnqueueMessage.mock.calls[0]![0] as Record<string, unknown>
+    expect(call.attachments).toBeUndefined()
+
+    // 引擎校验或落盘失败：发送入口抛错 → false、状态条给出原因；附件由界面回填
+    mockedEnqueueMessage.mockRejectedValueOnce(new Error('每条消息最多 5 张图片、5 个文件'))
+    expect(await store.sendMessage('带附件', undefined, 'queue', undefined, [imageInput])).toBe(false)
+    expect(store.runStatusType).toBe('error')
+    expect(store.runStatus).toBe('每条消息最多 5 张图片、5 个文件')
+  })
+
+  it('attachmentPolicy 随激活会话所属的项目取；没有会话或项目没打开时为 null', async () => {
+    const store = useChatStore()
+    expect(store.attachmentPolicy).toBeNull()
+    expect(mockedGetAttachmentPolicy).not.toHaveBeenCalled()
+
+    mockedCreateSession.mockResolvedValue(createSessionView('session-current'))
+    await store.createNewSession('project-1', { skipReload: true })
+    await nextTick()
+    expect(mockedGetAttachmentPolicy).toHaveBeenLastCalledWith('project-1')
+    expect(store.attachmentPolicy).toEqual(POLICY)
+
+    // 项目没打开（运行时里没有这个项目）：取不到 → null，输入框据此不收附件
+    mockedGetAttachmentPolicy.mockImplementationOnce(() => {
+      throw new Error('项目未打开')
+    })
+    store.sessionView = { ...store.sessionView!, projectId: 'project-2' }
+    await nextTick()
+    expect(store.attachmentPolicy).toBeNull()
+
+    // 切回已有策略的项目会重新取；没有会话时清空
+    store.sessionView = { ...store.sessionView!, projectId: 'project-1' }
+    await nextTick()
+    expect(store.attachmentPolicy).toEqual(POLICY)
+    store.sessionView = null
+    await nextTick()
+    expect(store.attachmentPolicy).toBeNull()
+    expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(3)
+  })
+
+  it('attachmentPolicy 随项目配置重取：模型菜单切换模型后，「是否支持图片」对着新模型（§13 第 2 条）', async () => {
+    const projectStore = useProjectStore()
+    const store = useChatStore()
+    /** 只带 selection 的配置视图：附件策略只认主模型是谁 */
+    const configOf = (modelId: string): ProjectConfigView =>
+      ({ models: { selection: { providerId: 'p', modelId } } }) as unknown as ProjectConfigView
+    // 项目快照带着配置（changeModelSelection 写回后由 updateCurrentProjectConfig 换掉 config）
+    projectStore.currentProject = { ...projectStore.currentProject!, config: configOf('vision') }
+    mockedGetAttachmentPolicy.mockReturnValue({ ...POLICY, supportsImageInput: true })
+    mockedCreateSession.mockResolvedValue(createSessionView('session-current'))
+    await store.createNewSession('project-1', { skipReload: true })
+    await nextTick()
+    expect(store.attachmentPolicy?.supportsImageInput).toBe(true)
+
+    // 切到不支持图片的模型：配置换成新对象 → 重取，输入框据此拒收图片、发送按钮禁用
+    mockedGetAttachmentPolicy.mockReturnValue({ ...POLICY, supportsImageInput: false })
+    projectStore.currentProject = { ...projectStore.currentProject!, config: configOf('text') }
+    await nextTick()
+    expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(2)
+    expect(store.attachmentPolicy?.supportsImageInput).toBe(false)
+
+    // 换了项目对象但配置没换（例如文件树刷新）：不重取
+    projectStore.currentProject = { ...projectStore.currentProject! }
+    await nextTick()
+    expect(mockedGetAttachmentPolicy).toHaveBeenCalledTimes(2)
   })
 })

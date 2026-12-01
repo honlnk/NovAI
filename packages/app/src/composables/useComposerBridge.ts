@@ -13,6 +13,7 @@ import {
   COMMAND_PRIORITY_CRITICAL,
   createEditor,
   KEY_ENTER_COMMAND,
+  PASTE_COMMAND,
   type ElementNode,
   type Klass,
   type LexicalEditor,
@@ -80,6 +81,12 @@ export interface ComposerBridgeOptions {
    * 为 true 时命令层不再吞掉回车，放行给 plain-text 插件插入换行。
    */
   enterInsertsLineBreak?: () => boolean
+  /**
+   * 粘贴带文件（图片与文件上传计划 D15）：剪贴板里有文件时把文件交给回调进预览条；
+   * 同时还有文字的话放行，文字照常插入编辑器；只有文件时拦下（否则 plain-text 插件会把
+   * 文本类文件的内容当文字插进来）。
+   */
+  onPasteFiles?: (files: File[]) => void
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -228,6 +235,24 @@ export function useComposerBridge(options: ComposerBridgeOptions = {}): Composer
     KEY_ENTER_COMMAND,
     (event) => {
       if (event === null || event.shiftKey || options.enterInsertsLineBreak?.()) {
+        return false
+      }
+      event.preventDefault()
+      return true
+    },
+    COMMAND_PRIORITY_CRITICAL,
+  )
+  // 粘贴带文件：最高优先级截获（D15）。有文件 → 交给回调；剪贴板同时有文字则返回 false
+  // 放行给 plain-text 插件插文字，只有文件则 preventDefault 并拦下。
+  editor.registerCommand(
+    PASTE_COMMAND,
+    (event) => {
+      if (!options.onPasteFiles) return false
+      const clipboard = (event as ClipboardEvent).clipboardData
+      const files = clipboard ? Array.from(clipboard.files ?? []) : []
+      if (files.length === 0) return false
+      options.onPasteFiles(files)
+      if (clipboard && clipboard.getData('text/plain') !== '') {
         return false
       }
       event.preventDefault()

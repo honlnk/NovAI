@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { $setSelection, COMMAND_PRIORITY_CRITICAL, KEY_ENTER_COMMAND } from 'lexical'
+// @vitest-environment happy-dom
+// 粘贴命令的处理要读全局的 ClipboardEvent / File（节点环境没有），所以放在 happy-dom 里跑
+import { describe, expect, it, vi } from 'vitest'
+import { $setSelection, COMMAND_PRIORITY_CRITICAL, KEY_ENTER_COMMAND, PASTE_COMMAND } from 'lexical'
 
 import { useComposerBridge } from './useComposerBridge'
 
 /**
  * 编辑器桥的 headless 单测（输入框富文本化 W1）。
- * 无 DOM root，纯模型层验证：投影、光标双向映射、写入原语、token 替换。
+ * 无 DOM root，纯模型层验证：投影、光标双向映射、写入原语、token 替换、粘贴带文件的截获。
  */
 
 const SLASH_COMMAND_RE = /(?:^|\s)\/([^\s/]*)$/
@@ -254,5 +256,73 @@ describe('useComposerBridge replaceTokenBeforeCaret', () => {
     bridge.setDraft('帮我 #去')
     bridge.replaceTokenBeforeCaret(SKILL_COMMAND_RE, '#去AI味 ')
     expect(bridge.draft.value).toBe('帮我 #去AI味 ')
+  })
+})
+
+/** 真实的 ClipboardEvent（happy-dom 提供）：plain-text 的粘贴处理按构造函数名认事件，假对象会被它忽略 */
+function pasteEvent(overrides: { files?: File[]; text?: string } = {}): ClipboardEvent {
+  const dataTransfer = new DataTransfer()
+  for (const file of overrides.files ?? []) {
+    dataTransfer.items.add(file)
+  }
+  if (overrides.text) {
+    dataTransfer.setData('text/plain', overrides.text)
+  }
+  return new ClipboardEvent('paste', { clipboardData: dataTransfer, bubbles: true, cancelable: true })
+}
+
+/** 普通更新（非 discrete）在下一个宏任务里提交，等它落地再读草稿 */
+function flushEditor(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('useComposerBridge 粘贴带文件（图片与文件上传计划 D15）', () => {
+  const image = () => new File(['png-bytes'], 'image.png', { type: 'image/png' })
+
+  it('只有文件：交给回调并拦下，编辑器里不插任何东西', () => {
+    const pasted: File[][] = []
+    const bridge = useComposerBridge({ onPasteFiles: (files) => pasted.push(files) })
+    bridge.setDraft('已有草稿')
+
+    const handled = bridge.editor.dispatchCommand(PASTE_COMMAND, pasteEvent({ files: [image()] }))
+
+    expect(handled).toBe(true)
+    expect(pasted).toHaveLength(1)
+    expect(pasted[0]![0]!.name).toBe('image.png')
+    expect(bridge.draft.value).toBe('已有草稿')
+  })
+
+  it('文件加文字：文件进回调，文字照常插入编辑器', async () => {
+    const pasted: File[][] = []
+    const bridge = useComposerBridge({ onPasteFiles: (files) => pasted.push(files) })
+    bridge.setDraft('')
+
+    bridge.editor.dispatchCommand(PASTE_COMMAND, pasteEvent({ files: [image()], text: '从网页复制的文字' }))
+    // plain-text 插入走普通更新：提交与草稿投影在下一个宏任务里落地
+    await flushEditor()
+
+    expect(pasted).toHaveLength(1)
+    expect(bridge.draft.value).toBe('从网页复制的文字')
+  })
+
+  it('纯文字：回调不触发，文字照常插入', async () => {
+    const onPasteFiles = vi.fn()
+    const bridge = useComposerBridge({ onPasteFiles })
+    bridge.setDraft('')
+
+    bridge.editor.dispatchCommand(PASTE_COMMAND, pasteEvent({ text: '只有文字' }))
+    await flushEditor()
+
+    expect(onPasteFiles).not.toHaveBeenCalled()
+    expect(bridge.draft.value).toBe('只有文字')
+  })
+
+  it('没注册回调：带文件的粘贴不拦，交给 plain-text 的默认处理', async () => {
+    const { bridge } = createBridge()
+    bridge.setDraft('草稿')
+    const event = pasteEvent({ files: [image()] })
+    bridge.editor.dispatchCommand(PASTE_COMMAND, event)
+    await flushEditor()
+    expect(bridge.draft.value).toBe('草稿')
   })
 })
