@@ -1,30 +1,35 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readAttachmentImage } from '@novai/core/services/attachment-service'
-import type { ImageAttachmentRef } from '@novai/core/types/chat'
 
 import { ATTACHMENT_COPY } from '../../utils/composer-attachments'
 import AppIcon from '../ui/AppIcon.vue'
+import type { LightboxImage } from './lightbox-image'
 
 /**
- * 原图浮层（《图片与文件上传施工计划》D13）：点气泡里的缩略图，在应用内的浮层里看原图。
+ * 原图浮层（《图片与文件上传施工计划》D13）：点气泡里或预览条里的缩略图，在应用内的浮层里看原图。
  * 看图交互借鉴同级项目 gpt-image-studio 的图片预览（只借交互，不要它的编辑、下载那排按钮）：
  * - 滚轮缩放（以光标为锚点，0.5–4 倍），触屏双指缩放；
  * - 按住拖动平移；
  * - 双击复位；
  * - 点图片以外的空白处或按 Esc 关闭；拖动过的那次按压不算点击。
- * 原图经附件服务按会话和路径读回（引用来自落盘的会话文件，路径限制在服务层）；读不到时在浮层里说明原因。
+ * 已发送的原图经附件服务按会话和路径读回（引用来自落盘的会话文件，路径限制在服务层）；读不到时在浮层里说明原因。
  */
 const props = defineProps<{
   projectId: string
   sessionId: string
   /** 要看的图；null 表示关闭 */
-  image: ImageAttachmentRef | null
+  image: LightboxImage | null
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
+
+/** 正在看的图的名字（无障碍标签与替代文字用） */
+const fileLabel = computed(() =>
+  props.image?.kind === 'sent' ? props.image.image.fileName : (props.image?.fileName ?? ''),
+)
 
 const ZOOM_MIN = 0.5
 const ZOOM_MAX = 4
@@ -70,9 +75,14 @@ watch(
     errorMessage.value = null
     loading.value = false
     if (!image) return
+    if (image.kind === 'composer') {
+      // 预览条里的图：内容已经在手上，不用读盘
+      src.value = image.dataUrl
+      return
+    }
     loading.value = true
     try {
-      const dataUrl = await readAttachmentImage(props.projectId, props.sessionId, image)
+      const dataUrl = await readAttachmentImage(props.projectId, props.sessionId, image.image)
       if (seq !== requestSeq) return
       src.value = dataUrl
     } catch (error) {
@@ -189,7 +199,7 @@ function handleStageClick() {
       class="fixed inset-0 z-50 overflow-hidden bg-black/80 select-none"
       role="dialog"
       aria-modal="true"
-      :aria-label="`${ATTACHMENT_COPY.viewImage}：${image.fileName}`"
+      :aria-label="`${ATTACHMENT_COPY.viewImage}：${fileLabel}`"
       data-testid="image-lightbox"
     >
       <!-- 舞台：整层都是操作面（缩放、平移、点空白关闭）。
@@ -218,7 +228,7 @@ function handleStageClick() {
           <img
             v-if="src"
             :src="src"
-            :alt="image.fileName"
+            :alt="fileLabel"
             class="max-h-full max-w-full rounded-md object-contain shadow-lg"
             draggable="false"
           >

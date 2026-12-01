@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 /**
- * 预览条（《图片与文件上传施工计划》§6.2）：图片显示缩略图、文件显示「图标 + 文件名 + 大小」，
- * 各带删除按钮；有图片在处理时显示「处理中…」；当前模型不支持图片时图片上标出。
+ * 预览条（《图片与文件上传施工计划》§6.2）：图片显示缩略图（处理完的是按钮，点开原图浮层）、
+ * 文件显示「图标 + 文件名 + 大小」，各带删除按钮；有图片在处理时显示「处理中…」；
+ * 当前模型不支持图片时图片上标出。
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import ComposerAttachmentStrip from './ComposerAttachmentStrip.vue'
 import type { ComposerAttachment } from '../../composables/useComposerAttachments'
+
+/** 删除按钮（缩略图也是按钮，按无障碍标签区分） */
+const REMOVE_BUTTON = 'button[aria-label^="移除附件"]'
 
 function imageItem(overrides: Partial<ComposerAttachment> = {}): ComposerAttachment {
   return {
@@ -46,15 +50,34 @@ describe('ComposerAttachmentStrip', () => {
     expect(thumbnail.attributes('alt')).toBe('截图.png')
     expect(strip.text()).toContain('设定集.md')
     expect(strip.text()).toContain('12 KB')
-    const removeButtons = wrapper.findAll('button')
+    const removeButtons = wrapper.findAll(REMOVE_BUTTON)
     expect(removeButtons).toHaveLength(2)
     expect(removeButtons[0]!.attributes('aria-label')).toBe('移除附件：截图.png')
   })
 
-  it('点删除按钮抛出这一项的 id', async () => {
+  it('点删除按钮抛出这一项的 id，不触发预览', async () => {
     const wrapper = mountStrip([imageItem()])
-    await wrapper.find('button').trigger('click')
+    await wrapper.find(REMOVE_BUTTON).trigger('click')
     expect(wrapper.emitted('remove')).toEqual([['a1']])
+    expect(wrapper.emitted('preview')).toBeUndefined()
+  })
+
+  it('点处理完的缩略图抛出这一项（取图由父组件做）；处理中的占位不是按钮', async () => {
+    const item = imageItem()
+    const wrapper = mountStrip([item, imageItem({ id: 'a3', processing: true, thumbnail: undefined })])
+
+    const thumbnail = wrapper.find('button[aria-label="查看原图：截图.png"]')
+    expect(thumbnail.attributes('title')).toBe('查看原图')
+    expect(thumbnail.find('img').attributes('src')).toBe(item.thumbnail)
+    // 图不许拖：输入卡片接着拖放，一拖又会被当成文件加回来
+    expect(thumbnail.find('img').attributes('draggable')).toBe('false')
+    await thumbnail.trigger('click')
+    expect(wrapper.emitted('preview')).toEqual([[item]])
+
+    // 处理中的那项只有占位和删除按钮，没有缩略图按钮
+    const placeholder = wrapper.find('[data-attachment-id="a3"]')
+    expect(placeholder.find('[data-testid="composer-attachment-thumbnail"]').exists()).toBe(false)
+    expect(placeholder.find('img').exists()).toBe(false)
   })
 
   it('处理中的图片先放占位；有图片在处理时显示「处理中…」', () => {
@@ -65,10 +88,12 @@ describe('ComposerAttachmentStrip', () => {
     expect(wrapper.find('[role="status"]').text()).toBe('处理中…')
   })
 
-  it('当前模型不支持图片：图片变淡并标出「当前模型不支持」，文件不受影响', () => {
+  it('当前模型不支持图片：图片变淡并标出「当前模型不支持」，角标不挡点击；文件不受影响', () => {
     const wrapper = mountStrip([imageItem(), fileItem()], false, true)
     expect(wrapper.text()).toContain('当前模型不支持')
-    expect(wrapper.find('[data-attachment-id="a1"] > div').classes()).toContain('opacity-60')
+    const thumbnail = wrapper.find('[data-attachment-id="a1"] > button')
+    expect(thumbnail.classes()).toContain('opacity-60')
+    expect(thumbnail.find('span').classes()).toContain('pointer-events-none')
     expect(wrapper.find('[data-attachment-id="a2"] > div').classes()).not.toContain('opacity-60')
   })
 })

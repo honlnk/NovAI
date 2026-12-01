@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ProjectFileNodeView, SkillView } from '@novai/core/services/types'
+import { imageInputToDataUrl } from '@novai/core/services/attachment-service'
 import { checkElementReminder, markElementReminderShown } from '@novai/core/services/element-reminder-service'
 import { useChatStore } from '../../stores/chat'
 import {
@@ -12,7 +13,7 @@ import {
 import { useInlineCompletion } from '../../composables/useInlineCompletion'
 import { useChatFollow } from '../../composables/useChatFollow'
 import { useComposerBridge } from '../../composables/useComposerBridge'
-import { attachmentInputs, useComposerAttachments } from '../../composables/useComposerAttachments'
+import { attachmentInputs, useComposerAttachments, type ComposerAttachment } from '../../composables/useComposerAttachments'
 import { useToast } from '../../composables/useToast'
 import { useProjectStore } from '../../stores/project'
 import AppIcon from '../ui/AppIcon.vue'
@@ -21,6 +22,7 @@ import Tooltip from '../ui/Tooltip.vue'
 import MessageItem from '../chat/MessageItem.vue'
 import ComposerAttachmentStrip from '../chat/ComposerAttachmentStrip.vue'
 import ImageLightbox from '../chat/ImageLightbox.vue'
+import type { LightboxImage } from '../chat/lightbox-image'
 import PermissionPresetPicker from '../chat/PermissionPresetPicker.vue'
 import QueueDock from '../chat/QueueDock.vue'
 import SelectionChip from '../chat/SelectionChip.vue'
@@ -146,8 +148,8 @@ const attachments = useComposerAttachments({
 /** 文件拖到输入卡片上（放下即添加） */
 const isDraggingOver = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
-/** 原图浮层正在看的图（null 关闭） */
-const lightboxImage = ref<ImageAttachmentRef | null>(null)
+/** 原图浮层正在看的图（气泡里的或预览条里的；null 关闭） */
+const lightboxImage = ref<LightboxImage | null>(null)
 /**
  * 发送条件：草稿非空，或预览条里有附件（D8 只有附件也能发）。
  * 有图片还在处理、或当前模型不支持图片而预览条里有图时不能发。
@@ -220,6 +222,17 @@ async function handleDrop(event: DragEvent) {
 function handleOpenAttachmentFile(file: FileAttachmentRef) {
   emit('openContentPanel')
   void projectStore.openFile(file.path)
+}
+
+/** 点气泡里的缩略图（D13）：图已经落盘，浮层按会话读原图 */
+function openSentImage(image: ImageAttachmentRef) {
+  lightboxImage.value = { kind: 'sent', image }
+}
+
+/** 点预览条里的缩略图：图还没落盘（D12），浮层直接显示内存里的内容，不用先发送 */
+function previewComposerImage(item: ComposerAttachment) {
+  if (item.type !== 'image' || !item.input || item.input.type !== 'image') return
+  lightboxImage.value = { kind: 'composer', fileName: item.fileName, dataUrl: imageInputToDataUrl(item.input) }
 }
 
 // token 高亮词表（W3）：斜杠命令取 labels（含 '/' 前缀），大纲取 '@' + 展示名（与弹层查询口径一致），
@@ -1024,7 +1037,7 @@ defineExpose({ prefillDraft })
                     :message="child.message"
                     :streaming="child.message.id === chatStore.streamingMessageId"
                     :newest-change-summary="child.message.id === lastChangeSummaryId"
-                    @open-image="lightboxImage = $event"
+                    @open-image="openSentImage"
                     @open-file="handleOpenAttachmentFile"
                   />
                 </template>
@@ -1039,7 +1052,7 @@ defineExpose({ prefillDraft })
                 :message="item.message"
                 :streaming="item.message.id === chatStore.streamingMessageId"
                 :newest-change-summary="item.message.id === lastChangeSummaryId"
-                @open-image="lightboxImage = $event"
+                @open-image="openSentImage"
                 @open-file="handleOpenAttachmentFile"
               />
             </template>
@@ -1160,7 +1173,8 @@ defineExpose({ prefillDraft })
             @dragleave="handleDragLeave"
             @drop="handleDrop"
           >
-            <!-- 预览条（图片与文件上传计划 §6.2）：编辑器上方，列出这条消息要带的附件。
+            <!-- 预览条（图片与文件上传计划 §6.2）：编辑器上方，列出这条消息要带的附件；
+                 点图片缩略图在浮层里看大图（图还没落盘，直接显示内存里的内容）。
                  删除按钮比缩略图高出 6px，卡片上内边距只有 8px，补一点上边距 -->
             <ComposerAttachmentStrip
               class="mt-1.5"
@@ -1168,6 +1182,7 @@ defineExpose({ prefillDraft })
               :processing="attachments.isProcessing.value"
               :image-unsupported="attachments.imageUnsupported.value"
               @remove="attachments.remove"
+              @preview="previewComposerImage"
             />
             <!-- 编辑器 + ghost text 覆盖层（斜杠裸发提示或 FIM 补全建议，二者合流）。
                  宿主与占位层叠在同一个网格单元里、谁高谁撑开这一格：占位文字不会被裁掉
@@ -1328,7 +1343,7 @@ defineExpose({ prefillDraft })
       </div>
     </div>
 
-    <!-- 原图浮层（D13）：点气泡里的缩略图打开，按会话读原图 -->
+    <!-- 原图浮层（D13）：点气泡里或预览条里的缩略图打开 -->
     <ImageLightbox
       :project-id="projectId"
       :session-id="chatStore.activeSessionId ?? ''"

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryDirectory } from '@novai/storage'
 
-import { getAttachmentPolicy, readAttachmentImage } from './attachment-service'
+import { getAttachmentPolicy, imageInputToDataUrl, readAttachmentImage } from './attachment-service'
 import { clearRuntimeProjects, setRuntimeProject } from './project-runtime'
 import { ATTACHMENT_LIMITS, setImageInputGate, supportsImageInput } from '../core/agent/attachments'
 import { buildSessionAttachmentsDir } from '../core/chat/attachments-store'
@@ -9,7 +9,8 @@ import type { ProjectConfig, ProjectSnapshot } from '../types/project'
 
 /**
  * 附件服务（《图片与文件上传施工计划》§6.5）：附件策略是门控的界面出口；读取原图只认
- * 本会话图片目录里的文件——引用来自落盘的会话文件，不能让它把项目里别的文件当图片读出来。
+ * 本会话图片目录里的文件——引用来自落盘的会话文件，不能让它把项目里别的文件当图片读出来；
+ * 预览条里的图片还没落盘，看大图时直接把字节转成数据链接，不读盘。
  */
 
 const PROJECT_ID = 'proj-policy'
@@ -113,5 +114,28 @@ describe('readAttachmentImage：读取原图', () => {
     vi.spyOn(project.fs, 'readBytes').mockRejectedValue(new Error('IO error'))
     await expect(readAttachmentImage(PROJECT_ID, SESSION_ID, { path: `${SESSION_DIR}/a.png`, mediaType: 'image/png' }))
       .rejects.toThrow('IO error')
+  })
+})
+
+describe('imageInputToDataUrl：预览条里的图片看大图', () => {
+  it('把发送入口里的字节转成带媒体类型的数据链接，不读盘（图片还没落盘）', () => {
+    const readBytes = vi.spyOn(project.fs, 'readBytes')
+    const dataUrl = imageInputToDataUrl({
+      type: 'image',
+      fileName: 'a.webp',
+      mediaType: 'image/webp',
+      data: IMAGE_BYTES,
+      width: 3,
+      height: 2,
+      thumbnail: 'data:image/png;base64,dGh1bWJuYWls',
+    })
+    expect(dataUrl).toBe(`data:image/webp;base64,${btoa('\x89PNG\r\n\x1a\n')}`)
+    expect(readBytes).not.toHaveBeenCalled()
+  })
+
+  it('字节量大时分块编码，不爆调用栈', () => {
+    const data = new Uint8Array(0x8000 * 3 + 5).fill(0x41)
+    const dataUrl = imageInputToDataUrl({ type: 'image', fileName: 'a.png', mediaType: 'image/png', data, width: 1, height: 1, thumbnail: '' })
+    expect(dataUrl).toBe(`data:image/png;base64,${btoa('A'.repeat(data.length))}`)
   })
 })

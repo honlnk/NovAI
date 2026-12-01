@@ -3,10 +3,12 @@ import { buildSessionAttachmentsDir } from '../core/chat/attachments-store'
 import { isNotFoundError } from '../core/fs/storage'
 import { requireRuntimeProject } from './project-runtime'
 import type { AttachmentPolicyView } from './types'
+import type { ImageAttachmentInput } from '../types/chat'
 
 /**
  * 附件服务（《图片与文件上传施工计划》§6.5）：界面经这里拿到附件策略（门控的界面出口 +
- * 各限额数值）和读取原图。附件的落盘与入队走 agentService.enqueueMessage 的 attachments 参数。
+ * 各限额数值）、读取原图、把预览条里的图片转成能直接显示的数据链接。
+ * 附件的落盘与入队走 agentService.enqueueMessage 的 attachments 参数。
  */
 
 /** 附件策略：当前模型是否支持图片输入（U1），以及各限额数值（D6/D7/D9）。 */
@@ -42,7 +44,19 @@ export async function readAttachmentImage(
     }
     throw error
   }
-  return `data:${image.mediaType};base64,${bytesToBase64(bytes)}`
+  return imageDataUrl(image.mediaType, bytes)
+}
+
+/**
+ * 预览条里的图片还没落盘（D12），点缩略图看大图时不用读盘：
+ * 把发送入口里的字节直接转成数据链接，形式与 readAttachmentImage 的返回一致。
+ */
+export function imageInputToDataUrl(input: ImageAttachmentInput): string {
+  return imageDataUrl(input.mediaType, input.data)
+}
+
+function imageDataUrl(mediaType: string, bytes: Uint8Array): string {
+  return `data:${mediaType};base64,${bytesToBase64(bytes)}`
 }
 
 /** 路径落在 `.novel/attachments/<sessionId>/` 之内：目录下直接放着图片文件（不再分子目录），且没有空段、`.`、`..`。 */

@@ -31,7 +31,7 @@ const emit = defineEmits<{
       <button
         v-if="attachment.type === 'image'"
         type="button"
-        class="h-14 w-14 overflow-hidden rounded-md border border-blue-300 bg-blue-500/40 transition-colors hover:border-blue-100"
+        class="h-14 w-14 cursor-pointer overflow-hidden rounded-md border border-blue-300 bg-blue-500/40 transition-colors hover:border-blue-100"
         :aria-label="`${ATTACHMENT_COPY.viewImage}：${attachment.fileName}`"
         :title="attachment.fileName"
         data-attachment-kind="image"

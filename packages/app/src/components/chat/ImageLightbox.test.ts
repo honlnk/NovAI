@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * 原图浮层（《图片与文件上传施工计划》D13）：按会话读原图并显示；读不到时在浮层里说明原因；
+ * 原图浮层（《图片与文件上传施工计划》D13）：按会话读已发送的原图并显示，预览条里的图（还没落盘）
+ * 直接显示数据链接；读不到时在浮层里说明原因；
  * 看图交互（借鉴 gpt-image-studio 的预览）：滚轮缩放以光标为锚点、按住拖动平移、双指缩放、双击复位、
  * 换图复位；点空白处、点关闭按钮、按 Esc 关闭，点图片和拖动过的按压不关闭；image 为 null 时不渲染。
  */
@@ -11,6 +12,7 @@ import type { ImageAttachmentRef } from '@novai/core/types/chat'
 
 import { readAttachmentImage } from '@novai/core/services/attachment-service'
 import ImageLightbox from './ImageLightbox.vue'
+import type { LightboxImage } from './lightbox-image'
 
 vi.mock('@novai/core/services/attachment-service', () => ({
   readAttachmentImage: vi.fn(),
@@ -28,7 +30,16 @@ const IMAGE: ImageAttachmentRef = {
   thumbnail: 'data:image/png;base64,dGh1bWJuYWls',
 }
 
-function mountLightbox(image: ImageAttachmentRef | null) {
+/** 气泡里的图：已发送，只有路径引用 */
+const sent = (image: ImageAttachmentRef): LightboxImage => ({ kind: 'sent', image })
+/** 预览条里的图：还没发送，内容在内存里 */
+const COMPOSER: Extract<LightboxImage, { kind: 'composer' }> = {
+  kind: 'composer',
+  fileName: '草稿.webp',
+  dataUrl: 'data:image/webp;base64,ZHJhZnQ,',
+}
+
+function mountLightbox(image: LightboxImage | null) {
   return mount(ImageLightbox, {
     props: { projectId: 'p1', sessionId: 's1', image },
     attachTo: document.body,
@@ -52,7 +63,7 @@ function zeroStageRect() {
 
 async function mountLoaded() {
   mockedRead.mockResolvedValue('data:image/png;base64,full')
-  const wrapper = mountLightbox(IMAGE)
+  const wrapper = mountLightbox(sent(IMAGE))
   await flushPromises()
   zeroStageRect()
   return wrapper
@@ -122,9 +133,32 @@ describe('ImageLightbox', () => {
     wrapper.unmount()
   })
 
+  it('预览条里的图（还没发送）直接显示数据链接，不读盘；看图交互照常', async () => {
+    const wrapper = mountLightbox(COMPOSER)
+    await flushPromises()
+    zeroStageRect()
+
+    expect(mockedRead).not.toHaveBeenCalled()
+    expect(el('[data-testid="image-lightbox"] img').getAttribute('src')).toBe(COMPOSER.dataUrl)
+    expect(el('[data-testid="image-lightbox"] img').getAttribute('alt')).toBe('草稿.webp')
+    expect(el('[data-testid="image-lightbox"]').getAttribute('aria-label')).toBe('查看原图：草稿.webp')
+
+    wheel(-100, 200, 0)
+    expect((await view()).zoom).toBeCloseTo(Math.exp(0.15), 3)
+
+    // 从预览条里的图切到气泡里的图：换成读盘，视图复位
+    mockedRead.mockResolvedValue('data:image/png;base64,full')
+    await wrapper.setProps({ image: sent(IMAGE) })
+    await flushPromises()
+    expect(mockedRead).toHaveBeenCalledWith('p1', 's1', IMAGE)
+    expect(el('[data-testid="image-lightbox"] img').getAttribute('src')).toBe('data:image/png;base64,full')
+    expect(await view()).toEqual({ zoom: 1, panX: 0, panY: 0 })
+    wrapper.unmount()
+  })
+
   it('读取失败时显示「图片文件不存在或已被删除」', async () => {
     mockedRead.mockRejectedValue(new Error('图片文件不存在或已被删除'))
-    const wrapper = mountLightbox(IMAGE)
+    const wrapper = mountLightbox(sent(IMAGE))
     await flushPromises()
 
     const alert = el('[data-testid="image-lightbox"] [role="alert"]')
@@ -262,7 +296,7 @@ describe('ImageLightbox', () => {
 
     wheel(-100, 200, 0)
     expect((await view()).zoom).toBeGreaterThan(1)
-    await wrapper.setProps({ image: { ...IMAGE, path: '.novel/attachments/s1/b.png', fileName: 'b.png' } })
+    await wrapper.setProps({ image: sent({ ...IMAGE, path: '.novel/attachments/s1/b.png', fileName: 'b.png' }) })
     await flushPromises()
     expect(await view()).toEqual({ zoom: 1, panX: 0, panY: 0 })
     wrapper.unmount()
@@ -270,7 +304,7 @@ describe('ImageLightbox', () => {
 
   it('原图还没读到时：滚轮与拖动不改视图，点空白处照常关闭', async () => {
     mockedRead.mockImplementation(() => new Promise<string>(() => {}))
-    const wrapper = mountLightbox(IMAGE)
+    const wrapper = mountLightbox(sent(IMAGE))
     await flushPromises()
     zeroStageRect()
 
@@ -288,10 +322,10 @@ describe('ImageLightbox', () => {
   it('关了又开时，晚到的旧结果不覆盖新图', async () => {
     let resolveFirst: (url: string) => void = () => {}
     mockedRead.mockImplementationOnce(() => new Promise<string>((resolve) => { resolveFirst = resolve }))
-    const wrapper = mountLightbox(IMAGE)
+    const wrapper = mountLightbox(sent(IMAGE))
     await wrapper.setProps({ image: null })
     mockedRead.mockResolvedValueOnce('data:image/png;base64,second')
-    await wrapper.setProps({ image: { ...IMAGE, path: '.novel/attachments/s1/b.png', fileName: 'b.png' } })
+    await wrapper.setProps({ image: sent({ ...IMAGE, path: '.novel/attachments/s1/b.png', fileName: 'b.png' }) })
     await flushPromises()
     resolveFirst('data:image/png;base64,first')
     await flushPromises()
