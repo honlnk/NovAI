@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { listProviderTemplates, type ProviderTemplateView } from '@novai/core/services/model-catalog-service'
 import AppIcon from '../ui/AppIcon.vue'
 import { providerBadgeChar } from '../../utils/model-catalog-ui'
-import { TOUCH_GLYPH_BUTTON } from '../ui/touch-target'
+import { TOUCH_GLYPH_BUTTON, TOUCH_MIN_HEIGHT } from '../ui/touch-target'
 
 /**
  * 「添加供应商」模板选择页（多模型接入 D13）：目录单一列表（按目录顺序）+「创建自定义供应商」卡片。
