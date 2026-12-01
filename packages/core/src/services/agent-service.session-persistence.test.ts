@@ -75,7 +75,17 @@ vi.mock('../core/chat/session-store', async (importOriginal) => {
 
 const stubConfig = {
   project: { name: 'Persist Test', createdAt: '', updatedAt: '' },
-  llm: { baseUrl: 'https://example.com/v1', apiKey: 'key', model: 'model' },
+  models: {
+    providers: [{
+      providerId: 'provider-1',
+      name: '测试供应商',
+      enabled: true,
+      api: { type: 'openai', baseUrl: 'https://example.com/v1' },
+      apiKey: 'key',
+      models: [{ modelId: 'model', enabled: true, useRecommendedConfig: true, config: {} }],
+    }],
+    selection: { providerId: 'provider-1', modelId: 'model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
     conversationTokenLimit: 120000,

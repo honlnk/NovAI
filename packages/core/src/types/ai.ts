@@ -22,6 +22,16 @@ export type ModelProtocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemin
  */
 export type ReasoningEffort = 'off' | 'low' | 'high' | 'max'
 
+/**
+ * 服务商上报的单次调用用量（多模型接入计划 §5.4）。已用 Token = 输入 + 输出；
+ * 缓存命中仅在服务端上报时存在（输入的子集）。
+ */
+export type ModelUsage = {
+  inputTokens: number
+  outputTokens: number
+  cachedTokens?: number
+}
+
 export type ModelConnectionInput = {
   baseUrl: string
   apiKey: string
@@ -49,4 +59,10 @@ export type LlmStreamInput = {
   protocol?: ModelProtocol
   systemPrompt?: string
   instruction: string
+  /**
+   * 目录模型选择（多模型接入计划 §5.2）：传入时辅助请求按第一档 + 模型上限装配映射；
+   * 缺省时映射退化为恒空补丁（裸连接行为，最大输出不写请求字段）。
+   */
+  selection?: import('../core/agent/model-selection').ResolvedModelSelection
+  maxTokens?: number
 }

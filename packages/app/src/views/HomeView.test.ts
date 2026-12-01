@@ -77,7 +77,7 @@ function emptyProject(id: string, name: string) {
     config: {
       version: 1,
       project: { name, createdAt: '2026-01-01', updatedAt: '2026-01-01' },
-      llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
+      models: { providers: [], selection: null },
       embedding: { baseUrl: '', apiKey: '', model: '' },
       rerank: { enabled: false, baseUrl: '', apiKey: '', model: '', mode: 'text', topN: 8 },
       completion: { enabled: false, baseUrl: '', apiKey: '', model: '', debounceMs: 300, maxTokens: 128 },

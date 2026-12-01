@@ -1,7 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamAgentCompletion } from '../../agent/llm'
+import { resolveModelSelection } from '../../agent/model-selection'
+import { compileModelOptionMaps } from '../../model-catalog/option-map'
 import type { AgentToolSchema } from '../../agent/messages'
+import type { ProjectConfig } from '../../../types/project'
+
+/** 用真实目录规则链构造可选配置（A4 断言的映射来源）。 */
+function createCatalogConfig(identity: { templateId?: string; modelId: string; protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'; baseUrl: string }): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: identity.protocol, baseUrl: identity.baseUrl },
+        apiKey: 'key',
+        models: [{ modelId: identity.modelId, enabled: true, useRecommendedConfig: true, config: {} }],
+      }],
+      selection: { providerId: 'provider-1', modelId: identity.modelId },
+    },
+  } as unknown as ProjectConfig
+}
 
 const originalFetch = globalThis.fetch
 
@@ -56,7 +76,8 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
 
     const body = JSON.parse(init.body)
     expect(body.model).toBe('claude-sonnet-4-5')
-    expect(body.max_tokens).toBe(8192)
+    // W1 起适配器不再自带缺省 max_tokens：目录映射缺省（未传 options）时不写该字段
+    expect(body).not.toHaveProperty('max_tokens')
     expect(body.stream).toBe(true)
     expect(body.system).toBe('你是小说创作 Agent。')
     expect(body.messages).toEqual([
@@ -85,13 +106,17 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
     ])
   })
 
-  it('tolerates baseUrl with trailing /v1 and passes explicit maxTokens', async () => {
+  it('tolerates baseUrl with trailing /v1 and passes max output via catalog map', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(createAnthropicStream([
       { type: 'message_stop' },
     ]))
 
     globalThis.fetch = fetchMock
 
+    const maps = compileModelOptionMaps({
+      reasoningLevel: { map: '{}' },
+      maxOutputTokens: { map: "{'max_tokens': maxOutputTokens}" },
+    })
     await streamAgentCompletion({
       protocol: 'anthropic',
       baseUrl: 'https://api.anthropic.com/v1/',
@@ -99,7 +124,11 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
       model: 'claude-sonnet-4-5',
       messages: [{ role: 'user', content: '总结' }],
       tools: [],
-      maxTokens: 512,
+      options: {
+        applyOptionMaps: (body, values) => maps.apply(body as never, values) as never,
+        reasoningLevel: 'disabled',
+        maxOutputTokens: 512,
+      },
     }, () => {})
 
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages')
@@ -227,7 +256,7 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
     expect((error as Error).message).toBe('Overloaded')
   })
 
-  it('maps reasoning effort to thinking wire params (D2 table): default omits, off disables, low/high/max budget', async () => {
+  it('目录映射装配 thinking（A4）：Anthropic 通用映射 adaptive + effort；budget 数值退役', async () => {
     // 每次调用新流（Response body 单次消费）
     const fetchMock = vi.fn().mockImplementation(() =>
       Promise.resolve(createAnthropicStream([
@@ -240,8 +269,20 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
       ])))
     globalThis.fetch = fetchMock
 
-    const efforts = ['low', 'high', 'max'] as const
-    for (const effort of efforts) {
+    // 通用 Anthropic 映射取自真实目录规则链（claude 模型 × anthropic-messages）
+    const selection = resolveModelSelection(createCatalogConfig({
+      templateId: 'anthropic',
+      modelId: 'claude-sonnet-4-5',
+      protocol: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+    }))
+    if (!selection) throw new Error('目录解析失败')
+    const maps = compileModelOptionMaps({
+      reasoningLevel: { map: selection.effective.optionSpecs!.reasoningLevel!.map! },
+      maxOutputTokens: { map: selection.effective.optionSpecs!.maxOutputTokens!.map! },
+    })
+
+    for (const level of ['disabled', 'low', 'high'] as const) {
       await streamAgentCompletion({
         protocol: 'anthropic',
         baseUrl: 'https://api.anthropic.com',
@@ -249,43 +290,25 @@ describe('anthropic adapter (via streamAgentCompletion)', () => {
         model: 'claude-sonnet-4-5',
         messages: [{ role: 'user', content: '你好' }],
         tools: [],
-        reasoningEffort: effort,
+        options: {
+          applyOptionMaps: (body, values) => maps.apply(body as never, values) as never,
+          reasoningLevel: level,
+          maxOutputTokens: 32000,
+        },
       }, () => {})
     }
-    await streamAgentCompletion({
-      protocol: 'anthropic',
-      baseUrl: 'https://api.anthropic.com',
-      apiKey: 'test-key',
-      model: 'claude-sonnet-4-5',
-      messages: [{ role: 'user', content: '你好' }],
-      tools: [],
-      reasoningEffort: 'off',
-    }, () => {})
-    await streamAgentCompletion({
-      protocol: 'anthropic',
-      baseUrl: 'https://api.anthropic.com',
-      apiKey: 'test-key',
-      model: 'claude-sonnet-4-5',
-      messages: [{ role: 'user', content: '你好' }],
-      tools: [],
-    }, () => {})
 
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body))
-    // low → budget 2048（默认 max_tokens 8192 已大于预算，不抬高）
-    expect(bodies[0].thinking).toEqual({ type: 'enabled', budget_tokens: 2048 })
-    expect(bodies[0].max_tokens).toBe(8192)
-    // high → budget 8192 与默认上限相等：抬高 max_tokens 为预算 + 4096（真 Anthropic 要求严格大于）
-    expect(bodies[1].thinking).toEqual({ type: 'enabled', budget_tokens: 8192 })
-    expect(bodies[1].max_tokens).toBe(8192 + 4096)
-    // max → budget 16384
-    expect(bodies[2].thinking).toEqual({ type: 'enabled', budget_tokens: 16384 })
-    expect(bodies[2].max_tokens).toBe(16384 + 4096)
-    // off → 显式关闭
-    expect(bodies[3].thinking).toEqual({ type: 'disabled' })
-    expect(bodies[3].max_tokens).toBe(8192)
-    // 缺省（未配置）→ 按 off 解析：显式 disabled（默认关闭）
-    expect(bodies[4].thinking).toEqual({ type: 'disabled' })
-    expect(bodies[4].max_tokens).toBe(8192)
+    // disabled → 显式关闭
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[0].max_tokens).toBe(32000)
+    // low / high → thinking adaptive + output_config.effort（A4：budget 数值退役，§8）
+    expect(bodies[1].thinking).toEqual({ type: 'adaptive' })
+    expect(bodies[1].output_config).toEqual({ effort: 'low' })
+    expect(bodies[2].thinking).toEqual({ type: 'adaptive' })
+    expect(bodies[2].output_config).toEqual({ effort: 'high' })
+    // enabled 档在 Anthropic 映射里折算为 high
+    // 主调用最大输出经映射写入 max_tokens（Messages API 必填）
   })
 
   it('replays reasoning as a leading thinking block with signature when present', async () => {

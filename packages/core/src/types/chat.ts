@@ -350,6 +350,22 @@ export type ChatSessionState = {
    * 在加载时迁移到此字段。
    */
   modelView?: ModelView
+  /**
+   * 最近一次模型调用的服务商用量的会话快照（多模型计划 §5.4，随会话落盘）：
+   * reportedTokens = 输入 + 输出；estimatedTokens 为上报时的视图估算（压缩后用估算兜底）；
+   * breakdown 为来源分解（D15 三分类：系统提示词/工具定义/消息历史，占比展示用）。
+   * 旧会话 JSON 无此字段视为未上报（输入框回退字符估算）。
+   */
+  contextUsage?: {
+    inputTokens: number
+    outputTokens: number
+    cachedTokens?: number
+    reportedTokens: number
+    estimatedTokens: number
+    modelId: string
+    timestamp: number
+    breakdown?: import('../core/agent/model-view').ModelUsageBreakdown
+  }
   status: ChatSessionStatus
   currentTarget: ChatTargetContext | null
   lastRagResult: RetrievalResult | null

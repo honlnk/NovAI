@@ -47,7 +47,7 @@ function handleGoToSettings() {
               <div class="flex h-6 w-6 items-center justify-center rounded-full bg-blue-200 text-xs font-semibold text-blue-800">
                 1
               </div>
-              <span class="text-sm text-blue-800">配置 LLM API（用于 AI 生成）</span>
+              <span class="text-sm text-blue-800">在「模型」页签添加供应商和模型（用于 AI 生成）</span>
             </div>
             <div class="flex items-center gap-3">
               <div class="flex h-6 w-6 items-center justify-center rounded-full bg-blue-200 text-xs font-semibold text-blue-800">

@@ -26,9 +26,12 @@ const mockedTestSearch = vi.mocked(testSearch)
 
 function createConfigView(overrides: Partial<ProjectConfigView> = {}): ProjectConfigView {
   return {
-    version: 1,
+    version: 2,
     project: { name: '测试书', createdAt: '2026-01-01', updatedAt: '2026-01-01' },
-    llm: { baseUrl: '', apiKey: '', model: '', protocol: 'openai' },
+    models: {
+      providers: [],
+      selection: null,
+    },
     embedding: { baseUrl: '', apiKey: '', model: '' },
     rerank: { enabled: false, baseUrl: '', apiKey: '', model: '', mode: 'text', topN: 8 },
     completion: { enabled: false, baseUrl: '', apiKey: '', model: '', debounceMs: 600, maxTokens: 64 },
@@ -36,7 +39,6 @@ function createConfigView(overrides: Partial<ProjectConfigView> = {}): ProjectCo
     settings: {
       ragCandidateLimit: 20,
       ragContextMaxItems: 8,
-      conversationTokenLimit: 12000,
       compressionKeepRecentTurns: 5,
       agentMaxTurns: 0,
       permissionPreset: 'chapter-material',

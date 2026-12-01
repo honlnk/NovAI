@@ -1,5 +1,6 @@
-import type { ModelProtocol, ReasoningEffort } from '../../../types/ai'
+import type { ModelProtocol, ModelUsage } from '../../../types/ai'
 import type { AgentAssistantResponse, AgentMessage, AgentToolSchema } from '../../agent/messages'
+import type { ModelRequestOptions } from '../../agent/model-selection'
 
 /**
  * 协议适配层的统一请求输入：中立消息词汇 + 协议无关参数。
@@ -15,16 +16,17 @@ export type ProtocolLlmInput = {
   model: string
   messages: AgentMessage[]
   tools: AgentToolSchema[]
-  /** 输出 token 上限；各协议映射自家字段（max_tokens / max_output_tokens / maxOutputTokens）。 */
-  maxTokens?: number
   /**
-   * 思考强度档位（四档）；各适配器映射自家 wire 参数（含 DeepSeek 方言分支与档位降级）。
-   * 字段缺省按 'off' 解析（默认关闭）；辅助请求显式传 'off'。
+   * 目录驱动的请求选项（多模型接入计划 §5.2）：两个映射表达式按模型编译一次，
+   * 每个请求绑定本轮档位与最大输出。适配器构造基础请求体（模型/流式/消息/工具）后
+   * 求值两个补丁并入，不再写入思考字段与最大输出。缺省不写任何补丁
+   * （仅测试与无目录身份的裸调用用；生产调用链一律显式传入）。
    */
-  reasoningEffort?: ReasoningEffort
+  options?: ModelRequestOptions
   /** 外部停止信号（用户点击停止）。 */
   signal?: AbortSignal
 }
+
 
 /**
  * 协议中立的事件词汇。delta 为用户可见正文，reasoning-delta 为模型思考流
@@ -36,6 +38,8 @@ export type ProtocolLlmEvent =
   | { type: 'reasoning-delta'; text: string }
   | { type: 'finish'; response: AgentAssistantResponse }
   | { type: 'error'; message: string }
+
+
 
 /**
  * 一次模型调用的协议适配器。
@@ -49,6 +53,11 @@ export type ProtocolLlmEvent =
 export type ProtocolAdapter = {
   readonly protocol: ModelProtocol
   stream(input: ProtocolLlmInput, onEvent: (event: ProtocolLlmEvent) => void): Promise<AgentAssistantResponse>
+}
+
+/** options 缺省（测试/裸调用）时映射退化为恒空补丁。 */
+export function resolveRequestOptions(input: ProtocolLlmInput): ModelRequestOptions {
+  return input.options ?? { applyOptionMaps: (body) => body, reasoningLevel: '', maxOutputTokens: 0 }
 }
 
 /** 用户主动停止运行时抛出的错误，用于区分超时与 fallback。 */

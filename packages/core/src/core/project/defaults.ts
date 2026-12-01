@@ -172,17 +172,15 @@ export const LEGACY_DEFAULT_NOVAI_OVERVIEW = `# 项目总览（NovAI.md）
 - 文风：待补充`
 
 export const DEFAULT_CONFIG = {
-  version: 1,
+  version: 2,
   project: {
     name: '',
     createdAt: '',
     updatedAt: '',
   },
-  llm: {
-    baseUrl: '',
-    apiKey: '',
-    model: '',
-    protocol: 'openai',
+  models: {
+    providers: [],
+    selection: null,
   },
   embedding: {
     baseUrl: '',
@@ -213,7 +211,6 @@ export const DEFAULT_CONFIG = {
   settings: {
     ragCandidateLimit: 20,
     ragContextMaxItems: 8,
-    conversationTokenLimit: 12000,
     compressionKeepRecentTurns: 5,
     agentMaxTurns: 0,
     permissionPreset: 'chapter-material',

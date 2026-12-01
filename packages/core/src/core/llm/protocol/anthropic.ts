@@ -13,22 +13,9 @@ import type {
 } from '../../agent/messages'
 
 import { consumeSseData, createRequestTimeout, isUserAbort, STREAM_IDLE_TIMEOUT_MS } from './sse'
-import { AgentAbortedError } from './types'
+import { AgentAbortedError, resolveRequestOptions } from './types'
 import type { ProtocolAdapter, ProtocolLlmEvent, ProtocolLlmInput } from './types'
-
-/** anthropic Messages API 要求 max_tokens 必填；未显式指定时的缺省上限。 */
-const ANTHROPIC_MAX_TOKENS_DEFAULT = 8192
-
-/**
- * 思考档位 → thinking.budget_tokens（思考强度计划 D2 映射表 anthropic 列，拍定值）：
- * anthropic 原生无档位概念，以预算数值表达强度；真 Anthropic 要求 max_tokens 严格大于
- * budget_tokens，超限时抬高 max_tokens（预算值不含正文空间）。
- */
-const ANTHROPIC_THINKING_BUDGET: Record<'low' | 'high' | 'max', number> = {
-  low: 2048,
-  high: 8192,
-  max: 16384,
-}
+import type { ModelUsage } from '../../../types/ai'
 
 /** 与 models-client 一致的稳定 API 版本。 */
 const ANTHROPIC_VERSION = '2023-06-01'
@@ -74,6 +61,7 @@ async function streamAnthropic(
   let reasoning = ''
   let thinkingSignature = ''
   let finishReason: string | undefined
+  let usage: ModelUsage | undefined
 
   try {
     const response = await fetch(resolveApiUrl(baseUrl, '/v1/messages'), {
@@ -155,11 +143,27 @@ async function streamAnthropic(
             }
             break
           }
+          case 'message_start': {
+            // 输入用量：input_tokens + cache_read + cache_creation（§5.2）
+            const message = isRecord(payload.message) ? payload.message : undefined
+            if (message && isRecord(message.usage)) {
+              usage = readAnthropicInputUsage(message.usage)
+            }
+            break
+          }
           case 'message_delta': {
             const delta = payload.delta
 
             if (isRecord(delta) && typeof delta.stop_reason === 'string') {
               finishReason = mapStopReason(delta.stop_reason)
+            }
+            // 输出用量：message_delta.usage.output_tokens 为累计值（§5.2）
+            if (isRecord(payload.usage) && typeof payload.usage.output_tokens === 'number') {
+              usage = {
+                inputTokens: usage?.inputTokens ?? 0,
+                outputTokens: payload.usage.output_tokens,
+                ...(usage?.cachedTokens !== undefined ? { cachedTokens: usage.cachedTokens } : {}),
+              }
             }
             break
           }
@@ -195,6 +199,7 @@ async function streamAnthropic(
     finishReason: finishReason ?? 'stop',
     ...(reasoning ? { reasoning } : {}),
     ...(reasoning && thinkingSignature ? { thinkingSignature } : {}),
+    ...(usage ? { usage } : {}),
   }
 
   onEvent({ type: 'finish', response: result })
@@ -213,36 +218,38 @@ function buildAnthropicRequestBody(input: ProtocolLlmInput) {
     input_schema: tool.function.parameters,
   }))
 
-  let maxTokens = input.maxTokens ?? ANTHROPIC_MAX_TOKENS_DEFAULT
-  const thinking = resolveThinkingWire(input)
-
-  if (thinking.type === 'enabled' && maxTokens <= thinking.budget_tokens) {
-    maxTokens = thinking.budget_tokens + 4096
-  }
-
-  return {
-    model: input.model.trim(),
-    max_tokens: maxTokens,
-    stream: true,
-    ...(system ? { system } : {}),
-    messages: toAnthropicMessages(input.messages),
-    ...(tools.length ? { tools } : {}),
-    thinking,
-  }
+  // 基础请求体只有模型、流式、消息、工具；thinking 与 max_tokens 由目录映射表达式
+  // 求值并入（§5.2 / §8）：Anthropic 通用映射给出 thinking: adaptive + output_config.effort
+  // 与 max_tokens（Messages API 必填），预算数值退役。
+  const opts = resolveRequestOptions(input)
+  return opts.applyOptionMaps(
+    {
+      model: input.model.trim(),
+      stream: true,
+      ...(system ? { system } : {}),
+      messages: toAnthropicMessages(input.messages),
+      ...(tools.length ? { tools } : {}),
+    },
+    { reasoningLevel: opts.reasoningLevel, maxOutputTokens: opts.maxOutputTokens },
+  )
 }
 
 /**
- * 思考档位 → thinking 参数（思考强度计划 D2 映射表 anthropic 列；缺省档按 off 解析——默认关闭）。
- * off 显式关闭；low/high/max → enabled + 预算数值。
+ * anthropic 输入用量（§5.2）：input_tokens + cache_read_input_tokens +
+ * cache_creation_input_tokens，缓存命中取 cache_read。
  */
-function resolveThinkingWire(input: ProtocolLlmInput): { type: 'enabled'; budget_tokens: number } | { type: 'disabled' } {
-  const effort = input.reasoningEffort ?? 'off'
-
-  if (effort === 'off') {
-    return { type: 'disabled' }
+function readAnthropicInputUsage(raw: Record<string, unknown>): ModelUsage | undefined {
+  const inputTokens = typeof raw.input_tokens === 'number' ? raw.input_tokens : undefined
+  if (inputTokens === undefined) {
+    return undefined
   }
-
-  return { type: 'enabled', budget_tokens: ANTHROPIC_THINKING_BUDGET[effort] }
+  const cacheRead = typeof raw.cache_read_input_tokens === 'number' ? raw.cache_read_input_tokens : 0
+  const cacheCreation = typeof raw.cache_creation_input_tokens === 'number' ? raw.cache_creation_input_tokens : 0
+  return {
+    inputTokens: inputTokens + cacheRead + cacheCreation,
+    outputTokens: 0,
+    ...(cacheRead > 0 ? { cachedTokens: cacheRead } : {}),
+  }
 }
 
 type AnthropicContentBlock =

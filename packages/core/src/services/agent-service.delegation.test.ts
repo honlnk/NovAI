@@ -123,19 +123,34 @@ afterEach(() => {
 
 const stubConfig = {
   project: { name: 'Delegation Test', createdAt: '', updatedAt: '' },
-  llm: { baseUrl: 'https://main.example.com/v1', apiKey: 'main-key', model: 'main-model' },
+  models: {
+    providers: [
+      {
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: 'openai', baseUrl: 'https://main.example.com/v1' },
+        apiKey: 'main-key',
+        models: [{ modelId: 'main-model', enabled: true, useRecommendedConfig: true, config: {} }],
+      },
+      {
+        providerId: 'em-provider',
+        name: '要素管理员供应商',
+        enabled: true,
+        api: { type: 'openai', baseUrl: 'https://em.example.com/v1' },
+        apiKey: 'em-key',
+        models: [{ modelId: 'em-model', enabled: true, useRecommendedConfig: true, config: {} }],
+      },
+    ],
+    selection: { providerId: 'provider-1', modelId: 'main-model', reasoningLevel: 'disabled' },
+  },
   settings: {
     enableDebugLogging: false,
-    conversationTokenLimit: 120000,
     compressionKeepRecentTurns: 5,
   },
   elementManager: {
-    llm: {
-      baseUrl: 'https://em.example.com/v1',
-      apiKey: 'em-key',
-      model: 'em-model',
-      protocol: 'openai',
-    },
+    // D14：模型覆盖 = 引用已配置的供应商/模型
+    model: { providerId: 'em-provider', modelId: 'em-model' },
   },
 } as unknown as ProjectConfig
 

@@ -16,17 +16,38 @@ vi.mock('./llm', async (importOriginal) => {
 
 const mockedStream = vi.mocked(streamAgentCompletion)
 
-function createStubConfig(overrides: { conversationTokenLimit?: number; reasoningEffort?: string } = {}): ProjectConfig {
+function createStubConfig(overrides: { contextWindow?: number; reasoningLevel?: string; maxOutput?: number } = {}): ProjectConfig {
   return {
-    llm: {
-      baseUrl: 'https://example.com',
-      apiKey: 'key',
-      model: 'model',
-      ...(overrides.reasoningEffort ? { reasoningEffort: overrides.reasoningEffort as never } : {}),
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: 'openai', baseUrl: 'https://example.com' },
+        apiKey: 'key',
+        models: [{
+          modelId: 'model',
+          enabled: true,
+          useRecommendedConfig: false,
+          // 手动完整值：窗口可调；档位 disabled/enabled 两档，映射与真实目录一致
+          config: {
+            contextWindow: overrides.contextWindow ?? 1000000,
+            maxOutputTokens: { max: overrides.maxOutput ?? 128000, map: '{"max_completion_tokens": maxOutputTokens}' },
+            reasoningLevel: {
+              values: ['disabled', 'enabled'],
+              map: 'reasoningLevel == "disabled" ? { "thinking": { "type": "disabled" } } : { "thinking": { "type": "enabled" }, "reasoning_effort": reasoningLevel }',
+            },
+          },
+        }],
+      }],
+      selection: {
+        providerId: 'provider-1',
+        modelId: 'model',
+        ...(overrides.reasoningLevel ? { reasoningLevel: overrides.reasoningLevel } : {}),
+      },
     },
     settings: {
       enableDebugLogging: false,
-      conversationTokenLimit: overrides.conversationTokenLimit ?? 12000,
       compressionKeepRecentTurns: 5,
       agentMaxTurns: 8,
     },
@@ -139,22 +160,23 @@ describe('query 上下文压缩接入', () => {
   })
 
   it('思考档位下发：config 四档透传到 AgentLlmInput，未配置不传字段（适配器按 off 解析）', async () => {
-    const efforts: Array<string | undefined> = []
+    const levels: Array<string> = []
     mockedStream.mockImplementation(async (input) => {
-      efforts.push(input.reasoningEffort)
+      levels.push(input.options.reasoningLevel)
       return { content: '好的', toolCalls: [], finishReason: 'stop' }
     })
 
-    for (const effort of ['off', 'low', 'high', 'max']) {
+    // 显式档位（enabled）与缺省（第一档 disabled = 默认关闭，D8）都透传 options
+    for (const level of ['enabled', 'disabled']) {
       await query({
-        config: createStubConfig({ reasoningEffort: effort }),
+        config: createStubConfig({ reasoningLevel: level }),
         project: stubProject,
         view: createBaseView(),
         tools: {},
         onEvent: () => {},
       })
     }
-    // 未配置（字段缺省）：query 不传字段，'off' 解析留给各协议适配器
+    // 未配置档位：落到模型档位列表第一档（disabled）
     await query({
       config: createStubConfig(),
       project: stubProject,
@@ -163,17 +185,17 @@ describe('query 上下文压缩接入', () => {
       onEvent: () => {},
     })
 
-    expect(efforts).toEqual(['off', 'low', 'high', 'max', undefined])
+    expect(levels).toEqual(['enabled', 'disabled', 'disabled'])
   })
 
   function createHeavyView(): ModelView {
-    // 足够长：总 token 明显超过 300 的阈值，且有可压区间
+    // 足够长：总 token 明显超过最小阈值（1000），且有可压区间
     const messages: AgentMessage[] = [
       { role: 'system', content: '系统提示' },
       ...Array.from({ length: 8 }, (_, i) =>
         i % 2 === 0
-          ? { role: 'user' as const, content: '用户长消息'.repeat(20) }
-          : { role: 'assistant' as const, content: '助手长回复'.repeat(20) }),
+          ? { role: 'user' as const, content: '用户长消息'.repeat(200) }
+          : { role: 'assistant' as const, content: '助手长回复'.repeat(200) }),
     ]
     return createModelView(messages)
   }
@@ -181,12 +203,12 @@ describe('query 上下文压缩接入', () => {
   it('压力触发：请求前超过阈值先压缩，再发真实请求', async () => {
     const summaryResponse = { content: '## Primary Request and Intent\n写小说', toolCalls: [], finishReason: 'stop' }
     const realResponse = { content: '好的，继续', toolCalls: [], finishReason: 'stop' }
-    const calls: Array<{ toolCount: number; lastMessageIsInstruction: boolean; effort?: string }> = []
+    const calls: Array<{ toolCount: number; lastMessageIsInstruction: boolean; level?: string }> = []
     mockedStream.mockImplementation(async (input) => {
       calls.push({
         toolCount: input.tools.length,
         lastMessageIsInstruction: input.messages.at(-1)?.content.includes('检查点') ?? false,
-        effort: input.reasoningEffort,
+        level: input.options.reasoningLevel,
       })
       // 第一次调用是压缩（末条为压缩指令、无 tools），第二次是真实请求
       return calls.length === 1 ? summaryResponse : realResponse
@@ -196,7 +218,7 @@ describe('query 上下文压缩接入', () => {
     const view = createHeavyView()
     const messagesBefore = view.messages.length
     await query({
-      config: createStubConfig({ conversationTokenLimit: 300 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -204,9 +226,9 @@ describe('query 上下文压缩接入', () => {
     })
 
     // 第一次调用是压缩请求（无 tools、末条为压缩指令、思考固定关闭省 token）
-    expect(calls[0]).toEqual({ toolCount: 0, lastMessageIsInstruction: true, effort: 'off' })
+    expect(calls[0]).toEqual({ toolCount: 0, lastMessageIsInstruction: true, level: 'disabled' })
     // 真实请求档位跟随 config（此处未配置 → default 不传）
-    expect(calls[1]).toMatchObject({ effort: undefined })
+    expect(calls[1]).toMatchObject({ level: 'disabled' })
     // 压缩事件已发（显示层据此提示用户）
     expect(events).toContainEqual({
       type: 'context-compacted',
@@ -227,7 +249,7 @@ describe('query 上下文压缩接入', () => {
     const { events, onEvent } = collectEvents()
     const view = createBaseView()
     await query({
-      config: createStubConfig({ conversationTokenLimit: 12000 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -262,7 +284,7 @@ describe('query 上下文压缩接入', () => {
       { role: 'assistant', content: '四'.repeat(1000) },
     ])
     const result = await query({
-      config: createStubConfig({ conversationTokenLimit: 12000 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -293,7 +315,7 @@ describe('query 上下文压缩接入', () => {
     ])
 
     await expect(query({
-      config: createStubConfig({ conversationTokenLimit: 12000 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -321,13 +343,13 @@ describe('query 压缩期停止归类（abort 不误报为 error）', () => {
       { role: 'system', content: '系统提示' },
       ...Array.from({ length: 8 }, (_, i) =>
         i % 2 === 0
-          ? { role: 'user' as const, content: '用户长消息'.repeat(20) }
-          : { role: 'assistant' as const, content: '助手长回复'.repeat(20) }),
+          ? { role: 'user' as const, content: '用户长消息'.repeat(200) }
+          : { role: 'assistant' as const, content: '助手长回复'.repeat(200) }),
     ])
 
     // 不 reject：停止是正常退出路径
     const messages = await query({
-      config: createStubConfig({ conversationTokenLimit: 300 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -361,7 +383,7 @@ describe('query 压缩期停止归类（abort 不误报为 error）', () => {
     ])
 
     const messages = await query({
-      config: createStubConfig({ conversationTokenLimit: 12000 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},
@@ -545,12 +567,12 @@ describe('query 插话（steering）', () => {
       { role: 'system', content: '系统提示' },
       ...Array.from({ length: 8 }, (_, i) =>
         i % 2 === 0
-          ? { role: 'user' as const, content: '用户长消息'.repeat(20) }
-          : { role: 'assistant' as const, content: '助手长回复'.repeat(20) }),
+          ? { role: 'user' as const, content: '用户长消息'.repeat(200) }
+          : { role: 'assistant' as const, content: '助手长回复'.repeat(200) }),
     ])
 
     await query({
-      config: createStubConfig({ conversationTokenLimit: 300 }),
+      config: createStubConfig({ contextWindow: 20000, maxOutput: 1000 }),
       project: stubProject,
       view,
       tools: {},

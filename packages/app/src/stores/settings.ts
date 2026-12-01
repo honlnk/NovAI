@@ -14,7 +14,7 @@ import type {
   CompletionConfigView,
   ConnectionTestResultView,
   EmbeddingConfigView,
-  LlmConfigView,
+  LlmConnectionTestInput,
   ProjectConfigPatch,
   ProjectConfigView,
   RerankConfigView,
@@ -52,7 +52,7 @@ export const useSettingsStore = defineStore('settings', () => {
     })
   }
 
-  async function testLlmConfig(input: LlmConfigView) {
+  async function testLlmConfig(input: LlmConnectionTestInput) {
     return runConnectionTest(() => testLlm(input))
   }
 

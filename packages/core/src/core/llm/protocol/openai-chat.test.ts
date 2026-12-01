@@ -1,7 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamAgentCompletion, AgentAbortedError } from '../../agent/llm'
+import { resolveModelSelection } from '../../agent/model-selection'
+import { compileModelOptionMaps } from '../../model-catalog/option-map'
 import type { AgentToolSchema } from '../../agent/messages'
+import type { ProjectConfig } from '../../../types/project'
+
+/** 用真实目录规则链构造可选配置（A4 断言的映射来源）。 */
+function createCatalogConfig(identity: { templateId?: string; modelId: string; protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'; baseUrl: string }): ProjectConfig {
+  return {
+    models: {
+      providers: [{
+        providerId: 'provider-1',
+        name: '测试供应商',
+        enabled: true,
+        api: { type: identity.protocol, baseUrl: identity.baseUrl },
+        apiKey: 'key',
+        models: [{ modelId: identity.modelId, enabled: true, useRecommendedConfig: true, config: {} }],
+      }],
+      selection: { providerId: 'provider-1', modelId: identity.modelId },
+    },
+  } as unknown as ProjectConfig
+}
 
 const originalFetch = globalThis.fetch
 
@@ -415,15 +435,28 @@ describe('openai-chat adapter (via streamAgentCompletion)', () => {
     expect(secondBodyMessages.find((m: { role: string }) => m.role === 'assistant')).not.toHaveProperty('reasoning_content')
   })
 
-  it('maps reasoning effort per dialect (D2 table): DeepSeek thinking+effort, other backends effort-only with off/max degraded', async () => {
+  it('目录映射表达式装配请求体（A4）：DeepSeek 站点 disabled/enabled 两态 + OpenAI 兼容通用映射', async () => {
     const fetchMock = vi.fn().mockImplementation(() =>
       Promise.resolve(createStreamingResponse([
         { choices: [{ delta: { content: '好的。' }, finish_reason: 'stop' }] },
       ])))
     globalThis.fetch = fetchMock
 
-    // DeepSeek 方言（baseUrl 含 deepseek）
-    for (const effort of ['off', 'low', 'high', 'max'] as const) {
+    // DeepSeek × OpenAI 兼容：映射取自真实目录规则链（model-selection 解析 deepseek-flash，
+    // 站点规则把最大输出字段换 max_tokens——A10 探测结论）
+    const deepseekSelection = resolveModelSelection(createCatalogConfig({
+      templateId: 'deepseek',
+      modelId: 'deepseek-flash',
+      protocol: 'openai',
+      baseUrl: 'https://api.deepseek.com/v1',
+    }))
+    if (!deepseekSelection) throw new Error('目录解析失败')
+    const deepseekMaps = compileModelOptionMaps({
+      reasoningLevel: { map: deepseekSelection.effective.optionSpecs!.reasoningLevel!.map! },
+      maxOutputTokens: { map: deepseekSelection.effective.optionSpecs!.maxOutputTokens!.map! },
+    })
+
+    for (const level of ['disabled', 'low'] as const) {
       await streamAgentCompletion({
         protocol: 'openai',
         baseUrl: 'https://api.deepseek.com/v1',
@@ -431,11 +464,28 @@ describe('openai-chat adapter (via streamAgentCompletion)', () => {
         model: 'deepseek-flash',
         messages: [{ role: 'user', content: '你好' }],
         tools: [],
-        reasoningEffort: effort,
+        options: {
+          applyOptionMaps: (body, values) => deepseekMaps.apply(body as never, values) as never,
+          reasoningLevel: level,
+          maxOutputTokens: 4096,
+        },
       }, () => {})
     }
-    // 非 DeepSeek 后端（SiliconFlow 等 openai 兼容网关）
-    for (const effort of ['off', 'low', 'max'] as const) {
+
+    // 非 DeepSeek 后端：兜底 + 通用 OpenAI 兼容映射（thinking / enable_thinking /
+    // reasoning_effort / reasoning.effort 四件套，§11 风险表的「偏激进」形态）
+    const unknownSelection = resolveModelSelection(createCatalogConfig({
+      modelId: 'some-model',
+      protocol: 'openai',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+    }))
+    if (!unknownSelection) throw new Error('目录解析失败')
+    const genericMaps = compileModelOptionMaps({
+      reasoningLevel: { map: unknownSelection.effective.optionSpecs!.reasoningLevel!.map! },
+      maxOutputTokens: { map: unknownSelection.effective.optionSpecs!.maxOutputTokens!.map! },
+    })
+
+    for (const level of ['disabled', 'low'] as const) {
       await streamAgentCompletion({
         protocol: 'openai',
         baseUrl: 'https://api.siliconflow.cn/v1',
@@ -443,37 +493,33 @@ describe('openai-chat adapter (via streamAgentCompletion)', () => {
         model: 'some-model',
         messages: [{ role: 'user', content: '你好' }],
         tools: [],
-        reasoningEffort: effort,
+        options: {
+          applyOptionMaps: (body, values) => genericMaps.apply(body as never, values) as never,
+          reasoningLevel: level,
+          maxOutputTokens: 4096,
+        },
       }, () => {})
     }
-    // 缺省（未配置 → 适配器按 off 解析，默认关闭）
-    await streamAgentCompletion({
-      protocol: 'openai',
-      baseUrl: 'https://api.deepseek.com/v1',
-      apiKey: 'test-key',
-      model: 'deepseek-flash',
-      messages: [{ role: 'user', content: '你好' }],
-      tools: [],
-    }, () => {})
 
     const bodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body))
-    // DeepSeek 方言四档
+    // DeepSeek 站点（A4）：disabled → thinking.type=disabled；low → enabled + reasoning_effort=low
     expect(bodies[0].thinking).toEqual({ type: 'disabled' })
     expect(bodies[0]).not.toHaveProperty('reasoning_effort')
+    expect(bodies[0].max_tokens).toBe(4096) // 站点规则：max_completion_tokens 在官方端点被静默忽略，改用 max_tokens
     expect(bodies[1].thinking).toEqual({ type: 'enabled' })
     expect(bodies[1].reasoning_effort).toBe('low')
-    expect(bodies[2].reasoning_effort).toBe('high')
-    expect(bodies[3].reasoning_effort).toBe('max')
-    // 非方言：thinking 是 DeepSeek 方言字段不可发；off 无法实现不传；max 降级 high
-    expect(bodies[4]).not.toHaveProperty('thinking')
-    expect(bodies[4]).not.toHaveProperty('reasoning_effort')
-    expect(bodies[5].reasoning_effort).toBe('low')
-    expect(bodies[6].reasoning_effort).toBe('high')
-    // 缺省（方言）→ 按 off 解析：显式 disabled，两个 effort 参数都不传
-    expect(bodies[7].thinking).toEqual({ type: 'disabled' })
-    expect(bodies[7]).not.toHaveProperty('reasoning_effort')
+    // 非 DeepSeek 后端（通用映射）：disabled → 四件套全关；low → reasoning_effort=low
+    expect(bodies[2].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[2].enable_thinking).toBe(false)
+    expect(bodies[2].reasoning_effort).toBe('none')
+    expect(bodies[2].reasoning).toEqual({ effort: 'none' })
+    expect(bodies[2].max_completion_tokens).toBe(4096)
+    expect(bodies[3].thinking).toEqual({ type: 'enabled' })
+    expect(bodies[3].enable_thinking).toBe(true)
+    expect(bodies[3].reasoning_effort).toBe('low')
   })
 })
+
 
 function createStreamingResponse(payloads: unknown[]) {
   const body = payloads
